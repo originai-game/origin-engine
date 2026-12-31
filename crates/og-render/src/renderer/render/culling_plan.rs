@@ -235,6 +235,7 @@ impl Renderer {
                 || (self.rw.visibility.gpu_cull.as_ref().is_some_and(|gc| gc.ready())
                     && (meshlet_taken.is_empty()
                         || self.rw.visibility.meshlet.as_ref().is_none_or(|m| m.ready()))));
+        let camera = self.camera_features();
         // The dispatch needs the cull kernels; the render descriptors
         // only need the batches that fit. Start them as the first frame
         // is planned, with the rest of its pipelines and not once those
@@ -264,7 +265,7 @@ impl Renderer {
                 (&ahead, crate::deferred::Priority::Frame),
                 prepass,
                 self.samples,
-                self.frame_features,
+                (camera, self.lit.gathers),
             );
             m.ensure_shadow_pipelines(
                 &self.device,

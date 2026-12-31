@@ -384,7 +384,7 @@ pub(crate) struct MeshletGpu {
     vis_buffer: vis::VisBuffer,
     /// Whether the effects are on of the batches whose small clusters go to
     /// the visibility buffer once it can resolve them.
-    soft_awaited: Vec<bool>,
+    soft_awaited: Vec<(bool, crate::pipeline_features::Features)>,
     /// The wind field's lean the foliage sways by (`wind_field.rs`).
     wind_field: wgpu::TextureView,
     inst_layout: wgpu::BindGroupLayout,

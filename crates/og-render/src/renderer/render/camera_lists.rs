@@ -135,7 +135,8 @@ impl Renderer {
                 mask,
                 meshlet_hash,
                 bindless_ready: bindless.is_some(),
-                bindless_pipe_mask: bindless.map_or(0, |bt| bt.lit_ready_mask(self.frame_features)),
+                bindless_pipe_mask: bindless
+                    .map_or(0, |bt| bt.lit_ready_mask(self.camera_features())),
                 frame_features: self.frame_features,
                 lightmap_rev: self.lights.lightmaps.revision(),
             };
@@ -148,7 +149,7 @@ impl Renderer {
                         && batch.takes_bindless(&self.rw.cache.materials[batch.material])
                         && Self::lightmap_family(&self.lights.lightmaps, batch, false).is_none()
                         && bt
-                            .pipeline(batch.faces, batch.effects, self.frame_features)
+                            .pipeline(batch.faces, batch.effects, self.camera_features())
                             .is_some()
                 };
                 let slab_of = |batch: &Batch| -> Option<crate::SlabId> {

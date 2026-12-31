@@ -6,6 +6,8 @@ pub(super) struct PrepareFramePipelinesInputs<'a> {
     pub(super) scene: &'a RenderScene,
     /// The AO texture is bound (screen-space AO or GI).
     pub(super) ao: bool,
+    /// The prepass gathers the probes' light (post/probe_light.rs).
+    pub(super) probe_light: bool,
     pub(super) batches: &'a mut [Batch],
     /// The batches of instances not drawn yet (`Renderer::ahead_batches`).
     pub(super) ahead: &'a mut [Batch],
@@ -29,6 +31,7 @@ impl Renderer {
         PrepareFramePipelinesInputs {
             scene,
             ao,
+            probe_light,
             batches,
             ahead,
             skinned_batches,
@@ -60,6 +63,10 @@ impl Renderer {
         let decals =
             !scene.effects.decals.is_empty() && !self.info.without.contains(LitFeatures::DECALS);
         self.lit.plain_effects = ao || decals;
+        // At one sample a pixel the prepass drew every pixel the opaque pass
+        // does. With more, an edge covers pixels it left to the sky.
+        self.lit.screened = probe_light && self.samples == 1;
+        self.lit.gathers = secondary || !scene.lighting.reflection_probes.is_empty();
         // The deferred lit pipelines take it as a feature of their variants
         // (pipeline_features.rs), so turning AO or decals on or off draws
         // with a variant already made while the new one compiles. The
@@ -90,6 +97,7 @@ impl Renderer {
             bt.settle();
         }
         self.lights.lightmaps.settle();
+        let camera = self.camera_features();
         if let Some(m) = &mut self.rw.visibility.meshlet {
             m.settle();
             m.start_drawn(self.frame_features);
@@ -102,7 +110,7 @@ impl Renderer {
                         &self.shared.fx_layout,
                     ],
                     self.samples,
-                    self.frame_features,
+                    camera,
                 );
             }
         }
@@ -177,7 +185,7 @@ impl Renderer {
             asset_rev: self.rw.cache.asset_rev,
             material_serial: scene.material_serial(),
             samples: self.samples,
-            frame_features: self.frame_features,
+            frame_features: self.camera_features(),
             bindless_active,
             mdi_prepass,
             need_prepass,
@@ -217,7 +225,7 @@ impl Renderer {
                     batches,
                     &self.rw.cache.materials,
                     self.samples,
-                    self.frame_features,
+                    (camera, self.lit.gathers),
                     mdi_prepass,
                 );
             }
