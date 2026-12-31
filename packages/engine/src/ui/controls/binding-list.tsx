@@ -78,7 +78,7 @@ export function BindingList(props: BindingListProps): UiChild {
     <View role="list" agentId={props.id} class={`flex-col gap-y-1 ${props.class ?? ""}`}>
       <For each={props.bindings} key={(b) => b.action}>
         {(b) => {
-          const tell = () => page?.describe(b().label, b().description);
+          const tell = () => page?.describe(() => ({ label: b().label, text: b().description }));
           return (
             <View role="listitem" class="flex-none flex-col">
               <View frame={look().frame} feedback={look().feedback} data-disabled={b().locked || undefined} class={row()} focusCursor onFocus={tell} onPointerEnter={tell}>
