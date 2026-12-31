@@ -32,7 +32,6 @@ pub mod glue;
 
 mod platform;
 #[cfg(feature = "window")]
-mod splash;
 mod view_slots;
 pub use view_slots::{CViewSlice, og_c_column, og_c_view_invalidate_all, og_c_view_slice};
 #[cfg(feature = "window")]
