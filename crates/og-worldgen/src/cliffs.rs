@@ -1805,12 +1805,15 @@ const TURN: f32 = 1.15;
 /// bed. The wings follow the banks downstream; the centre retreats under the
 /// jet. A resistant spur runs back across the lip into the channel. It parts a
 /// wide, shallow river; a narrow, deep one runs over it in one sheet. Leaves
-/// and swells are shallower in it than in a cliff.
+/// and swells are shallower in a low one than in a cliff. `beside` says that the
+/// ground is a cliffs stage's, which stands its own rock beside a high fall.
+#[allow(clippy::too_many_arguments)]
 pub fn headwall(
     a: &crate::terrain::RiverPoint,
     b: &crate::terrain::RiverPoint,
     layer: u32,
     of: &Cliffs,
+    beside: bool,
     seed: u32,
     cell: f32,
     ground: impl Fn(og_core::glam::Vec2) -> f32,
@@ -1824,22 +1827,32 @@ pub fn headwall(
     // banks. Its wings cut the ground as well as drawing rock: keep them
     // within two drops of the waterline, with room for the turn at the lip.
     let drop = a.level - b.level;
-    let reach = (core + (a.bank() + drop).clamp(0., 11.)).min(half + (2. * drop).max(TURN));
+    // Beside one as high as a cliff the terrain's own stand up to the water:
+    // its wings wrap the strip of ground those leave, and end among them.
+    let beside = beside && drop >= of.height;
+    let wings = if beside {
+        2.
+    } else {
+        (a.bank() + drop).clamp(0., 11.)
+    };
+    let reach = (core + wings).min(half + (2. * drop).max(TURN));
     let run = delta.length().min(3.);
     let base = b.level - b.depth - 0.3;
     let salt = mix64(u64::from(seed));
     let spur = half * (unit24_of64(salt) - 0.5) * 0.65;
     // Deep water, a large flow for its width, overtops the spur and wears it.
     let parts = 0.3 + 0.7 * smooth(5., 9., a.width / a.depth.max(0.05));
-    // The cliffs' own rock, its beds where theirs lie, but the water leaves
-    // none of it standing far out.
+    // The cliffs' own rock, its beds where theirs lie. A low fall leaves none of
+    // it standing far out; the jet of a high one clears it.
+    let high = smooth(4., 12., drop);
+    let less = |all: f32, low: f32| low + (all - low) * high;
     let p = Cliffs {
-        relief: of.relief.min(0.52),
+        relief: less(of.relief, of.relief.min(0.52)),
         step: 0.07,
         layer: Some(layer),
         rock: Rock {
-            etch: 0.57 * of.rock.etch,
-            swell: 0.57 * of.rock.swell,
+            etch: less(1., 0.57) * of.rock.etch,
+            swell: less(1., 0.57) * of.rock.swell,
             ..of.rock
         },
         ..*of
@@ -1856,7 +1869,13 @@ pub fn headwall(
     let mut profile = Vec::with_capacity(columns + 1);
     for i in 0..=columns {
         let x = station(i);
-        let origin = Vec2::new(a.x, a.z) + along * x;
+        // Past that strip they have cut the ground from behind their rock.
+        let strip = if beside {
+            half + (WATER_CLEAR - 2. * cell).max(0.)
+        } else {
+            f32::INFINITY
+        };
+        let origin = Vec2::new(a.x, a.z) + along * x.clamp(-strip, strip);
         let mut back = -run.max(1.);
         let mut far = run + WATER_CLEAR + a.bank().min(4.) + (x.abs() - core).max(0.) * 0.6;
         let high = ground(origin + flow * back);
@@ -2006,12 +2025,22 @@ pub fn headwall(
         let erosion = smooth(0., 0.38, below) * (1. - bank);
         let cut = scour * erosion * (0.57 * chute + splash * (0.46 + 0.55 * chute));
         let sill = spill(x) + (1. - t) * run * (0.54 - 0.25 * rim(x)) - cut;
+        // The jet leaves the lip level. A high wall leans out under it, no
+        // nearer than half way, by enough that the ground's own step, a cell
+        // long, and the deepest of its blocks stay behind it.
+        let jet = delta.length() * (below / drop.max(1e-3)).min(1.).sqrt();
+        let lean = cell + blocks::DEEPEST * p.relief + 0.3 * (1. - t) * run - 0.4 * cut;
+        let sill = sill + high * (spill(x) + lean.min(0.45 * jet) - sill);
         let wing = flank + (1. - edge) * (1. - t) * run * 0.25;
         let origin = Vec2::new(a.x, a.z) + along * x + flow * (sill + bank * (wing - sill));
         let out = along * side + flow * out;
         // The water has worn its own channel; beside it no rock may stand
         // in its way.
         let worn = 0.3 + 0.25 * rim(x) - 0.12 * erosion * chute;
+        // As far out again as half of what is left to the jet.
+        let room = 0.5 * (jet - sill).max(0.) / (1.6 * p.relief).max(1e-3);
+        let worn = worn * (of.relief.min(0.52) / p.relief.max(1e-3)) * (1. - high)
+            + high * room.clamp(0.1, 1.);
         let clear = (x.abs() - half).max(0.) / (1.6 * p.relief * side.abs()).max(1e-3);
         let hold = worn + bank * (1. - edge - worn);
         // So a bank's blocks step back from the channel's line by what they
@@ -2052,10 +2081,10 @@ pub fn headwall(
         .map(|i| ends(station(i), &rounded[i]).0)
         .fold(f32::MAX, f32::min);
     let crown = profile.iter().map(|v| v[1]).fold(a.level + 1., f32::max);
-    let [low, high] = (0..=columns)
+    let [low, rise] = (0..=columns)
         .map(|i| bend(rounded[i][5]))
-        .fold([f32::MAX, f32::MIN], |[low, high], y| {
-            [low.min(y), high.max(y)]
+        .fold([f32::MAX, f32::MIN], |[low, rise], y| {
+            [low.min(y), rise.max(y)]
         });
     // The channel is hollow: a longer block would stand across it, before
     // the water.
@@ -2063,12 +2092,23 @@ pub fn headwall(
         joint: p.joint.min(TURN),
         ..p
     };
-    let mut rock = blocks::part(
-        &worn,
-        salt,
-        &[arm(-half, half, 0)],
-        [base + low, a.level + 0.5 + high],
-    );
+    // Well under the sill nothing bends, and its blocks are as long as theirs.
+    let under = if high > 0. {
+        a.level - 2. - a.depth
+    } else {
+        base
+    };
+    let channel = |p: &Cliffs, from: f32, to: f32| {
+        let blocks = blocks::part(p, salt, &[arm(-half, half, 0)], [from + low, to + rise]);
+        blocks.into_iter().filter_map(move |b| {
+            let up = bend(b.middle()[0]);
+            b.within(from + up, to + up)
+        })
+    };
+    let mut rock: Vec<_> = channel(&worn, under, a.level + 0.5).collect();
+    if under > base {
+        rock.extend(channel(&p, base, under));
+    }
     rock.extend(blocks::part(
         &p,
         salt,
@@ -2078,7 +2118,7 @@ pub fn headwall(
         ],
         [
             floor.max(a.level - 512.) + low,
-            crown.min(a.level + 512.) + high,
+            crown.min(a.level + 512.) + rise,
         ],
     ));
     // The sill bends within a block's length: the blocks it cuts are sliced

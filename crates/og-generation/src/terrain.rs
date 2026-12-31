@@ -1473,6 +1473,7 @@ pub fn sills(
                     b,
                     layer,
                     &of,
+                    stage.is_some(),
                     d.seed ^ salt as u32,
                     cell.max_element(),
                     |q| sample(q, heights).0,
@@ -1742,6 +1743,8 @@ mod tests {
             bed: 0.58,
             hard: 0.72,
             joint: 1.15,
+            // Higher than the fall, so none stands beside it.
+            height: 8.0,
             etch,
             // Within 3 m of a place on the river, from the terrain's middle.
             mask: x.map(|x| wire::EditMaskDesc {

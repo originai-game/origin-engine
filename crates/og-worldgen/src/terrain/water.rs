@@ -48,8 +48,8 @@
 //! ([`WEAR`]), and within a levee's width of the waterline the ground
 //! raised to the water's level and up to `freeboard` over it where it lay
 //! lower: the water never hangs over lower ground, and its edge always
-//! meets rising ground. Under a fall's jet the bed runs straight from the
-//! lip's to the pool's, below the jet's arc, and the pool is scoured.
+//! meets rising ground. Under a fall's jet the bed is the pool's, up to the
+//! wall under the lip, and the pool is scoured.
 //!
 //! Every number here is the stage's; IEEE `+ - * /`, `sqrt` and
 //! comparisons only, in a fixed order, so every host gives the same bits.
@@ -704,6 +704,46 @@ fn untangle(line: Vec<Vertex>) -> Vec<Vertex> {
     out
 }
 
+/// Slides each lip of `line` along its brink, half a river's width at most, to
+/// where the course from a width above it to the foot runs straight over: the
+/// ledge a river was led to lies wherever the lattice has it, and water that
+/// swerves to it leaves askew of the wall it falls down. Only as far as the
+/// `ground` there stands as high and falls away as soon.
+fn face_falls(line: &mut [Vertex], ground: impl Fn(f32, f32) -> f32) {
+    for j in 1..line.len().saturating_sub(1) {
+        let (lip, foot) = (line[j], line[j + 1]);
+        if !(lip.fall && is_fall(lip.level - foot.level, dist(lip.at, foot.at))) {
+            continue;
+        }
+        let from = lip.along - 2.0 * lip.half;
+        let up = line[..j].partition_point(|v| v.along < from).min(j - 1);
+        // Not past the foot of a fall above it.
+        let up = (up..j).rev().take_while(|&i| !line[i].fall).last();
+        let Some(up) = up.map(|i| line[i].at) else {
+            continue;
+        };
+        let flow = [foot.at[0] - up[0], foot.at[1] - up[1]];
+        let long = dist(up, foot.at).max(1e-6);
+        let across = [flow[1] / long, -flow[0] / long];
+        let off = (up[0] - lip.at[0]) * across[0] + (up[1] - lip.at[1]) * across[1];
+        let off = off.clamp(-lip.half, lip.half);
+        // The ground at the lip, and under the jet half way to its foot.
+        let stands = |off: f32| {
+            let at = [0, 1].map(|k| lip.at[k] + across[k] * off);
+            let under = [0, 1].map(|k| 0.5 * (at[k] + foot.at[k]));
+            (at, ground(at[0], at[1]), ground(under[0], under[1]))
+        };
+        let (_, brink, below) = stands(0.0);
+        let slack = 0.1 * (lip.level - foot.level);
+        let slid = (1..=4u8).rev().map(|k| stands(off * 0.25 * f32::from(k)));
+        let fits = |s: &([f32; 2], f32, f32)| s.1 >= brink - slack && s.2 <= below + slack;
+        if let Some((at, ..)) = { slid }.find(fits) {
+            line[j].at = at;
+        }
+    }
+    remeasure(line);
+}
+
 /// Eases every bend of `line` tighter than [`BEND`] widths out over a
 /// width either side, its ends and its falls' lips and feet held where
 /// they are (a fall's foot lies where its jet lands, and the course leaving
@@ -1223,9 +1263,14 @@ impl Segment {
         (t, (px * px + pz * pz).sqrt(), (along - t).abs() * l2.sqrt())
     }
 
-    /// Its channel `t` of the way down it.
+    /// Its channel `t` of the way down it. Under a fall's jet it is the pool's:
+    /// a bed running down from the lip would stand before the wall behind it.
+    /// Behind the lip it is the lip's, where a river may begin.
     fn at(&self, t: f32) -> RiverPoint {
         let [p, q] = self.points;
+        if self.fall && t > 0.0 {
+            return q;
+        }
         let lerp = |u: f32, v: f32| u + (v - u) * t;
         RiverPoint {
             level: lerp(p.level, q.level),
@@ -2055,6 +2100,7 @@ pub(super) fn water(
             }
         }
         *line = falls(&step_pools(line, k as u64), p);
+        face_falls(line, ground);
         ease_bends(line);
     }
     let lakes_by = |v: &Vertex| {
@@ -2382,6 +2428,16 @@ mod tests {
             [60.0, 99.9, 103.0].map(filled),
             [19.0, 19.0, bed(103.0, 0.0)]
         );
+        // A river beginning at the lip leaves the ground behind it standing.
+        let source = Reach {
+            stations: vec![at(100.0, 20.0, 1.0), at(103.0, 15.0, 4.0)],
+            ..Reach::default()
+        };
+        let carve = Carve::new(&[source], 0.3, 2.0);
+        for x in [92.0, 95.0, 97.0, 99.9] {
+            let got = carve.at(x, 0.0, 30.0, false, 2.8).height;
+            assert!(got >= 19.0, "{got} at {x}");
+        }
     }
 
     #[test]
