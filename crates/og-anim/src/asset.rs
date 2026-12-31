@@ -451,6 +451,7 @@ pub struct ClipAsset {
     pub rate: f32,
     /// The source's own key rate (1 / its smallest key interval), as authored.
     pub source_rate: f32,
+    pub placement: og_bundle::format::ClipPlacement,
     /// Samples per channel: `ceil(duration × rate) + 1`, at least 1.
     pub frames: u32,
     pub channels: Vec<Channel>,

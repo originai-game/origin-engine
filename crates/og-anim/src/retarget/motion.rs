@@ -268,10 +268,15 @@ fn mirror_clip(
     channels.extend(crate::visibility::mirrored(
         skeleton, clip, &binding, &pairs,
     ));
-    let out = ClipAsset {
+    let mut out = ClipAsset {
         channels,
         ..clip.clone()
     };
+    let p = &mut out.placement;
+    p.start_yaw = -p.start_yaw;
+    p.relative_yaw = -p.relative_yaw;
+    p.offset_x = -p.offset_x;
+    p.velocity_x = -p.velocity_x;
     out.validate()?;
     Ok(out)
 }
@@ -798,6 +803,7 @@ pub fn retarget(
         duration: 0.0,
         rate: 0.0,
         source_rate: 0.0,
+        placement: Default::default(),
         frames: 0,
         channels: Vec::new(),
         events: Vec::new(),
@@ -1328,6 +1334,13 @@ impl PreparedRetarget {
         let (source_map, target_map) = (&self.source_map, &self.target_map);
         let (t_rest, s_rest) = (&self.t_rest, &self.s_rest);
         let k = self.k;
+        out.placement = clip.placement;
+        let p = &mut out.placement;
+        p.scale *= k;
+        p.offset_x *= k;
+        p.offset_z *= k;
+        p.velocity_x *= k;
+        p.velocity_z *= k;
         let th = target_map.nodes[HIPS] as usize;
         let sh = source_map.nodes[HIPS] as usize;
         let both = |b: usize| source_map.nodes[b] != NONE && target_map.nodes[b] != NONE;

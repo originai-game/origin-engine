@@ -83,6 +83,10 @@ impl CookedAnimation {
         let joints = blob.table::<u32>("joints", 0)?.into_owned();
         let ibms = blob.table::<f32>("inverse_binds", 0)?.into_owned();
         let clips = table::<ClipRow>(blob, "clips")?;
+        let placements = table::<ClipPlacement>(blob, "placements")?;
+        if placements.len() != clips.len() {
+            return Err(bad("expected one placement per clip".into()));
+        }
         let channels = table::<ChannelRow>(blob, "channels")?;
         let samples = blob.table::<f32>("samples", 0)?.into_owned();
         let packed = blob.table::<u16>("packed", 0)?.into_owned();
@@ -148,7 +152,7 @@ impl CookedAnimation {
             .validate()
             .map_err(|e| bad(e.reason().to_string()))?;
         let mut out_clips = Vec::with_capacity(clips.len());
-        for c in &clips {
+        for (c, &placement) in clips.iter().zip(&placements) {
             let rows = channels
                 .get(c.channel_first as usize..(c.channel_first + c.channel_count) as usize)
                 .ok_or_else(|| bad("clip channels out of range".into()))?;
@@ -188,6 +192,7 @@ impl CookedAnimation {
                 duration: c.duration,
                 rate: c.rate,
                 source_rate: c.source_rate,
+                placement,
                 frames: c.frames,
                 channels: chs,
                 events: evs,

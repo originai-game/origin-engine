@@ -292,6 +292,7 @@ mod tests {
             duration: 1.,
             rate: 30.,
             source_rate: 30.,
+            placement: Default::default(),
             frames: 31,
             channels: Vec::new(),
             events: Vec::new(),
