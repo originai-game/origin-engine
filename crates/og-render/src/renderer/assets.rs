@@ -299,8 +299,12 @@ impl Renderer {
         // frame (`SceneFrame::display` false) uploads every mesh and texture it
         // draws, so its bytes never depend on how earlier frames were paced.
         // Nor does a native first frame, which waits for its pipelines too: a
-        // browser's page keeps its first until nothing is deferred.
-        let first = cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0;
+        // browser's page keeps its first until nothing is deferred. After a
+        // lost device it does: what that held comes back a slice a frame, and
+        // none is drawn before all of it is there.
+        let restoring = self.restoring_slots != 0 || self.restoring_mesh_slots != 0;
+        let first =
+            cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0 && !restoring;
         let whole = self.uploads_whole || self.capturing || first;
         let upload_budget = if whole || !scene.frame.display {
             0
