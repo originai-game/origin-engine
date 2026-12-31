@@ -159,6 +159,33 @@ test("og.anim.travel walks, stops and turns a person with still feet and level h
       expect(states).toEqual(["still", "start", "move", stop, "still", "turnLeft", "move", stop, "move", stop, "still"]);
       const end = must(w.get(actor, og.Transform));
       expect(og.transform.heading(end.quaternion)).toBeCloseTo(Math.PI / 2, 2);
+
+      // Up six steps and down again: no shoe goes into a step, and one stands on it.
+      const [first, tread, rise] = [2, 0.3, 0.16];
+      const height = (z: number) => rise * Math.max(0, Math.min(6, Math.floor((z - first) / tread) + 1, Math.ceil((first + 18 * tread - z) / tread)));
+      for (let i = 0; i < 18; i++) {
+        const z = first + (i + 0.5) * tread, y = height(z);
+        const step = must(w.spawn({ position: { x: 20, y: y / 2, z } }));
+        must(w.insert(step, og.Collider, { shape: "box", size: { x: 2, y, z: tread } }));
+      }
+      const rest = (bone: string) => bones.find(b => b.bone === bone)!.restPosition.y;
+      must(w.set(actor, og.Transform, { position: { x: 20, y: 0, z: 0 }, quaternion: og.transform.fromHeading(0) }));
+      must(engine.advance(60));
+      let stood = 0, ticks = 0;
+      for (let at = must(w.get(actor, og.Transform)).position; at.z < first + 20 * tread; ticks++) {
+        const { velocity } = must(og.anim.travel(w, actor, { heading: 0, velocity: { x: 0, y: 0, z: 1.4 }, dt: 1 / 60 }));
+        const z = at.z + velocity.z / 60;
+        at = { x: 20, y: at.y + (height(z) - at.y) / 6, z };
+        must(w.set(actor, og.Transform, { position: at }));
+        must(engine.advance(1));
+        const over = ["leftFoot", "leftToes", "rightFoot", "rightToes"].map(bone => {
+          const e = must(og.anim.getNodeMatrix(w, actor, node(bone))).elements;
+          return at.y + e[13]! - rest(bone) - height(at.z + e[14]!);
+        });
+        expect(Math.min(...over), `a shoe is out of the steps at ${z} m`).toBeGreaterThan(-0.03);
+        stood += Number(over.some(gap => gap < 0.03));
+      }
+      expect(stood / ticks, "a shoe is on a step").toBeGreaterThan(0.8);
     } finally { engine.destroy(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 60_000);

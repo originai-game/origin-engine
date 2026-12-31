@@ -498,6 +498,10 @@ struct LockState {
     /// A controller's foot was down on the ground: what an og.FootLock tells
     /// of its own as `planted` and `locked`.
     down: bool,
+    /// A walker's shoe between grounds: the normal it is tipped to (zero is
+    /// level) and how far its leg has the hips lowered, metres (plant.rs).
+    normal: Vec3,
+    sink: f32,
 }
 
 /// What marks the key of a skeleton's left and right foot locked without an
@@ -524,6 +528,7 @@ impl LockState {
         if let Some((_, points)) = &mut self.sample {
             *points = points.map(|p| frame.transform_point3(p));
         }
+        self.normal = frame.transform_vector3(self.normal);
     }
 
     fn shift(&mut self, d: og_core::glam::DVec3) {
@@ -2437,7 +2442,10 @@ fn run(
         }
         apply_pelvis_drop(w, pelvis, max_drop, &mut scratch);
         for (foot_no, p) in preps.drain(..).enumerate() {
-            apply_foot_lock(w, &p, &limits, &mut scratch);
+            // Hips lowered for one foot leave the other where it stands.
+            if p.moved || max_drop > 0. {
+                apply_foot_lock(w, &p, &limits, &mut scratch);
+            }
             if let Some(local) = p.local_sole {
                 let down = p.fl.planted || p.fl.locked;
                 if down && !stand.contains(&p.key) {

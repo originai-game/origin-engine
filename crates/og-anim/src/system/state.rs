@@ -45,6 +45,8 @@ const SECTION_SUPPORTS: u32 = 9;
 /// og.GaitLeg feet's last steps.
 const SECTION_STEPS: u32 = 10;
 const SECTION_DRIVERS: u32 = 11;
+/// Walkers' shoes between grounds: their tilt and the hips' drop.
+const SECTION_GROUNDS: u32 = 12;
 
 fn guard_code(g: Interrupt) -> u8 {
     match g {
@@ -299,6 +301,17 @@ fn encode(
             w.f32(d.full);
         }
     }
+    let grounds = (locks.iter()).filter(|(_, l)| l.normal != Vec3::ZERO || l.sink > 0.);
+    let count = grounds.clone().count();
+    if count > 0 {
+        w.u32(SECTION_GROUNDS);
+        w.u32(count as u32);
+        for (&e, l) in grounds {
+            w.u64(e);
+            w.vec3(l.normal);
+            w.f32(l.sink);
+        }
+    }
 }
 
 fn decode(bytes: &[u8]) -> Result<Saved> {
@@ -445,6 +458,8 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                             body: None,
                             sample: None,
                             down,
+                            normal: Vec3::ZERO,
+                            sink: 0.,
                         },
                     );
                 }
@@ -649,10 +664,22 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     s.drivers.push(d);
                 }
             }
+            SECTION_GROUNDS => {
+                for _ in 0..r.count(24)? {
+                    let e = r.u64()?;
+                    let l = saved.locks.get_mut(&e).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::Parse,
+                            format!("og.anim ground for missing lock {e}"),
+                        )
+                    })?;
+                    (l.normal, l.sink) = (r.vec3()?, r.f32()?);
+                }
+            }
             t => {
                 return Err(Error::new(
                     ErrorKind::Parse,
-                    format!("og.anim state section {t}; this engine reads up to {SECTION_DRIVERS}"),
+                    format!("og.anim state section {t}; this engine reads up to {SECTION_GROUNDS}"),
                 ));
             }
         }

@@ -49,6 +49,12 @@ pub(super) struct PreparedFootLock {
     pub leg: [u32; 3],
     pub state: LockState,
     pub target: Option<Vec3>,
+    /// The target is not where the clips have the foot already.
+    pub moved: bool,
+    /// The longest its leg gets, in model units, and the ball it stands on:
+    /// a foot past reach raises its heel about that.
+    pub reach: f32,
+    pub ball: Option<Vec3>,
     pub foot_rot: Quat,
     pub local_sole: Option<[Vec3; 2]>,
     pub pelvis: u32,
@@ -725,6 +731,8 @@ pub(super) fn prepare_foot_lock(
         },
         sample: Some((foot, points)),
         body: None,
+        normal: Vec3::ZERO,
+        sink: 0.,
         down: false,
     };
     if let Some(body) = ground.and_then(|h| h.body)
@@ -739,7 +747,10 @@ pub(super) fn prepare_foot_lock(
         foot,
         leg: [leg[0], leg[1], leg[2]],
         state,
+        moved: target.is_some(),
         target,
+        reach: f32::INFINITY,
+        ball: None,
         foot_rot: unit(tilt * foot_model.rotation),
         local_sole: (fl.weight > 0. && foot_model.scale.abs().min_element() > 1e-8)
             .then(|| sole.map(|s| (foot_model.rotation.conjugate() * s) / foot_model.scale)),
@@ -778,9 +789,28 @@ pub(super) fn apply_foot_lock(
         return;
     };
     let frame = w.world_matrix();
-    let to = frame.inverse().transform_point3(target);
+    let inverse = frame.inverse();
+    let goal = inverse.transform_point3(target);
+    let (mut to, mut foot_rot) = (goal, prep.foot_rot);
     let weight = prep.fl.weight.clamp(0.0, 1.0);
     scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
+    if prep.reach.is_finite() {
+        scratch.chain_model(&w.asset, &w.pose.nodes, &[prep.leg[0]]);
+        let hip = scratch.model[prep.leg[0] as usize].translation;
+        let near = |p: Vec3| hip + (p - hip).clamp_length_max(prep.reach);
+        to = near(goal);
+        if let Some(ball) = prep.ball.filter(|_| to != goal) {
+            // Out of reach, the ankle turns about the ball: the heel rises.
+            let ball = inverse.transform_point3(ball);
+            let shoe = goal - ball;
+            for _ in 0..4 {
+                to = near(ball + (to - ball).normalize_or_zero() * shoe.length());
+            }
+            if let (Some(from), Some(to)) = (shoe.try_normalize(), (to - ball).try_normalize()) {
+                foot_rot = rotation_arc(from, to) * foot_rot;
+            }
+        }
+    }
     let lim = chain_limits(w, &prep.leg, limits);
     ik::two_bone_with_scratch(
         &w.asset,
@@ -794,7 +824,7 @@ pub(super) fn apply_foot_lock(
     );
     let parent = w.asset.nodes[prep.foot as usize].parent as usize;
     scratch.chain_model(&w.asset, &w.pose.nodes, &[parent as u32]);
-    let local = unit(scratch.model[parent].rotation.conjugate() * prep.foot_rot);
+    let local = unit(scratch.model[parent].rotation.conjugate() * foot_rot);
     w.pose.nodes[prep.foot as usize].rotation =
         nlerp(w.pose.nodes[prep.foot as usize].rotation, local, weight);
     scratch.mark_dirty_subtree(&w.asset, prep.leg[0]);
