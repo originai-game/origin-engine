@@ -591,6 +591,7 @@ fn bone_attachment_strips_mixamo_scale_when_inherit_scale_false() {
                 node: 0,
                 bone: Str64::new("Tip").unwrap(),
                 inherit_scale: false,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -612,6 +613,7 @@ fn bone_attachment_strips_mixamo_scale_when_inherit_scale_false() {
                 node: 0,
                 bone: Str64::new("Tip").unwrap(),
                 inherit_scale: true,
+                ..Default::default()
             },
         )
         .unwrap();
