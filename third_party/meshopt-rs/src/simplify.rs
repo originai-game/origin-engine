@@ -104,9 +104,7 @@ mod hash {
             let c = u32::from_ne_bytes((&bytes[8..12]).try_into().unwrap());
 
             // Optimized Spatial Hashing for Collision Detection of Deformable Objects
-            self.state = ((a.wrapping_mul(73856093))
-                ^ (b.wrapping_mul(19349663))
-                ^ (c.wrapping_mul(83492791))) as u64;
+            self.state = ((a.wrapping_mul(73856093)) ^ (b.wrapping_mul(19349663)) ^ (c.wrapping_mul(83492791))) as u64;
         }
 
         fn finish(&self) -> u64 {
@@ -147,8 +145,7 @@ fn build_position_remap<Vertex>(remap: &mut [u32], wedge: &mut [u32], vertices: 
 where
     Vertex: Position,
 {
-    let mut table =
-        HashMap::with_capacity_and_hasher(vertices.len(), hash::BuildPositionHasher::default());
+    let mut table = HashMap::with_capacity_and_hasher(vertices.len(), hash::BuildPositionHasher::default());
 
     // build forward remap: for each vertex, which other (canonical) vertex does it map to?
     // we use position equivalence for this, and remap vertices to other existing vertices
@@ -185,8 +182,8 @@ enum VertexKind {
     Manifold, // not on an attribute seam, not on any boundary
     Border,   // not on an attribute seam, has exactly two open edges
     Seam,     // on an attribute seam with exactly two attribute seam edges
-    Complex, // none of the above; these vertices can move as long as all wedges move to the target vertex
-    Locked,  // none of the above; these vertices can't move
+    Complex,  // none of the above; these vertices can move as long as all wedges move to the target vertex
+    Locked,   // none of the above; these vertices can't move
 }
 
 impl VertexKind {
@@ -231,9 +228,7 @@ fn has_edge(adjacency: &EdgeAdjacency, a: u32, b: u32) -> bool {
     let count = adjacency.counts[a as usize] as usize;
     let offset = adjacency.offsets[a as usize] as usize;
 
-    adjacency.data[offset..offset + count]
-        .iter()
-        .any(|d| *d == b)
+    adjacency.data[offset..offset + count].iter().any(|d| *d == b)
 }
 
 fn classify_vertices(
@@ -465,13 +460,7 @@ impl Quadric {
         let distance = normal.x * p0.x + normal.y * p0.y + normal.z * p0.z;
 
         // we use sqrtf(area) so that the error is scaled linearly; this tends to improve silhouettes
-        Self::from_plane(
-            normal.x,
-            normal.y,
-            normal.z,
-            -distance,
-            area.sqrt() * weight,
-        )
+        Self::from_plane(normal.x, normal.y, normal.z, -distance, area.sqrt() * weight)
     }
 
     pub fn from_triangle_edge(p0: &Vector3, p1: &Vector3, p2: &Vector3, weight: f32) -> Self {
@@ -483,11 +472,7 @@ impl Quadric {
         let p20p = p20.x * p10.x + p20.y * p10.y + p20.z * p10.z;
 
         // normal = altitude of triangle from point p2 onto edge p1-p0
-        let mut normal = Vector3::new(
-            p20.x - p10.x * p20p,
-            p20.y - p10.y * p20p,
-            p20.z - p10.z * p20p,
-        );
+        let mut normal = Vector3::new(p20.x - p10.x * p20p, p20.y - p10.y * p20p, p20.z - p10.z * p20p);
         normal.normalize();
 
         let distance = normal.x * p0.x + normal.y * p0.y + normal.z * p0.z;
@@ -524,21 +509,11 @@ impl Quadric {
     }
 }
 
-fn fill_face_quadrics(
-    vertex_quadrics: &mut [Quadric],
-    indices: &[u32],
-    vertex_positions: &[Vector3],
-    remap: &[u32],
-) {
+fn fill_face_quadrics(vertex_quadrics: &mut [Quadric], indices: &[u32], vertex_positions: &[Vector3], remap: &[u32]) {
     for i in indices.chunks_exact(3) {
         let (i0, i1, i2) = (i[0] as usize, i[1] as usize, i[2] as usize);
 
-        let q = Quadric::from_triangle(
-            &vertex_positions[i0],
-            &vertex_positions[i1],
-            &vertex_positions[i2],
-            1.0,
-        );
+        let q = Quadric::from_triangle(&vertex_positions[i0], &vertex_positions[i1], &vertex_positions[i2], 1.0);
 
         vertex_quadrics[remap[i0] as usize] += q;
         vertex_quadrics[remap[i1] as usize] += q;
@@ -568,10 +543,7 @@ fn fill_edge_quadrics(
             // check that either i0 or i1 are border/seam and are on the same edge loop
             // note that we need to add the error even for edged that connect e.g. border & locked
             // if we don't do that, the adjacent border->border edge won't have correct errors for corners
-            if k0 != VertexKind::Border
-                && k0 != VertexKind::Seam
-                && k1 != VertexKind::Border
-                && k1 != VertexKind::Seam
+            if k0 != VertexKind::Border && k0 != VertexKind::Seam && k1 != VertexKind::Border && k1 != VertexKind::Seam
             {
                 continue;
             }
@@ -654,10 +626,7 @@ fn pick_edge_collapses(
             // two vertices are on a border or a seam, but there's no direct edge between them
             // this indicates that they belong to two different edge loops and we should not collapse this edge
             // loop[] tracks half edges so we only need to check i0->i1
-            if k0 == k1
-                && (k0 == VertexKind::Border || k0 == VertexKind::Seam)
-                && loop_[i0] != i1 as u32
-            {
+            if k0 == k1 && (k0 == VertexKind::Border || k0 == VertexKind::Seam) && loop_[i0] != i1 as u32 {
                 continue;
             }
 
@@ -673,16 +642,8 @@ fn pick_edge_collapses(
                 collapse_count += 1;
             } else {
                 // edge can only be collapsed in one direction
-                let e0 = if CAN_COLLAPSE[k0.index()][k1.index()] {
-                    i0
-                } else {
-                    i1
-                };
-                let e1 = if CAN_COLLAPSE[k0.index()][k1.index()] {
-                    i1
-                } else {
-                    i0
-                };
+                let e0 = if CAN_COLLAPSE[k0.index()][k1.index()] { i0 } else { i1 };
+                let e1 = if CAN_COLLAPSE[k0.index()][k1.index()] { i1 } else { i0 };
 
                 let c = Collapse {
                     v0: e0 as u32,
@@ -817,13 +778,7 @@ impl Fan {
             let eb = [b.x - a.x, b.y - a.y, b.z - a.z];
             let ec = [v0.x - a.x, v0.y - a.y, v0.z - a.z];
             let ed = [v1.x - a.x, v1.y - a.y, v1.z - a.z];
-            let cross = |u: [f32; 3], v: [f32; 3]| {
-                [
-                    u[1] * v[2] - u[2] * v[1],
-                    u[2] * v[0] - u[0] * v[2],
-                    u[0] * v[1] - u[1] * v[0],
-                ]
-            };
+            let cross = |u: [f32; 3], v: [f32; 3]| [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
             let dot = |u: [f32; 3], v: [f32; 3]| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
             let (nbc, nbd) = (cross(eb, ec), cross(eb, ed));
             dot(nbc, nbd) <= 0.25 * (dot(nbc, nbc) * dot(nbd, nbd)).sqrt()
@@ -923,11 +878,7 @@ fn perform_edge_collapses(
         collapse_locked[r1] = true;
 
         // border edges collapse 1 triangle, other edges collapse 2 or more
-        triangle_collapses += if vertex_kind[i0] == VertexKind::Border {
-            1
-        } else {
-            2
-        };
+        triangle_collapses += if vertex_kind[i0] == VertexKind::Border { 1 } else { 2 };
         edge_collapses += 1;
     }
 
@@ -967,11 +918,7 @@ fn remap_edge_loops(loop_: &mut [u32], collapse_remap: &[u32]) {
             let r = collapse_remap[l as usize];
 
             // i == r is a special case when the seam edge is collapsed in a direction opposite to where loop goes
-            loop_[i] = if i == r as usize {
-                loop_[l as usize]
-            } else {
-                r
-            };
+            loop_[i] = if i == r as usize { loop_[l as usize] } else { r };
         }
     }
 }
@@ -1024,10 +971,7 @@ fn fill_vertex_cells(
     result
 }
 
-fn count_vertex_cells(
-    table: &mut HashMap<u32, u32, hash::BuildIdHasher>,
-    vertex_ids: &[u32],
-) -> usize {
+fn count_vertex_cells(table: &mut HashMap<u32, u32, hash::BuildIdHasher>, vertex_ids: &[u32]) -> usize {
     table.clear();
 
     let mut result = 0;
@@ -1082,11 +1026,7 @@ fn fill_cell_quadrics(
     }
 }
 
-fn fill_cell_quadrics2(
-    cell_quadrics: &mut [Quadric],
-    vertex_positions: &[Vector3],
-    vertex_cells: &[u32],
-) {
+fn fill_cell_quadrics2(cell_quadrics: &mut [Quadric], vertex_positions: &[Vector3], vertex_cells: &[u32]) {
     for (c, v) in vertex_cells.iter().zip(vertex_positions.iter()) {
         let q = Quadric::from_point(v.x, v.y, v.z, 1.0);
 
@@ -1287,12 +1227,7 @@ where
         const PASS_ERROR_BOUND: f32 = 1.5;
 
         let error_goal = if edge_collapse_goal < edge_collapse_count {
-            unsafe {
-                edge_collapses[collapse_order[edge_collapse_goal] as usize]
-                    .u
-                    .error
-                    * PASS_ERROR_BOUND
-            }
+            unsafe { edge_collapses[collapse_order[edge_collapse_goal] as usize].u.error * PASS_ERROR_BOUND }
         } else {
             f32::MAX
         };
@@ -1326,8 +1261,7 @@ where
         remap_edge_loops(&mut loop_, &collapse_remap);
         remap_edge_loops(&mut loopback, &collapse_remap);
 
-        let new_count =
-            remap_index_buffer(&mut result[0..result_count], &collapse_remap, &mut sources);
+        let new_count = remap_index_buffer(&mut result[0..result_count], &collapse_remap, &mut sources);
         // og (PATCHED.md): a pass whose collapses removed no triangle ends
         // the reduction instead of asserting (a seam pair on some generated
         // meshes collapses without a triangle between its two wedges).
@@ -1451,8 +1385,7 @@ where
     }
 
     // build vertex->cell association by mapping all vertices with the same quantized position to the same cell
-    let mut table =
-        HashMap::with_capacity_and_hasher(vertices.len(), hash::BuildIdHasher::default());
+    let mut table = HashMap::with_capacity_and_hasher(vertices.len(), hash::BuildIdHasher::default());
 
     let mut vertex_cells = vec![0; vertices.len()];
 
@@ -1462,12 +1395,7 @@ where
     // build a quadric for each target cell
     let mut cell_quadrics = vec![Quadric::default(); cell_count];
 
-    fill_cell_quadrics(
-        &mut cell_quadrics,
-        &indices,
-        &vertex_positions,
-        &vertex_cells,
-    );
+    fill_cell_quadrics(&mut cell_quadrics, &indices, &vertex_positions, &vertex_cells);
 
     // for each target cell, find the vertex with the minimal error
     let mut cell_remap = vec![INVALID_INDEX; cell_count];
@@ -1483,16 +1411,9 @@ where
 
     // collapse triangles!
     // note that we need to filter out triangles that we've already output because we very frequently generate redundant triangles between cells :(
-    let mut tritable =
-        HashMap::with_capacity_and_hasher(min_triangles, hash::BuildPositionHasher::default());
+    let mut tritable = HashMap::with_capacity_and_hasher(min_triangles, hash::BuildPositionHasher::default());
 
-    let write = filter_triangles(
-        destination,
-        &mut tritable,
-        &indices,
-        &vertex_cells,
-        &cell_remap,
-    );
+    let write = filter_triangles(destination, &mut tritable, &indices, &vertex_cells, &cell_remap);
     assert!(write <= target_index_count);
 
     write
@@ -1507,11 +1428,7 @@ where
 /// # Arguments
 ///
 /// * `destination`: must contain enough space for the target index buffer
-pub fn simplify_points<Vertex>(
-    destination: &mut [u32],
-    vertices: &[Vertex],
-    target_vertex_count: usize,
-) -> usize
+pub fn simplify_points<Vertex>(destination: &mut [u32], vertices: &[Vertex], target_vertex_count: usize) -> usize
 where
     Vertex: Position,
 {
@@ -1530,8 +1447,7 @@ where
 
     let mut vertex_ids = vec![0; vertices.len()];
 
-    let mut table =
-        HashMap::with_capacity_and_hasher(vertices.len(), hash::BuildIdHasher::default());
+    let mut table = HashMap::with_capacity_and_hasher(vertices.len(), hash::BuildIdHasher::default());
 
     const INTERPOLATION_PASSES: i32 = 5;
 

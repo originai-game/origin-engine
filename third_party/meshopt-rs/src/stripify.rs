@@ -46,12 +46,7 @@ fn find_strip_next(buffer: &[[u32; 3]], e: (u32, u32)) -> i32 {
 ///
 /// * `destination`: must contain enough space for the target index buffer, worst case can be computed with [stripify_bound]
 /// * `restart_index`: should be `INVALID_INDEX` or `0` to use degenerate triangles
-pub fn stripify(
-    destination: &mut [u32],
-    indices: &[u32],
-    vertex_count: usize,
-    restart_index: u32,
-) -> usize {
+pub fn stripify(destination: &mut [u32], indices: &[u32], vertex_count: usize, restart_index: u32) -> usize {
     assert!(indices.len() % 3 == 0);
 
     const BUFFER_CAPACITY: usize = 8;
@@ -215,11 +210,7 @@ pub fn stripify(
 
                 // note that we may need to flip the emitted triangle based on parity
                 // we always end up with outgoing edge "cb" in the end
-                let (e0, e1) = if parity {
-                    (abc[2], abc[1])
-                } else {
-                    (abc[1], abc[2])
-                };
+                let (e0, e1) = if parity { (abc[2], abc[1]) } else { (abc[1], abc[2]) };
 
                 destination[strip_size..strip_size + 3].copy_from_slice(&[abc[0], e0, e1]);
                 strip_size += 3;

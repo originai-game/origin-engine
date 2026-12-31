@@ -1,11 +1,8 @@
 //! Definitions copied unchanged from nsh-core (paths in each comment) that the
 //! vendored modules name; see PATCHED.md.
 #![allow(dead_code)]
+use crate::{geometry::{Bounds, Points}, style::{Color, FontVariant}};
 use crate::animation::Driver;
-use crate::{
-    geometry::{Bounds, Points},
-    style::{Color, FontVariant},
-};
 use std::{rc::Rc, sync::Arc};
 
 // nsh-core/src/element/animated.rs

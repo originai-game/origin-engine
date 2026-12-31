@@ -10,10 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// 44 KiB; `8 KiB` of the margin also absorbs the `16 KiB` fiber stack guarantee on Windows),
 /// while leaving ~720 KiB on a 1 MiB thread stack so ordinary trees up to ~50 nested list levels
 /// (~150 flex nodes) allocate zero segments.
-#[cfg_attr(
-    not(any(windows, target_os = "macos", target_os = "linux")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub(crate) const STACK_RED_ZONE: usize = 128 * 1024;
 
 /// Size argument passed to `stacker::grow` when remaining stack drops below [`STACK_RED_ZONE`].
@@ -21,10 +18,7 @@ pub(crate) const STACK_RED_ZONE: usize = 128 * 1024;
 /// On macOS and Linux, `stacker` maps `1 MiB` demand-paged with guard pages at both ends. On
 /// Windows, `CreateFiber` commits `1 MiB` up front and reserves the executable's default stack
 /// size (`/STACK`).
-#[cfg_attr(
-    not(any(windows, target_os = "macos", target_os = "linux")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub(crate) const STACK_SEGMENT_SIZE: usize = 1024 * 1024;
 
 static STACK_GROW_COUNT: AtomicU64 = AtomicU64::new(0);

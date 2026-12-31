@@ -73,22 +73,10 @@ impl AnimationStore {
             self.free_extra(l);
             let target = self.l_target[l];
             let curve = self.l_curve[l];
-            self.l_layer[l] = Layer::start(
-                &curve,
-                at,
-                x - target,
-                v,
-                Eps {
-                    pos: 1e-4,
-                    vel: 1e-3,
-                },
-            );
+            self.l_layer[l] = Layer::start(&curve, at, x - target, v, Eps { pos: 1e-4, vel: 1e-3 });
             return;
         }
-        let idx = self.alloc_extra(Extra {
-            layer,
-            next: self.l_more[l],
-        });
+        let idx = self.alloc_extra(Extra { layer, next: self.l_more[l] });
         self.l_more[l] = idx;
     }
 
@@ -156,11 +144,7 @@ impl AnimationStore {
                 self.l_pending[l] = ev.next;
                 self.pending[p as usize].next = self.pending_free;
                 self.pending_free = p;
-                let vel = if ev.velocity.is_nan() {
-                    None
-                } else {
-                    Some(ev.velocity)
-                };
+                let vel = if ev.velocity.is_nan() { None } else { Some(ev.velocity) };
                 self.start_lane(l, ev.at, ev.target, ev.curve, ev.blend, vel, eps);
             }
         }
@@ -202,11 +186,7 @@ impl AnimationStore {
             self.l_vel[l] = 0.0;
         }
         let m = self.t_meta[t];
-        self.events.push(MotionEvent::Settled {
-            track: self.id_of(t),
-            node: m.node,
-            prop: m.prop,
-        });
+        self.events.push(MotionEvent::Settled { track: self.id_of(t), node: m.node, prop: m.prop });
         self.take_token(t, true);
     }
 
@@ -215,12 +195,7 @@ impl AnimationStore {
         if m.token != 0 {
             let token = core::mem::take(&mut m.token);
             let (node, prop) = (m.node, m.prop);
-            self.events.push(MotionEvent::Completed {
-                token,
-                node,
-                prop,
-                finished,
-            });
+            self.events.push(MotionEvent::Completed { token, node, prop, finished });
         }
     }
 
@@ -280,17 +255,7 @@ impl AnimationStore {
         velocity: Option<f32>,
     ) {
         let l = self.t_lane0[t] as usize + lane;
-        self.push_pending(
-            l,
-            Pending {
-                at,
-                target,
-                velocity: velocity.unwrap_or(f32::NAN),
-                curve,
-                blend,
-                next: NONE,
-            },
-        );
+        self.push_pending(l, Pending { at, target, velocity: velocity.unwrap_or(f32::NAN), curve, blend, next: NONE });
     }
 
     pub(crate) fn cancel_track_pending(&mut self, t: usize) {

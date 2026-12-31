@@ -31,8 +31,7 @@ where
         let y = ((v[1] - minv[1]) * scale * 1023.0 + 0.5) as i32;
         let z = ((v[2] - minv[2]) * scale * 1023.0 + 0.5) as i32;
 
-        result[i] =
-            part_1_by_2(x as u32) | (part_1_by_2(y as u32) << 1) | (part_1_by_2(z as u32) << 2);
+        result[i] = part_1_by_2(x as u32) | (part_1_by_2(y as u32) << 1) | (part_1_by_2(z as u32) << 2);
     }
 }
 
@@ -62,13 +61,7 @@ fn compute_histogram(hist: &mut [[u32; 3]; 1024], data: &[u32]) {
     assert!(sum.iter().all(|s| *s as usize == data.len()));
 }
 
-fn radix_pass(
-    destination: &mut [u32],
-    source: &[u32],
-    keys: &[u32],
-    hist: &mut [[u32; 3]; 1024],
-    pass: i32,
-) {
+fn radix_pass(destination: &mut [u32], source: &[u32], keys: &[u32], hist: &mut [[u32; 3]; 1024], pass: i32) {
     let bitoff = pass * 10;
 
     for s in source {

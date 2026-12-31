@@ -2,9 +2,7 @@
 
 use std::io::Write;
 
-use super::{
-    decode_v_byte, encode_v_byte, read_byte, write_byte, DecodeError, IndexEncodingVersion,
-};
+use super::{decode_v_byte, encode_v_byte, read_byte, write_byte, DecodeError, IndexEncodingVersion};
 
 const SEQUENCE_HEADER: u8 = 0xd0;
 
@@ -17,11 +15,7 @@ const SEQUENCE_HEADER: u8 = 0xd0;
 /// # Arguments
 ///
 /// * `buffer`: must contain enough space for the encoded index sequence (use [encode_index_sequence_bound] to compute worst case size)
-pub fn encode_index_sequence(
-    buffer: &mut [u8],
-    indices: &[u32],
-    version: IndexEncodingVersion,
-) -> usize {
+pub fn encode_index_sequence(buffer: &mut [u8], indices: &[u32], version: IndexEncodingVersion) -> usize {
     let buffer_len = buffer.len();
 
     // the minimum valid encoding is header, 1 byte per index and a 4-byte tail
@@ -177,10 +171,7 @@ mod test {
         let mut decoded = [U16::default(); INDEX_SEQUENCE.len()];
         assert!(decode_index_sequence(&mut decoded, &buffer).is_ok());
 
-        assert!(decoded
-            .iter()
-            .enumerate()
-            .all(|(i, v)| v.0 as u32 == INDEX_SEQUENCE[i]));
+        assert!(decoded.iter().enumerate().all(|(i, v)| v.0 as u32 == INDEX_SEQUENCE[i]));
     }
 
     fn encode_test_index_sequence() -> Vec<u8> {
@@ -202,8 +193,7 @@ mod test {
 
         // check that encode is memory-safe
         for i in 0..=buffer.len() {
-            let result =
-                encode_index_sequence(&mut buffer[0..i], &INDEX_SEQUENCE, IndexEncodingVersion::V1);
+            let result = encode_index_sequence(&mut buffer[0..i], &INDEX_SEQUENCE, IndexEncodingVersion::V1);
 
             if i == buffer.len() {
                 assert_eq!(result, buffer.len());

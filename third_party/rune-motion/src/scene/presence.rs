@@ -37,10 +37,7 @@ impl Scene {
             return;
         }
         let parent = match spec.parent {
-            Some(p) => self
-                .slot(p)
-                .unwrap_or_else(|| panic!("insert {id:?}: parent {p:?} isn't in the scene"))
-                as u32,
+            Some(p) => self.slot(p).unwrap_or_else(|| panic!("insert {id:?}: parent {p:?} isn't in the scene")) as u32,
             None => NONE,
         };
         // A child rides an ancestor that is still mostly to come. Past half its entrance (and in
@@ -55,9 +52,7 @@ impl Scene {
         let rides_parent = {
             let mut a = parent;
             loop {
-                if a == NONE {
-                    break false;
-                }
+                if a == NONE { break false; }
                 match self.nodes[a as usize].presence {
                     Presence::Present { .. } if plain => a = self.nodes[a as usize].parent,
                     Presence::Present { .. } => break false,
@@ -69,26 +64,11 @@ impl Scene {
         let ins = spec.transition.insertion.kit_rules(false);
         // An entrance that changes nothing on screen (an identity insertion) has nothing to play.
         let animate = mount == Mount::Animated && !rides_parent && !ins.shows_nothing();
-        let delay = if delay.is_finite() {
-            delay.max(0.0)
-        } else {
-            0.0
-        };
-        let entrance = Anim {
-            delay,
-            ..Anim::from(spec.transition.springs.enter)
-        };
+        let delay = if delay.is_finite() { delay.max(0.0) } else { 0.0 };
+        let entrance = Anim { delay, ..Anim::from(spec.transition.springs.enter) };
         let mut generation = 0;
         let mut presence = Presence::LANDED;
-        let acts = phase::step(
-            &mut presence,
-            &mut generation,
-            PhaseEvent::Mount {
-                ins,
-                animate,
-                entrance,
-            },
-        );
+        let acts = phase::step(&mut presence, &mut generation, PhaseEvent::Mount { ins, animate, entrance });
         let node = Node {
             id,
             parent,
@@ -127,26 +107,14 @@ impl Scene {
             }
         };
         // Link as the last child (siblings keep insertion order).
-        let tail = if parent == NONE {
-            self.root_tail
-        } else {
-            self.nodes[parent as usize].last_child
-        };
+        let tail = if parent == NONE { self.root_tail } else { self.nodes[parent as usize].last_child };
         self.nodes[i as usize].prev_sibling = tail;
         if tail == NONE {
-            if parent == NONE {
-                self.root_head = i;
-            } else {
-                self.nodes[parent as usize].first_child = i;
-            }
+            if parent == NONE { self.root_head = i; } else { self.nodes[parent as usize].first_child = i; }
         } else {
             self.nodes[tail as usize].next_sibling = i;
         }
-        if parent == NONE {
-            self.root_tail = i;
-        } else {
-            self.nodes[parent as usize].last_child = i;
-        }
+        if parent == NONE { self.root_tail = i; } else { self.nodes[parent as usize].last_child = i; }
         self.index.insert(id.0, i);
         self.order_dirty = true;
         self.apply(i as usize, acts);
@@ -173,10 +141,7 @@ impl Scene {
         let p = self.presence_now(i);
         let (rem, exit) = {
             let n = &self.nodes[i];
-            (
-                n.transition.removal.kit_rules(true),
-                Anim::from(n.transition.springs.exit),
-            )
+            (n.transition.removal.kit_rules(true), Anim::from(n.transition.springs.exit))
         };
         let acts = self.nodes[i].phase_step(PhaseEvent::Exit { p, rem, exit });
         self.apply(i, acts);
@@ -225,10 +190,7 @@ impl Scene {
         let p = self.presence_now(i);
         let (ins, entrance) = {
             let n = &self.nodes[i];
-            (
-                n.transition.insertion.kit_rules(false),
-                Anim::from(n.transition.springs.enter),
-            )
+            (n.transition.insertion.kit_rules(false), Anim::from(n.transition.springs.enter))
         };
         let acts = self.nodes[i].phase_step(PhaseEvent::Revive { p, ins, entrance });
         self.apply(i, acts);
@@ -242,9 +204,7 @@ impl Scene {
     }
 
     fn presence_now(&self, i: usize) -> f32 {
-        self.nodes[i].tracks[prop::PRESENCE.id.0 as usize]
-            .and_then(|t| self.sample(t))
-            .map_or(1.0, |(x, _)| x[0])
+        self.nodes[i].tracks[prop::PRESENCE.id.0 as usize].and_then(|t| self.sample(t)).map_or(1.0, |(x, _)| x[0])
     }
 
     /// Carries out what a phase change asked for, in order.

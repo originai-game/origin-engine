@@ -100,11 +100,7 @@ impl<'a> Stream<'a> {
 
         let data = util::as_bytes(slice);
 
-        Self {
-            data,
-            stride,
-            subset,
-        }
+        Self { data, stride, subset }
     }
 
     fn get(&self, index: usize) -> &'a [u8] {

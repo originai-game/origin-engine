@@ -11,9 +11,9 @@ use std::{
 use rustc_hash::FxHashMap;
 
 use crate::{
-    color::Hsla,
     css,
     effects::BoxShadow,
+    color::Hsla,
     style::{Color, TextShadow},
 };
 

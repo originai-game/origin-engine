@@ -103,8 +103,8 @@ struct VertexScoreTable {
 // Tuned to minimize the ACMR of a GPU that has a cache profile similar to NVidia and AMD
 const VERTEX_SCORE_TABLE: VertexScoreTable = VertexScoreTable {
     cache: [
-        0.0, 0.779, 0.791, 0.789, 0.981, 0.843, 0.726, 0.847, 0.882, 0.867, 0.799, 0.642, 0.613,
-        0.600, 0.568, 0.372, 0.234,
+        0.0, 0.779, 0.791, 0.789, 0.981, 0.843, 0.726, 0.847, 0.882, 0.867, 0.799, 0.642, 0.613, 0.600, 0.568, 0.372,
+        0.234,
     ],
     live: [0.0, 0.995, 0.713, 0.450, 0.404, 0.059, 0.005, 0.147, 0.006],
 };
@@ -112,8 +112,8 @@ const VERTEX_SCORE_TABLE: VertexScoreTable = VertexScoreTable {
 // Tuned to minimize the encoded index buffer size
 const VERTEX_SCORE_TABLE_STRIP: VertexScoreTable = VertexScoreTable {
     cache: [
-        0.0, 1.000, 1.000, 1.000, 0.453, 0.561, 0.490, 0.459, 0.179, 0.526, 0.000, 0.227, 0.184,
-        0.490, 0.112, 0.050, 0.131,
+        0.0, 1.000, 1.000, 1.000, 0.453, 0.561, 0.490, 0.459, 0.179, 0.526, 0.000, 0.227, 0.184, 0.490, 0.112, 0.050,
+        0.131,
     ],
     live: [0.0, 0.956, 0.786, 0.577, 0.558, 0.618, 0.549, 0.499, 0.489],
 };
@@ -125,11 +125,7 @@ struct TriangleAdjacency {
     data: Vec<u32>,
 }
 
-fn build_triangle_adjacency(
-    adjacency: &mut TriangleAdjacency,
-    indices: &[u32],
-    vertex_count: usize,
-) {
+fn build_triangle_adjacency(adjacency: &mut TriangleAdjacency, indices: &[u32], vertex_count: usize) {
     let face_count = indices.len() / 3;
 
     // allocate arrays
@@ -435,12 +431,7 @@ pub fn optimize_vertex_cache(destination: &mut [u32], indices: &[u32], vertex_co
 ///
 /// * `destination`: must contain enough space for the resulting index buffer (`indices.len()` elements)
 pub fn optimize_vertex_cache_strip(destination: &mut [u32], indices: &[u32], vertex_count: usize) {
-    optimize_vertex_cache_table(
-        destination,
-        indices,
-        vertex_count,
-        &VERTEX_SCORE_TABLE_STRIP,
-    );
+    optimize_vertex_cache_table(destination, indices, vertex_count, &VERTEX_SCORE_TABLE_STRIP);
 }
 
 /// Reorders indices to reduce the number of GPU vertex shader invocations (for FIFO caches).
@@ -452,12 +443,7 @@ pub fn optimize_vertex_cache_strip(destination: &mut [u32], indices: &[u32], ver
 ///
 /// * `destination`: must contain enough space for the resulting index buffer (`indices.len()` elements)
 /// * `cache_size`: should be less than the actual GPU cache size to avoid cache thrashing
-pub fn optimize_vertex_cache_fifo(
-    destination: &mut [u32],
-    indices: &[u32],
-    vertex_count: usize,
-    cache_size: u32,
-) {
+pub fn optimize_vertex_cache_fifo(destination: &mut [u32], indices: &[u32], vertex_count: usize, cache_size: u32) {
     assert!(indices.len() % 3 == 0);
     assert!(cache_size >= 3);
 
@@ -546,12 +532,7 @@ pub fn optimize_vertex_cache_fifo(
         );
 
         if current_vertex == INVALID_INDEX {
-            current_vertex = get_next_vertex_dead_end(
-                &dead_end,
-                &mut dead_end_top,
-                &mut input_cursor,
-                &live_triangles,
-            );
+            current_vertex = get_next_vertex_dead_end(&dead_end, &mut dead_end_top, &mut input_cursor, &live_triangles);
         }
     }
 

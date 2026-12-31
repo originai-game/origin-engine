@@ -10,20 +10,12 @@ impl AnimationStore {
     /// pending delays included, and [`running`](Self::running) ignores them. Changing the scale
     /// keeps every running animation at its exact place. 1 is the store's own clock.
     pub fn set_node_time_scale(&mut self, node: NodeId, scale: f32) {
-        let scale = if scale.is_finite() {
-            scale.max(0.0)
-        } else {
-            1.0
-        };
+        let scale = if scale.is_finite() { scale.max(0.0) } else { 1.0 };
         let old = self.node_clock.get(&node.0).copied().unwrap_or(0);
         if self.clock_scale(old) == scale {
             return;
         }
-        let new = if scale == 1.0 {
-            0
-        } else {
-            self.clock_at(scale)
-        };
+        let new = if scale == 1.0 { 0 } else { self.clock_at(scale) };
         let delta = self.clock_time(new) - self.clock_time(old);
         if new == 0 {
             self.node_clock.remove(&node.0);
@@ -58,26 +50,13 @@ impl AnimationStore {
 
     /// The live clock running at `scale`, or a new one reading `now`.
     fn clock_at(&mut self, scale: f32) -> u32 {
-        if let Some(c) = self
-            .clocks
-            .iter()
-            .skip(1)
-            .position(|c| c.nodes > 0 && c.scale == scale)
-        {
+        if let Some(c) = self.clocks.iter().skip(1).position(|c| c.nodes > 0 && c.scale == scale) {
             return c as u32 + 1;
         }
         if self.clocks.is_empty() {
-            self.clocks.push(SubClock {
-                time: 0.0,
-                scale: 1.0,
-                nodes: 0,
-            });
+            self.clocks.push(SubClock { time: 0.0, scale: 1.0, nodes: 0 });
         }
-        let clock = SubClock {
-            time: self.now,
-            scale,
-            nodes: 0,
-        };
+        let clock = SubClock { time: self.now, scale, nodes: 0 };
         match self.clock_free.pop() {
             Some(c) => {
                 self.clocks[c as usize] = clock;
@@ -102,19 +81,11 @@ impl AnimationStore {
     }
 
     pub(super) fn clock_scale(&self, c: u32) -> f32 {
-        if c == 0 {
-            1.0
-        } else {
-            self.clocks[c as usize].scale
-        }
+        if c == 0 { 1.0 } else { self.clocks[c as usize].scale }
     }
 
     pub(super) fn clock_time(&self, c: u32) -> f64 {
-        if c == 0 {
-            self.now
-        } else {
-            self.clocks[c as usize].time
-        }
+        if c == 0 { self.now } else { self.clocks[c as usize].time }
     }
 
     #[inline]

@@ -377,7 +377,10 @@ fn theme_tokens() {
             .any(|l| l.color.0 >> 8 == Color::from(ui.color("primary").unwrap()).0 >> 8)
     );
     let g = &e.background_images[0];
-    assert_eq!(g.stops[0].color, Color::from(ui.color("primary").unwrap()));
+    assert_eq!(
+        g.stops[0].color,
+        Color::from(ui.color("primary").unwrap())
+    );
     let accent = ui.color("accent").unwrap();
     assert_eq!(g.stops.last().unwrap().color, Color::from(accent));
     let s = styled("text-(length:--font-size) rounded-(--radius-lg)");
@@ -399,8 +402,14 @@ fn tailwind_colors_win_over_tokens_and_tokens_come_from_the_theme() {
     let mut theme = Theme::from_json(r##"{ "colors": { "primary": "#ff0000" } }"##).unwrap();
     let mut ui = crate::element::Tokens::default();
     ui.set_number("radius-card", 10.0);
-    ui.set_color("chart-up", crate::color::rgb(0x00ff00).to_hsla());
-    ui.set_color("chart-grid", crate::color::rgb(0x0000ff).to_hsla());
+    ui.set_color(
+        "chart-up",
+        crate::color::rgb(0x00ff00).to_hsla(),
+    );
+    ui.set_color(
+        "chart-grid",
+        crate::color::rgb(0x0000ff).to_hsla(),
+    );
     theme.set_tokens(&ui);
     let group = |_: &str| 0;
     let apply = |classes: &str| {
@@ -1155,7 +1164,9 @@ fn variants() {
     );
     assert!(list.unknown().is_empty(), "{:?}", list.unknown());
     let d = list.deps();
-    assert!(d & deps::WIDTH != 0 && d & deps::STATE != 0 && d & deps::GROUP != 0);
+    assert!(
+        d & deps::WIDTH != 0 && d & deps::STATE != 0 && d & deps::GROUP != 0
+    );
     assert_eq!(list.tracked_states(), state::HOVERED);
     let android = ClassEnvironment {
         platform: Platform::Android,
@@ -1384,12 +1395,7 @@ fn data_variants() {
         "data-[state=]:bg-black data-:bg-black data-Open:bg-black group-data-[x]:p-1",
     );
     assert_eq!(unknown.unknown().len(), 4, "{:?}", unknown.unknown());
-    let equality = styled_data(
-        "bg-white data-[state=open]:bg-black",
-        &["[state=open]"],
-        &[],
-        0,
-    );
+    let equality = styled_data("bg-white data-[state=open]:bg-black", &["[state=open]"], &[], 0);
     assert_eq!(equality.view.background_color, Color(0x0000_00ff));
     // A view's own.
     let s = styled_data(
@@ -2025,7 +2031,10 @@ fn variants_sort_as_tailwind_sorts_them() {
     assert_eq!(style.layout.padding.left, p(8.0));
     // `indeterminate:` after `checked:`.
     let both = state::CHECKED | state::INDETERMINATE;
-    assert_eq!(pad("indeterminate:p-2 checked:p-4", 390.0, both), p(8.0));
+    assert_eq!(
+        pad("indeterminate:p-2 checked:p-4", 390.0, both),
+        p(8.0)
+    );
 }
 
 /// Bare values as Tailwind takes them: written as JavaScript prints
@@ -2142,7 +2151,9 @@ fn svg_paint_utilities_follow_tailwind_css() {
     let s = styled("stroke-primary");
     assert_eq!(
         s.paint.stroke,
-        Some(SvgPaint::Color(Color::from(ui.color("primary").unwrap())))
+        Some(SvgPaint::Color(Color::from(
+            ui.color("primary").unwrap()
+        )))
     );
 }
 
@@ -2258,10 +2269,7 @@ mod text_color_opacity {
     use super::*;
 
     fn text_color(classes: &str) -> Option<Color> {
-        styled_with(classes, ClassEnvironment::default(), (390.0, 844.0), 0)
-            .0
-            .text
-            .color
+        styled_with(classes, ClassEnvironment::default(), (390.0, 844.0), 0).0.text.color
     }
 
     #[test]

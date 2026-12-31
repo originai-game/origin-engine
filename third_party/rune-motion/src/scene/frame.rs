@@ -25,9 +25,7 @@ impl Scene {
                 if p != prop::PRESENCE.id {
                     continue;
                 }
-                let Some(&i) = self.index.get(&node.0) else {
-                    continue;
-                };
+                let Some(&i) = self.index.get(&node.0) else { continue };
                 let acts = self.nodes[i as usize].phase_step(PhaseEvent::Settle);
                 for act in acts {
                     if let Act::Retire = act {
@@ -44,15 +42,11 @@ impl Scene {
             if p != prop::PRESENCE.id {
                 continue;
             }
-            let Some(&i) = self.index.get(&node.0) else {
-                continue;
-            };
+            let Some(&i) = self.index.get(&node.0) else { continue };
             if !self.nodes[i as usize].presence.exiting() || retire.contains(&i) {
                 continue;
             }
-            let Some(&[presence, ..]) = self.store.values_of(t) else {
-                continue;
-            };
+            let Some(&[presence, ..]) = self.store.values_of(t) else { continue };
             let acts = self.nodes[i as usize].phase_step(PhaseEvent::Faded { p: presence });
             for act in acts {
                 if let Act::Retire = act {
@@ -80,10 +74,7 @@ impl Scene {
             let travel = self.nodes[i].tracks[prop::TRAVEL.id.0 as usize];
             let arrived = travel.is_none_or(|t| !self.store.is_active(t));
             if arrived && !self.ancestor_moving(i) {
-                let end_local = self.nodes[i]
-                    .path
-                    .map(|p| p.end_local)
-                    .unwrap_or(self.nodes[i].frame);
+                let end_local = self.nodes[i].path.map(|p| p.end_local).unwrap_or(self.nodes[i].frame);
                 self.end_path(i);
                 self.track_set(i, prop::FRAME, end_local);
                 continue;
@@ -112,21 +103,10 @@ impl Scene {
         // covers it, and a frozen one doesn't keep the frames coming.
         let animating = self.store.running();
         if let Some(trace) = self.trace.as_mut() {
-            trace.frame(
-                self.store.now(),
-                &self.out,
-                self.exited.as_slice(),
-                self.store.events(),
-                &self.intents,
-            );
+            trace.frame(self.store.now(), &self.out, self.exited.as_slice(), self.store.events(), &self.intents);
             self.intents.clear();
         }
-        FrameOutput {
-            changed: &self.out,
-            exited: self.exited.as_slice(),
-            events: self.store.events(),
-            animating,
-        }
+        FrameOutput { changed: &self.out, exited: self.exited.as_slice(), events: self.store.events(), animating }
     }
 
     /// What [`frame`](Self::frame) and any [`present`](Self::present) since presented.
@@ -179,15 +159,7 @@ impl Scene {
         let mut p = self.nodes[i].parent;
         while p != NONE {
             let n = &self.nodes[p as usize];
-            for prop in [
-                prop::FRAME.id,
-                prop::TRAVEL.id,
-                prop::OFFSET.id,
-                prop::PRESENCE.id,
-                prop::SCALE.id,
-                prop::OPACITY.id,
-                prop::BLUR.id,
-            ] {
+            for prop in [prop::FRAME.id, prop::TRAVEL.id, prop::OFFSET.id, prop::PRESENCE.id, prop::SCALE.id, prop::OPACITY.id, prop::BLUR.id] {
                 if n.tracks[prop.0 as usize].is_some_and(|t| self.store.is_active(t)) {
                     return true;
                 }
@@ -216,76 +188,38 @@ impl Scene {
             Some(path) => {
                 let p = self.targets::<2>(i, prop::TRAVEL.id).unwrap_or([1.0, 1.0]);
                 let s = path.start.edges();
-                let e = path
-                    .end_local
-                    .translated(self.parent_target_origin(i))
-                    .edges();
+                let e = path.end_local.translated(self.parent_target_origin(i)).edges();
                 let ed: [f32; 4] = core::array::from_fn(|k| s[k] + (e[k] - s[k]) * p[k % 2]);
                 Rect::from_edges(ed[0], ed[1], ed[2], ed[3])
             }
             None => {
-                let origin = if parent == NONE {
-                    Vec2::ZERO
-                } else {
-                    self.rests[parent as usize].origin
-                };
-                let local = self
-                    .targets::<4>(i, prop::FRAME.id)
-                    .map_or(n.frame, |v| Rect::read_lanes(&v));
+                let origin = if parent == NONE { Vec2::ZERO } else { self.rests[parent as usize].origin };
+                let local = self.targets::<4>(i, prop::FRAME.id).map_or(n.frame, |v| Rect::read_lanes(&v));
                 local.translated(origin)
             }
         };
-        let p = self
-            .targets::<1>(i, prop::PRESENCE.id)
-            .map_or(1.0, |v| v[0]);
+        let p = self.targets::<1>(i, prop::PRESENCE.id).map_or(1.0, |v| v[0]);
         let (at0, at1) = n.presence.pair();
         let s = lerp_fx(at0, at1, p);
-        let s = if reduced {
-            [s[0], 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-        } else {
-            s
-        };
-        let own = self
-            .targets::<2>(i, prop::OFFSET.id)
-            .map_or(Vec2::ZERO, |v| Vec2::read_lanes(&v));
-        world.translated(Vec2::new(
-            own.x + s[2] + s[4] * world.w,
-            own.y + s[3] + s[5] * world.h,
-        ))
+        let s = if reduced { [s[0], 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0] } else { s };
+        let own = self.targets::<2>(i, prop::OFFSET.id).map_or(Vec2::ZERO, |v| Vec2::read_lanes(&v));
+        world.translated(Vec2::new(own.x + s[2] + s[4] * world.w, own.y + s[3] + s[5] * world.h))
     }
 
-    fn compute(
-        &mut self,
-        i: usize,
-        scale: f32,
-        reduced: bool,
-        own_dirty: bool,
-        parent_dirty: bool,
-    ) -> Presented {
+    fn compute(&mut self, i: usize, scale: f32, reduced: bool, own_dirty: bool, parent_dirty: bool) -> Presented {
         let parent = self.nodes[i].parent;
-        let parent_origin = if parent == NONE {
-            Vec2::ZERO
-        } else {
-            self.nodes[parent as usize].origin
-        };
+        let parent_origin = if parent == NONE { Vec2::ZERO } else { self.nodes[parent as usize].origin };
         let n = &self.nodes[i];
         let world = match n.path {
             Some(path) => {
-                let p = self
-                    .values(i, prop::TRAVEL.id)
-                    .map_or([1.0, 1.0], |v| [v[0], v[1]]);
+                let p = self.values(i, prop::TRAVEL.id).map_or([1.0, 1.0], |v| [v[0], v[1]]);
                 let s = path.start.edges();
-                let e = path
-                    .end_local
-                    .translated(self.parent_target_origin(i))
-                    .edges();
+                let e = path.end_local.translated(self.parent_target_origin(i)).edges();
                 let ed: [f32; 4] = core::array::from_fn(|k| s[k] + (e[k] - s[k]) * p[k % 2]);
                 Rect::from_edges(ed[0], ed[1], ed[2], ed[3])
             }
             None => {
-                let local = self
-                    .values(i, prop::FRAME.id)
-                    .map_or(n.frame, Rect::read_lanes);
+                let local = self.values(i, prop::FRAME.id).map_or(n.frame, Rect::read_lanes);
                 let mut world = local.translated(parent_origin);
                 if n.ride_trailing && parent != NONE {
                     let p = &self.nodes[parent as usize];
@@ -297,27 +231,15 @@ impl Scene {
         let p = self.values(i, prop::PRESENCE.id).map_or(1.0, |v| v[0]);
         let (at0, at1) = n.presence.pair();
         let s = lerp_fx(at0, at1, p);
-        let s = if reduced {
-            [s[0], 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-        } else {
-            s
-        };
+        let s = if reduced { [s[0], 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0] } else { s };
         let own_opacity = self.values(i, prop::OPACITY.id).map_or(n.opacity, |v| v[0]);
         let own_scale = self.values(i, prop::SCALE.id).map_or(1.0, |v| v[0]);
-        let own_offset = self
-            .values(i, prop::OFFSET.id)
-            .map_or(Vec2::ZERO, Vec2::read_lanes);
+        let own_offset = self.values(i, prop::OFFSET.id).map_or(Vec2::ZERO, Vec2::read_lanes);
         let rotation = self.values(i, prop::ROTATION.id).map_or(0.0, |v| v[0]);
         let own_blur = self.values(i, prop::BLUR.id).map_or(0.0, |v| v[0]);
-        let radius = self
-            .values(i, prop::RADIUS.id)
-            .map_or(n.radius, Corners::read_lanes);
-        let fill = self
-            .values(i, prop::FILL.id)
-            .map_or(n.fill, Color::read_lanes);
-        let own_mask = self
-            .values(i, prop::MASK.id)
-            .map_or(Sides::ZERO, Sides::read_lanes);
+        let radius = self.values(i, prop::RADIUS.id).map_or(n.radius, Corners::read_lanes);
+        let fill = self.values(i, prop::FILL.id).map_or(n.fill, Color::read_lanes);
+        let own_mask = self.values(i, prop::MASK.id).map_or(Sides::ZERO, Sides::read_lanes);
 
         let offset = Vec2::new(
             own_offset.x + s[2] + s[4] * world.w,
@@ -329,10 +251,7 @@ impl Scene {
         if blur < 1.0 / 64.0 {
             blur = 0.0;
         }
-        let mut mask = Mask {
-            inset: own_mask,
-            feather: Sides::ZERO,
-        };
+        let mut mask = Mask { inset: own_mask, feather: Sides::ZERO };
         if let Some(rv) = n.reveal {
             let hidden = s[7].clamp(0.0, 1.0);
             if hidden > 0.0 {
@@ -346,14 +265,10 @@ impl Scene {
                 let opposite = (side + 2) % 4;
                 mask.inset.0[opposite] += hidden * len;
                 // The ramp fades in with the wipe instead of popping (min(1, travel / feather)).
-                mask.feather.0[opposite] =
-                    rv.feather * (hidden * len / rv.feather.max(1e-3)).min(1.0);
+                mask.feather.0[opposite] = rv.feather * (hidden * len / rv.feather.max(1e-3)).min(1.0);
             }
         }
-        let anchor = Vec2::new(
-            shown.x + n.anchor.x * shown.w,
-            shown.y + n.anchor.y * shown.h,
-        );
+        let anchor = Vec2::new(shown.x + n.anchor.x * shown.w, shown.y + n.anchor.y * shown.h);
         let mut fl = 0u32;
         let mut own_bits = 0u32;
         for (k, t) in n.tracks.iter().enumerate() {
@@ -369,9 +284,7 @@ impl Scene {
         }
         if parent_dirty {
             fl |= flags::ANCESTOR_ANIMATED;
-            let pb = self.nodes[parent as usize]
-                .last
-                .map_or(0, |p| (p.flags >> 8) & 0xff | (p.flags >> 16) & 0xff);
+            let pb = self.nodes[parent as usize].last.map_or(0, |p| (p.flags >> 8) & 0xff | (p.flags >> 16) & 0xff);
             fl |= pb << 16;
         }
         fl |= own_bits << 8;
@@ -387,11 +300,7 @@ impl Scene {
             parent: (parent != NONE).then(|| self.nodes[parent as usize].id),
             rect: snap_rect(shown, scale),
             opacity: (own_opacity * s[0]).clamp(0.0, 1.0),
-            transform: Transform {
-                translate: Vec2::ZERO,
-                scale: Vec2::new(sc, sc),
-                rotate: rotation,
-            },
+            transform: Transform { translate: Vec2::ZERO, scale: Vec2::new(sc, sc), rotate: rotation },
             anchor,
             blur,
             radius,
@@ -405,29 +314,14 @@ impl Scene {
         // Where it is is where it rests while nothing that places it is in flight. A node riding
         // its parent's trailing edge also moves with the parent's width.
         let still = !self.nodes[i].ride_trailing
-            && (parent == NONE
-                || self.rests[parent as usize].origin == self.nodes[parent as usize].origin)
-            && [
-                prop::TRAVEL.id,
-                prop::FRAME.id,
-                prop::PRESENCE.id,
-                prop::OFFSET.id,
-            ]
+            && (parent == NONE || self.rests[parent as usize].origin == self.nodes[parent as usize].origin) && [prop::TRAVEL.id, prop::FRAME.id, prop::PRESENCE.id, prop::OFFSET.id]
             .iter()
             .all(|p| self.nodes[i].tracks[p.0 as usize].is_none_or(|t| self.store.is_settled(t)));
-        let rest = if still {
-            shown
-        } else {
-            self.rest_of(i, reduced)
-        };
+        let rest = if still { shown } else { self.rest_of(i, reduced) };
         let n = &mut self.nodes[i];
         n.world = world;
         n.origin = Vec2::new(shown.x, shown.y);
-        self.rests[i] = Rest {
-            rect: rest,
-            origin: Vec2::new(rest.x, rest.y),
-            moving: rest != shown,
-        };
+        self.rests[i] = Rest { rect: rest, origin: Vec2::new(rest.x, rest.y), moving: rest != shown };
         out
     }
 }

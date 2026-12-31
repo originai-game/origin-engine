@@ -220,12 +220,8 @@ where
     result
 }
 
-fn calculate_sort_data<Vertex>(
-    sort_data: &mut [f32],
-    indices: &[u32],
-    vertices: &[Vertex],
-    clusters: &[u32],
-) where
+fn calculate_sort_data<Vertex>(sort_data: &mut [f32], indices: &[u32], vertices: &[Vertex], clusters: &[u32])
+where
     Vertex: Position,
 {
     let mut mesh_centroid = [0.0; 3];
@@ -349,14 +345,7 @@ fn calculate_sort_order_radix(sort_order: &mut [u32], sort_data: &[f32], sort_ke
     }
 }
 
-fn update_cache(
-    a: u32,
-    b: u32,
-    c: u32,
-    cache_size: u32,
-    cache_timestamps: &mut [u32],
-    timestamp: &mut u32,
-) -> u32 {
+fn update_cache(a: u32, b: u32, c: u32, cache_size: u32, cache_timestamps: &mut [u32], timestamp: &mut u32) -> u32 {
     let mut cache_misses = 0;
 
     // if vertex is not in cache, put it in cache
@@ -458,8 +447,7 @@ fn generate_soft_boundaries(
             cluster_misses += m;
         }
 
-        let cluster_threshold =
-            threshold * (cluster_misses as f32 / (end - *start as usize) as f32);
+        let cluster_threshold = threshold * (cluster_misses as f32 / (end - *start as usize) as f32);
 
         // first cluster always starts from the hard cluster boundary
         destination[result] = *start;
@@ -525,12 +513,8 @@ fn generate_soft_boundaries(
 /// * `destination`: must contain enough space for the resulting index buffer (`indices.len()` elements)
 /// * `indices`: must contain index data that is the result of [optimize_vertex_cache](crate::vertex::cache::optimize_vertex_cache) (**not** the original mesh indices!)
 /// * `threshold`: indicates how much the overdraw optimizer can degrade vertex cache efficiency (1.05 = up to 5%) to reduce overdraw more efficiently
-pub fn optimize_overdraw<Vertex>(
-    destination: &mut [u32],
-    indices: &[u32],
-    vertices: &[Vertex],
-    threshold: f32,
-) where
+pub fn optimize_overdraw<Vertex>(destination: &mut [u32], indices: &[u32], vertices: &[Vertex], threshold: f32)
+where
     Vertex: Position,
 {
     assert_eq!(indices.len() % 3, 0);
@@ -546,12 +530,7 @@ pub fn optimize_overdraw<Vertex>(
 
     // generate hard boundaries from full-triangle cache misses
     let mut hard_clusters = vec![0u32; indices.len() / 3];
-    let hard_cluster_count = generate_hard_boundaries(
-        &mut hard_clusters,
-        indices,
-        CACHE_SIZE,
-        &mut cache_timestamps,
-    );
+    let hard_cluster_count = generate_hard_boundaries(&mut hard_clusters, indices, CACHE_SIZE, &mut cache_timestamps);
 
     // generate soft boundaries
     cache_timestamps.fill(0);
@@ -592,8 +571,7 @@ pub fn optimize_overdraw<Vertex>(
 
         let cluster_size = cluster_end - cluster_begin;
 
-        destination[offset..offset + cluster_size]
-            .copy_from_slice(&indices[cluster_begin..cluster_end]);
+        destination[offset..offset + cluster_size].copy_from_slice(&indices[cluster_begin..cluster_end]);
 
         offset += cluster_size;
     }

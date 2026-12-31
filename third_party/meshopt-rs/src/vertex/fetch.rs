@@ -16,11 +16,7 @@ pub struct VertexFetchStatistics {
 /// Returns cache hit statistics using a simplified direct mapped model.
 ///
 /// Results may not match actual GPU performance.
-pub fn analyze_vertex_fetch(
-    indices: &[u32],
-    vertex_count: usize,
-    vertex_size: usize,
-) -> VertexFetchStatistics {
+pub fn analyze_vertex_fetch(indices: &[u32], vertex_count: usize, vertex_size: usize) -> VertexFetchStatistics {
     assert!(indices.len() % 3 == 0);
     assert!(vertex_size > 0 && vertex_size <= 256);
 
@@ -106,11 +102,7 @@ pub fn optimize_vertex_fetch_remap(destination: &mut [u32], indices: &[u32]) -> 
 /// # Arguments
 ///
 /// * `destination`: must contain enough space for the resulting vertex buffer (`vertices.len()` elements)
-pub fn optimize_vertex_fetch<Vertex>(
-    destination: &mut [Vertex],
-    indices: &mut [u32],
-    vertices: &[Vertex],
-) -> usize
+pub fn optimize_vertex_fetch<Vertex>(destination: &mut [Vertex], indices: &mut [u32], vertices: &[Vertex]) -> usize
 where
     Vertex: Position + Copy,
 {

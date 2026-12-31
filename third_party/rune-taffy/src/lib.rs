@@ -9,8 +9,8 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 mod baseline_store;
-mod cache;
 pub mod calc;
+mod cache;
 pub mod prelude;
 mod stack;
 mod store;
