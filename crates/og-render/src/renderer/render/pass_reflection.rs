@@ -394,7 +394,7 @@ impl Renderer {
             stats.reflection_draws += n;
         }
         let sky = match scene.lighting.background() {
-            _ if clouds.is_some() => self.sky.clouds_low.sky.get(),
+            _ if clouds.is_some() => self.sky_under_clouds(),
             _ if scene.atmosphere.clouds.is_some() => self.sky.sky_look_pipeline.get(),
             Background::Sky | Background::Color(_) => self.sky.sky_pipeline.get(),
             Background::Procedural => self.sky.sky_look_pipeline.get(),

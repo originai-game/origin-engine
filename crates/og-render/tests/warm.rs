@@ -130,6 +130,94 @@ fn the_first_clear_night_lights_the_ground_though_its_sky_compiles() {
     );
 }
 
+/// A sky with clouds and one without have each a pipeline of their own. The
+/// first dusk to lose its clouds and the first morning to gain some still
+/// draw a sky while the other's is made, and light the ground by it.
+#[test]
+#[ignore = "requires GPU"]
+fn a_sky_and_its_light_show_while_its_clouds_come_or_go() {
+    let day = |scene: &mut RenderScene| {
+        scene.lighting.environment.sky.sun_direction = Vec3::new(0.0, 0.8, 0.6);
+        scene.atmosphere.clouds = Some(Default::default());
+        scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
+    };
+    let dusk = |scene: &mut RenderScene| {
+        scene.lighting.environment.sky.sun_direction = Vec3::new(0.0, -0.12, 0.99);
+        scene.atmosphere.clouds = None;
+        scene.frame.camera.exposure = Exposure::Manual { ev: 10.0 };
+    };
+    // A clock set from noon to ten at night.
+    let night = |scene: &mut RenderScene| {
+        scene.lighting.environment.sky.sun_direction = Vec3::new(0.0, -0.8, 0.6);
+        scene.atmosphere.clouds = None;
+        // A moon, as bright beside the sun as it is.
+        scene.lighting.light.intensity = 3.0e-6;
+        scene.frame.camera.exposure = Exposure::Manual { ev: 20.0 };
+    };
+    // While the second sky's pipelines are made, and after.
+    let shown = |first: &dyn Fn(&mut RenderScene), then: &dyn Fn(&mut RenderScene), up: f32| {
+        let mut scene = RenderScene::new();
+        let white = scene.add_material(Material::default());
+        let slab = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+        scene.add_instance(slab, white, Mat4::IDENTITY);
+        scene.lighting.light.intensity = 0.0;
+        scene.lighting.environment.background = Background::Procedural;
+        scene.frame.camera = Camera {
+            position: Vec3::Y * 4.0,
+            target: Vec3::new(0.0, 4.0 + up, 0.0),
+            up: Vec3::NEG_Z,
+            ..Default::default()
+        };
+        first(&mut scene);
+        scene.frame.display = true;
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIZE,
+            height: SIZE,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        for _ in 0..3 {
+            for _ in 0..4 {
+                draw(&mut renderer, &mut scene);
+            }
+            settle();
+        }
+        then(&mut scene);
+        let mut waiting = Vec::new();
+        for _ in 0..8 {
+            let now = draw(&mut renderer, &mut scene);
+            if pipeline_counts().0 != pipeline_counts().1 {
+                waiting.push(now);
+            }
+        }
+        for _ in 0..3 {
+            settle();
+            draw(&mut renderer, &mut scene);
+        }
+        let after = (0..24).fold(0.0, |_, _| draw(&mut renderer, &mut scene));
+        assert!(waiting.len() > 3, "its sky was made before");
+        assert!(after > 20.0, "{after} after");
+        (waiting, after)
+    };
+    for up in [1.0, -1.0] {
+        // All of the dusk's sky, and of the night's, is in the day's.
+        for dark in [&dusk as &dyn Fn(&mut RenderScene), &night] {
+            let (waiting, after) = shown(&day, dark, up);
+            for now in waiting {
+                assert!(
+                    (now - after).abs() < 0.2 * after,
+                    "dark {now}, then {after}"
+                );
+            }
+        }
+        // The dusk's has none of the day's clouds: a blue sky, dark in red.
+        let (waiting, after) = shown(&dusk, &day, up);
+        for now in waiting {
+            assert!(now > 0.15 * after, "day {now}, then {after}");
+        }
+    }
+}
+
 /// The probes settle on the day's sky while the first clear night's compiles:
 /// they let go of it once the night's comes, or it outshines the moon.
 #[test]
@@ -188,11 +276,29 @@ fn the_first_clear_night_leaves_no_day_in_the_probes() {
 }
 
 /// A cheaper quality (automatic quality's step) shades corners in passes the
-/// frames before it had no use for: until those are made, what the sun does
+/// frames before it had no use for, as does a first occlusion: until those are made, what the sun does
 /// not reach keeps its light.
 #[test]
 #[ignore = "requires GPU"]
-fn a_quality_step_leaves_the_shade_its_light() {
+fn a_quality_step_or_a_first_occlusion_leaves_the_shade_its_light() {
+    type Change = fn(&mut RenderScene);
+    let step: [Change; 2] = [
+        |_| {},
+        |s| s.frame.quality = s.frame.quality.capped(QualityPreset::Medium),
+    ];
+    let first: [Change; 2] = [
+        |s| {
+            s.look.post.ao = None;
+            s.frame.quality.ssgi = false;
+        },
+        |s| s.look.post.ao = Some(Default::default()),
+    ];
+    for [start, change] in [step, first] {
+        shade_keeps_its_light(start, change);
+    }
+}
+
+fn shade_keeps_its_light(start: fn(&mut RenderScene), change: fn(&mut RenderScene)) {
     let mut scene = RenderScene::new();
     let white = scene.add_material(Material::default());
     for (size, y) in [((60.0, 0.2, 60.0), 0.0), ((12.0, 8.0, 2.0), 4.0)] {
@@ -213,6 +319,7 @@ fn a_quality_step_leaves_the_shade_its_light() {
         ..Default::default()
     };
     scene.frame.display = true;
+    start(&mut scene);
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: SIZE,
         height: SIZE,
@@ -226,7 +333,7 @@ fn a_quality_step_leaves_the_shade_its_light() {
         settle();
     }
     let before = draw(&mut renderer, &mut scene);
-    scene.frame.quality = scene.frame.quality.capped(QualityPreset::Medium);
+    change(&mut scene);
     let asked = pipeline_counts().0;
     let mut frames = Vec::new();
     for _ in 0..6 {

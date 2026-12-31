@@ -35,11 +35,14 @@ impl Pass for LiveSkyPass {
         let c = st.as_ref().expect("planned with it");
         // Its step's pipelines are not ready: the bound cubes stay as they
         // are, and a later frame takes the step (gpu/deferred.rs).
-        let pipeline = r.sky.sky_look_pipeline.single().ready();
-        let (Some(pipeline), true) = (pipeline, r.lights.ibl.live_ready()) else {
+        let pipeline = r.sky.sky_look_pipeline.single_drawn();
+        let (Some((pipeline, whole)), true) = (pipeline, r.lights.ibl.live_ready()) else {
             c.missed();
             return;
         };
+        if !whole {
+            c.left_out();
+        }
         let frame = |uniform: wgpu::BindingResource| {
             r.cached_frame_group(
                 "frame (live sky)",

@@ -95,6 +95,12 @@ impl Renderer {
         self.sky
             .sky_look_pipeline
             .set_variant(usize::from(scene.atmosphere.clouds.is_some()) + 2 * aurora);
+        if let Some(c) = &mut self.sky.sky_capture
+            && c.partial()
+            && self.sky.sky_look_pipeline.single().poll().is_some()
+        {
+            c.restart();
+        }
         // The live environment always captures single-sampled faces. Start
         // its sky before the first upload, alongside the compute passes.
         let capture_sky = self.sky.sky_capture.is_none()
@@ -461,6 +467,18 @@ impl Renderer {
             self.start_cover(scene, prepass_likely);
         }
         probes && made.iter().all(|&m| m)
+    }
+
+    /// The sky's draw under the cloud target's clouds. In play, until it is
+    /// made, the sky that marches its own or has none.
+    pub(super) fn sky_under_clouds(&self) -> Option<&wgpu::RenderPipeline> {
+        let low = &self.sky.clouds_low.sky;
+        if self.awaiting_display || crate::deferred::waits() {
+            return low.get();
+        }
+        low.made()
+            .or_else(|| self.sky.sky_look_pipeline.made())
+            .or_else(|| low.get())
     }
 
     /// Updates shadow filter variant selectors on filter change without

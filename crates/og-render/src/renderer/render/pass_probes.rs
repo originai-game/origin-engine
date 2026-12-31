@@ -100,6 +100,8 @@ impl Renderer {
             Background::Procedural => self.sky.sky_look_pipeline.get(),
             Background::Color(_) => None,
         };
+        // One that left something out is not kept for the next probe.
+        let whole = self.sky.sky_look_pipeline.cell().poll().is_some();
         for (d, &(slot, _)) in probe_frame.due.iter().enumerate() {
             let s = &self.probes.slots[slot];
             let faces = probe_frame.faces[d].clone();
@@ -149,7 +151,7 @@ impl Renderer {
                         stats.draw_calls += 1;
                     }
                     drop(pass);
-                    *last = key;
+                    *last = key.filter(|_| whole);
                 }
                 for i in 0..6u32 {
                     let mut src = color.texture().as_image_copy();

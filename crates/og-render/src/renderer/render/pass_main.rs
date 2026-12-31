@@ -704,7 +704,7 @@ impl Renderer {
         let use_ground = matches!(scene.lighting.background(), Background::Sky) && ground.is_some();
         let sky = match scene.lighting.background() {
             Background::Sky if use_ground => self.sky.ground.pipeline.get(),
-            _ if has_clouds_low => self.sky.clouds_low.sky.get(),
+            _ if has_clouds_low => self.sky_under_clouds(),
             Background::Sky | Background::Color(_) => self.sky.sky_pipeline.get(),
             Background::Procedural => self.sky.sky_look_pipeline.get(),
         }
