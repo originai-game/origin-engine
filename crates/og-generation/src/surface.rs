@@ -327,20 +327,47 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
     let joint = 1. - smoothstep(0., 0.06, patch.edge());
     match pattern {
         SurfacePattern::Alluvium => {
-            // Rounded grains expose a finer deposit in the gaps, rather than
-            // sharing the straight boundaries of a fractured stone slab.
-            let radius = 0.21 + 0.42 * (patch.cell & 255) as f32 / 255.;
-            let dome =
-                (1. - smoothstep(0.05, radius, patch.f1)) * smoothstep(0., 0.26, patch.edge());
-            let face = smoothstep(0., 0.26, dome);
+            // A river sorts its stones by the flood that dropped them: cobbles
+            // lie few and in drifts, pebbles between them, gravel and sand in
+            // the gaps. Each point shows the one that stands highest.
+            let drifts = noise(130, u, v, 3, 3);
+            let lie = |key: u32, n: u32, share: f32, size: [f32; 2], stand: [f32; 2]| {
+                let at = worley2_periodic(
+                    seed ^ key,
+                    (x + warp / k.x) * n as f32,
+                    (y - warp / k.y) * n as f32,
+                    n,
+                    n,
+                );
+                let own = |shift: u32| (at.cell >> shift & 255) as f32 / 255.;
+                let there = smoothstep(-0.06, 0.06, share - own(24));
+                let radius = (size[0] + (size[1] - size[0]) * own(0)) * there;
+                let dome = (1. - smoothstep(0.3 * radius, radius.max(1e-3), at.f1))
+                    * smoothstep(0., 0.2, at.edge());
+                (
+                    stand[0] * smoothstep(0., 0.2, dome) + stand[1] * dome,
+                    dome,
+                    at.cell,
+                )
+            };
+            let sizes = [
+                lie(131, 11, 0.3 + 0.4 * drifts, [0.3, 0.62], [0.24, 0.6]),
+                lie(10, 23, 0.72 - 0.5 * drifts, [0.24, 0.6], [0.16, 0.36]),
+                lie(132, 53, 0.85, [0.3, 0.62], [0.08, 0.15]),
+            ];
+            let (rise, dome, cell) = (sizes.into_iter())
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("three sizes");
+            let face = smoothstep(0., 0.2, dome);
             let sand = smoothstep(0., 0.32, grit.edge());
-            let pigment = (patch.cell >> 16) as f32 / 65535.;
+            // A cobble as dark or pale as a pebble may be would mark the repeat.
+            let pigment = 0.5 + ((cell >> 16 & 255) as f32 / 255. - 0.5) * (1.1 - 0.6 * rise);
             let bed = (0.34 + mineral * 0.84 + sand * 0.39) * (1. - face);
             let grain = face * (0.24 + 1.6 * pigment + 0.27 * dome);
-            let warmth = (patch.cell >> 8 & 255) as f32 / 255. - 0.5;
+            let warmth = (cell >> 8 & 255) as f32 / 255. - 0.5;
             let value = bed + grain + 0.18 * fine + 0.23 * clod;
             return matte(
-                0.13 + 0.19 * sand * (1. - face) + 0.21 * face + 0.49 * dome + 0.06 * fine,
+                0.08 + 0.1 * sand * (1. - face) + rise + 0.05 * fine,
                 [
                     value + warmth * grain * 0.37,
                     value,
