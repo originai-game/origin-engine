@@ -78,8 +78,8 @@ export interface MenuPageProps {
 }
 
 interface MenuPageCtx {
-  /** A row took the focus or the pointer: the side column describes it. */
-  describe: (label: string, text: string | undefined) => void;
+  /** A row took the focus or the pointer: the side column describes it, following what `row` answers (another language, another price). */
+  describe: (row: () => { label: string; text: string | undefined }) => void;
 }
 
 const MenuPageContext = createContext<MenuPageCtx | null>(null);
@@ -101,7 +101,9 @@ export function useMenuPage(): MenuPageCtx | null {
  * column of rows, a side column that describes the focused row, and a footer
  * of input hints. It is the form of a settings screen, a shop, an inventory,
  * a journal: the whole screen, not a window over it, with no title bar or
- * close button. Back leaves it.
+ * close button. Back leaves it. The page and what stands in it (`page`, `row`,
+ * `slider`, `switch`, `select`, `key`) look as the game's skin says. The
+ * values of a settings screen, applied and kept, are `defineSettings`'.
  *
  * ```tsx
  * <Screen stack={screens} name="settings" scrim onBack={back}>
@@ -133,10 +135,14 @@ export function MenuPage(props: MenuPageProps): UiChild {
   const compact = () => narrow() || viewport().height < 550;
   const internal = createSignal(untrack(() => props.section ?? props.defaultSection ?? props.sections?.[0]?.value ?? ""));
   const section = () => props.section ?? internal();
-  const note = createSignal<{ label: string; text: string } | null>(null);
+  const told = createSignal<{ row: Parameters<MenuPageCtx["describe"]>[0] } | null>(null);
+  const note = () => {
+    const row = told()?.row();
+    return row?.text ? row : null;
+  };
   const choose = (value: string) => {
     if (value === untrack(section)) return;
-    note.set(null);
+    told.set(null);
     if (props.section === undefined) internal.set(value);
     props.onSectionChange?.(value);
   };
@@ -149,11 +155,7 @@ export function MenuPage(props: MenuPageProps): UiChild {
     choose(all[((at < 0 ? 0 : at) + by + all.length) % all.length]!.value);
   };
   const ctx: MenuPageCtx = {
-    describe: (label, text) => {
-      const next = text ? { label, text } : null;
-      const now = untrack(note);
-      if (now?.label !== next?.label || now?.text !== next?.text) note.set(next);
-    },
+    describe: (row) => told.set({ row }),
   };
   const onAgent = (e: UiEvent) => {
     if (e.key === "close") close(e ?? apiEvent(world, "close"));
@@ -352,7 +354,7 @@ export function SettingRow(props: SettingRowProps): UiChild {
   const viewport = useViewport();
   // On a phone held upright the control goes under a name it leaves no room for, and the row grows to hold both.
   const upright = () => viewport().width < 600;
-  const tell = () => page?.describe(props.label, props.description);
+  const tell = () => page?.describe(() => ({ label: props.label, text: props.description }));
   const states = useLit({ onFocus: tell, onPointerEnter: tell });
   return (
     <View
