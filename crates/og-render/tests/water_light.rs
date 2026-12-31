@@ -579,6 +579,87 @@ fn a_board_dry_in_a_trough_has_no_caustics() {
     assert!(dry <= 2, "out of it: {dry}");
 }
 
+/// A river crossing its rectangle's corners to a fall: its waves focus the
+/// sun on its bed, and not on the bank lower than it nor on the rock behind
+/// the fall, under the lip and out of the water.
+#[test]
+#[ignore = "requires GPU"]
+fn the_dry_rock_by_a_rivers_fall_has_no_caustics() {
+    const SIDE: u32 = 128;
+    let course = std::sync::Arc::new(
+        og_env::river::River::new(
+            &[
+                Vec3::new(-40.0, 30.0, -40.0),
+                Vec3::new(0.0, 30.0, 0.0),
+                Vec3::new(0.1, 0.0, 0.1),
+                Vec3::new(40.0, 0.0, 40.0),
+            ],
+            4.0,
+            1.5,
+        )
+        .unwrap(),
+    );
+    let shown = |top: Vec3, eye: Vec3, caustics: f32| {
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: top + eye,
+            target: top,
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        let dull = scene.add_material(Material {
+            base_color: [0.2, 0.2, 0.2, 1.0],
+            ..Default::default()
+        });
+        let board = scene.add_mesh(shapes::cuboid(Vec3::new(1.2, 0.2, 1.2)));
+        scene.add_instance(board, dull, Mat4::from_translation(top - Vec3::Y * 0.1));
+        scene.world.water = vec![WaterBody {
+            optics: WaterOptics {
+                absorption: Vec3::splat(0.02),
+                scattering: Vec3::splat(0.01),
+            },
+            caustics,
+            form: WaterForm::River(og_render::RiverForm {
+                course: course.clone(),
+                mist: 0.0,
+                fluids: Vec::new(),
+                air: Vec::new(),
+            }),
+            ..Default::default()
+        }];
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIDE,
+            height: SIDE,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        for _ in 0..8 {
+            renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        }
+        renderer.read_offscreen().unwrap().pixels
+    };
+    // The most the caustics change of the board, in the middle of the view.
+    let lit = |top: Vec3, eye: Vec3| {
+        let (with, without) = (shown(top, eye, 1.0), shown(top, eye, 0.0));
+        let near = |i: u32| (3 * SIDE / 8..5 * SIDE / 8).contains(&i);
+        (0..SIDE * SIDE)
+            .filter(|i| near(i % SIDE) && near(i / SIDE))
+            .map(|i| with[(4 * i + 1) as usize].abs_diff(without[(4 * i + 1) as usize]))
+            .max()
+            .unwrap()
+    };
+    let above = Vec3::new(0.0, 3.0, 0.1);
+    let bed = lit(Vec3::new(-10.0, 29.0, -10.0), above);
+    let bank = lit(Vec3::new(-6.0, 29.0, -16.0), above);
+    // From beside the fall, behind its water.
+    let wall = lit(Vec3::new(0.2, 27.5, 0.2), Vec3::new(2.5, 1.8, -2.5));
+    assert!(bed > 20, "under the water: {bed}");
+    assert!(bank <= 2, "beside it: {bank}");
+    assert!(wall <= 2, "under its lip: {wall}");
+}
+
 /// Each of two lakes mirrors the crowd on its far shore, its members drawn
 /// as meshes or, far off, as their cards.
 #[test]

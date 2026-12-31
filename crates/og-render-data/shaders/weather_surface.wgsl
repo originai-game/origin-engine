@@ -226,19 +226,10 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec3<f32> {
   var held = 1.0;
   if (reach_far > 0.0) { held = 1.0 - smoothstep(0.6 * reach_far, 0.9 * reach_far, distance(p, frame.view_pos.xyz)); }
   if (frame.river_shores[1].z <= 0.0 || held <= 0.0) { return o; }
-  // The one nearest wets it alone: past a reach's ends its neighbour's water stands, higher or lower.
-  var nearest = 1e12;
-  var at = vec2<f32>(0.0);
-  var row = 0u;
-  for (var i = 0u; i < 16u; i++) {
-    let ends = frame.river_shores[3u * i];
-    let water = frame.river_shores[3u * i + 1u];
-    if (water.z <= 0.0) { break; }
-    let ab = ends.zw - ends.xy;
-    let t = saturate(dot(p.xz - ends.xy, ab) / max(dot(ab, ab), 1e-12));
-    let by = vec2<f32>(length(p.xz - (ends.xy + ab * t)), p.y - mix(water.x, water.y, t));
-    if (dot(by, by) < nearest) { nearest = dot(by, by); at = by; row = 3u * i; }
-  }
+  // The one nearest wets it alone.
+  let reach = river_reach(p);
+  let at = reach.at;
+  let row = reach.row;
   let water = frame.river_shores[row + 1u];
   let wet = frame.river_shores[row + 2u];
   // The current slackens to the banks, and what it runs up with it.
@@ -250,11 +241,8 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec3<f32> {
   let damp = draws + wet.z;
   // The bank's wet thins out from the water's edge to its reach, and up from the water to the driest it draws it.
   let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z));
-  // Under the water its bed is wet. A lip is where the bed ends: past it stands the wall the water falls clear of.
-  let ends = frame.river_shores[row];
-  let run = ends.zw - ends.xy;
-  let past = dot(p.xz - ends.zw, run) / max(length(run), 1e-6);
-  let on_bed = 1.0 - wet.y * smoothstep(-0.5, 0.0, past);
+  // Under the water its bed is wet.
+  let on_bed = river_bed(river_past(p, row), row);
   let bed = damp + wet.x * on_bed;
   // Most of a view is no bank: only one, as high as `uneven` at its least still wets, takes the noise.
   if (near <= 0.0 || at.y > 2.4 * max(damp, film) || -at.y > bed + 2.4 * SHORE_SEEP) { return o; }
