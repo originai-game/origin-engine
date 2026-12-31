@@ -39,6 +39,8 @@ pub(crate) mod glb;
 pub(crate) mod parse;
 mod place;
 pub(crate) mod terrain;
+#[cfg(test)]
+mod tests;
 mod texts;
 
 use super::*;

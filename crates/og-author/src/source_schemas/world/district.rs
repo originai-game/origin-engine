@@ -188,7 +188,8 @@ pub struct RuleUse {
     /// The frontages it takes (the lot's street edge), least and most.
     #[schemars(extend("x-og-unit" = "m"))]
     pub frontage: Option<[f64; 2]>,
-    /// Metres the footprint stands in from the lot's front, sides and back.
+    /// Metres the footprint stands in from the lot's edges: those on its
+    /// street, those beside a neighbour and those on the ground behind.
     #[schemars(extend("x-og-unit" = "m"))]
     pub setback: Option<[f64; 3]>,
     /// The building: og.procgen.building's BuildingDesc. Its plot and

@@ -42,6 +42,7 @@ mod props;
 
 pub use geom::Poly;
 
+use super::building::Sides;
 use glam::DVec2;
 use og_core::hash::{hash_bytes, hash_words, splitmix64, splitmix64_next};
 
@@ -146,6 +147,9 @@ pub struct Lot {
     pub street: usize,
     /// Its corners, counter-clockwise, its front edge first.
     pub footprint: Vec<DVec2>,
+    /// What each of its edges faces: a street, the lot beside it or the
+    /// ground behind.
+    pub sides: Vec<Sides>,
     /// Its front edge's length.
     pub frontage: f64,
     /// The depth of its block's ring of lots.
