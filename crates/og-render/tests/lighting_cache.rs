@@ -1284,6 +1284,67 @@ fn a_hall_as_deep_as_the_probes_is_dark() {
     assert!(seen < 8, "{seen} of 255");
 }
 
+/// A ledge high on the far wall of a sealed hall, half a metre under the day:
+/// every probe before its top is out in it, and does not see the ledge.
+#[test]
+#[ignore = "requires GPU"]
+fn a_ledge_under_a_thin_roof_takes_none_of_the_day() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 64,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.frame.camera = Camera {
+        position: Vec3::new(-14.0, 3.3, 0.0),
+        target: Vec3::new(15.0, 2.9, 0.0),
+        projection: Projection::Perspective {
+            fov_y_degrees: 14.0,
+        },
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::splat(8000.0));
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.tonemap = Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    scene.look.post.gi = Some(og_render::GlobalIllumination {
+        spacing: 1.0,
+        ..Default::default()
+    });
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+    // Dark, so what the probes start from does not bounce on for long.
+    let stone = scene.add_material(Material {
+        base_color: [0.2, 0.2, 0.2, 1.0],
+        ..Default::default()
+    });
+    for (at, size) in [
+        (Vec3::new(0.0, -0.5, 0.0), Vec3::new(34.0, 1.0, 10.0)),
+        (Vec3::new(0.0, 3.65, 0.0), Vec3::new(34.0, 0.5, 10.0)),
+        (Vec3::new(15.5, 2.0, 0.0), Vec3::new(1.0, 5.0, 10.0)),
+        (Vec3::new(-15.5, 2.0, 0.0), Vec3::new(1.0, 5.0, 10.0)),
+        (Vec3::new(0.0, 2.0, 4.5), Vec3::new(34.0, 5.0, 1.0)),
+        (Vec3::new(0.0, 2.0, -4.5), Vec3::new(34.0, 5.0, 1.0)),
+        (Vec3::new(14.7, 2.9, 0.0), Vec3::new(0.6, 0.2, 8.0)),
+    ] {
+        let at = Mat4::from_translation(at) * Mat4::from_scale(size);
+        scene.add_instance(slab, stone, at);
+    }
+    for _ in 0..400 {
+        scene.frame.tick += 1;
+        renderer
+            .render(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+    }
+    let image = renderer.read_offscreen().expect("frame");
+    let pixels = image.pixels.as_chunks::<4>().0;
+    let most = pixels.iter().map(|p| p[1]).max().unwrap();
+    assert!(most < 8, "{most} of 255");
+}
+
 /// The air in a cave is lit by what comes in: none, in one that is sealed,
 /// however bright the day over it.
 #[test]
