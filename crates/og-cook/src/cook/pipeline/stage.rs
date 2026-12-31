@@ -983,13 +983,17 @@ fn import_source(
                 }
                 Ok::<_, String>((made, Some(bytes)))
             };
-            let (g, bytes) = match model::person::standard(&g, rigs, settings.rig.as_deref())? {
+            let (mut g, bytes) = match model::person::standard(&g, rigs, settings.rig.as_deref())? {
                 Some(made) => rewritten(g, made)?,
                 None => (g, None),
             };
-            match model::fingers::grow(&g)? {
-                Some(made) => rewritten(g, made),
-                None => Ok((g, bytes)),
+            let (grown, notes) = model::fingers::grow(&g)?;
+            match grown {
+                Some(grown) => rewritten(g, (grown, notes)),
+                None => {
+                    g.skin_notes.extend(notes);
+                    Ok((g, bytes))
+                }
             }
         };
         match model::load_with(&s.bytes, &read).and_then(standard) {

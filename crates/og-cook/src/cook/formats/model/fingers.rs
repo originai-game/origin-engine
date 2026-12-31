@@ -106,9 +106,9 @@ impl Skin {
     }
 }
 
-/// The file with finger bones, and what the report says of it. `None` when
-/// every hand has them, or none can be told apart.
-pub(crate) fn grow(src: &GltfSource) -> Result<Option<(Vec<u8>, Vec<String>)>, String> {
+/// The file with finger bones, `None` when every hand has them or none can be
+/// told apart, and what the report says of its hands.
+pub(crate) fn grow(src: &GltfSource) -> Result<(Option<Vec<u8>>, Vec<String>), String> {
     let node = |name: &str| src.doc.nodes().find(|n| n.name() == Some(name));
     let worlds = super::person::worlds(src);
     let mut json = src.json.clone();
@@ -213,7 +213,7 @@ pub(crate) fn grow(src: &GltfSource) -> Result<Option<(Vec<u8>, Vec<String>)>, S
         grown = true;
     }
     if !grown {
-        return Ok(None);
+        return Ok((None, notes));
     }
     for (skin, s) in &skinned {
         let binds = out.accessor(&json!({"type": "MAT4"}), &s.binds, 16, 5126, false, None);
@@ -236,7 +236,7 @@ pub(crate) fn grow(src: &GltfSource) -> Result<Option<(Vec<u8>, Vec<String>)>, S
     }
     super::asset::embed_images(src, &mut out)?;
     out.extra_buffer();
-    Ok(Some((super::asset::pack(json, buffers)?, notes)))
+    Ok((Some(super::asset::pack(json, buffers)?), notes))
 }
 
 fn weight(j: &[u16; 4], w: &[f32; 4], of: u16) -> f32 {
