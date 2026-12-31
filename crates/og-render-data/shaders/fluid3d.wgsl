@@ -809,7 +809,7 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool, und
   var mirror = s;
   mirror.albedo = vec3<f32>(0.0);
   let glint = brdf(mirror, n, v, l) * frame.light_color.rgb * shadow;
-  let sun = StyleSun(brdf(s, n, v, l) * frame.light_color.rgb * shadow - glint, 1.0);
+  let sun = StyleSun(brdf(s, n, v, l) * frame.light_color.rgb * shadow - glint, 1.0, 1.0);
   // The caustics, the local lights and the light around the body, as every
   // lit surface's (surface_shade.wgsl). It reads none of the screen's
   // occlusion or reflections: it lies over the surfaces those were made for.
