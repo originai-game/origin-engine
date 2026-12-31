@@ -496,6 +496,56 @@ fn leaves(scene: &crate::RenderScene, i: usize) -> Option<f32> {
     foliage.filter(|f| f.leaves).map(|f| f.coverage)
 }
 
+/// What the level of a source is made from, apart from the scene: a level is
+/// made on any thread.
+enum Traced<'a> {
+    /// A mesh, how finely one that is simplified is, and the share of its
+    /// area it covers.
+    Mesh(&'a crate::MeshData, Option<f32>, Option<f32>),
+    /// A terrain's as it was handed over.
+    Handed(&'a std::sync::Arc<Level>),
+    /// A terrain's field, and its samples a side.
+    Ground(&'a crate::TerrainData, u32),
+    Nothing,
+}
+
+impl Traced<'_> {
+    fn of(scene: &crate::RenderScene, s: Source) -> Traced<'_> {
+        match s {
+            Source::Mesh(i, _, detail) => (scene.mesh_handle(i))
+                .and_then(|h| scene.mesh(h))
+                .map_or(Traced::Nothing, |m| {
+                    let cell = simplified(scene, i).then(|| crate::gi_scene::mesh_cell(detail));
+                    Traced::Mesh(m, cell, leaves(scene, i))
+                }),
+            Source::Terrain(i, _, samples) => {
+                let handed = (scene.traced_terrain(crate::TerrainHandle(i as u32)))
+                    .and_then(|ground| ground.level(samples));
+                if let Some(level) = handed {
+                    return Traced::Handed(level);
+                }
+                (scene.world.terrains.iter())
+                    .find(|t| t.terrain.index() == i)
+                    .and_then(|t| scene.terrain(t.terrain))
+                    .map_or(Traced::Nothing, |field| Traced::Ground(field, samples))
+            }
+        }
+    }
+
+    fn level(&self) -> std::sync::Arc<Level> {
+        match *self {
+            Traced::Mesh(m, cell, coverage) => {
+                Level::textured(m, crate::gi_scene::MAX_BLAS_TRIANGLES, cell, coverage).into()
+            }
+            Traced::Handed(level) => level.clone(),
+            Traced::Ground(field, samples) => {
+                Level::new(crate::gi_scene::terrain_triangles(field, samples)).into()
+            }
+            Traced::Nothing => Level::new(Vec::new()).into(),
+        }
+    }
+}
+
 /// Whether the GPU holds a texture's colours ([`crate::gi_colors::Textures`]).
 type Held<'a> = &'a dyn Fn(crate::TextureHandle) -> bool;
 
@@ -1790,36 +1840,9 @@ impl GiProbes {
                 let near = self.standing.near(cell, beside(objects.len()));
                 let mut placed = objects;
                 placed.extend_from_slice(near);
-                // A terrain's level is as it was handed over; else built here.
-                let level = |s| -> std::sync::Arc<Level> {
-                    match s {
-                        Source::Mesh(i, _, detail) => (scene.mesh_handle(i))
-                            .and_then(|h| scene.mesh(h))
-                            .map(|m| {
-                                Level::textured(
-                                    m,
-                                    crate::gi_scene::MAX_BLAS_TRIANGLES,
-                                    simplified(scene, i)
-                                        .then(|| crate::gi_scene::mesh_cell(detail)),
-                                    leaves(scene, i),
-                                )
-                            })
-                            .unwrap_or_else(|| Level::new(Vec::new()))
-                            .into(),
-                        Source::Terrain(i, _, samples) => scene
-                            .traced_terrain(crate::TerrainHandle(i as u32))
-                            .and_then(|ground| ground.level(samples))
-                            .cloned()
-                            .unwrap_or_else(|| {
-                                let field = (scene.world.terrains.iter())
-                                    .find(|t| t.terrain.index() == i)
-                                    .and_then(|t| scene.terrain(t.terrain));
-                                Level::new(field.map_or_else(Vec::new, |t| {
-                                    crate::gi_scene::terrain_triangles(t, samples)
-                                }))
-                                .into()
-                            }),
-                    }
+                let level = |s| {
+                    let traced = Traced::of(scene, s);
+                    move || traced.level()
                 };
                 let limit = (storage_limit(device) / 16) as usize;
                 self.scene.standing = near.len();
@@ -1841,7 +1864,7 @@ impl GiProbes {
                 // Colours that find other room are the same light.
                 let same = self.scene.last_placed == placed;
                 self.scene.colors = colors.starts;
-                self.scene.update(&placed, level);
+                self.scene.update(&placed, |s| level(s)());
                 (self.restored.take()).map_or(!same, |saved| saved != placed)
             };
             let words = &self.scene.words;

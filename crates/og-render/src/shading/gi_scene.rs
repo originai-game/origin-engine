@@ -1207,29 +1207,38 @@ impl GiScene {
         self.static_dirty = true;
     }
 
-    /// The vec4 `s` takes, its level asked for if it was never weighed.
-    fn size(&mut self, s: Source, level: &impl Fn(Source) -> Arc<Level>) -> usize {
-        if let Some(&words) = self.sizes.get(&s) {
-            return words;
+    /// The vec4 `sources` take, the levels of those never weighed asked for
+    /// all at once: a village's take a second one by one.
+    fn size<M: Fn() -> Arc<Level> + Sync>(
+        &mut self,
+        sources: impl Iterator<Item = Source> + Clone,
+        level: &impl Fn(Source) -> M,
+    ) -> usize {
+        let known = &self.sizes;
+        let new: Vec<Source> = (sources.clone())
+            .filter(|s| !known.contains_key(s))
+            .collect();
+        let makers: Vec<M> = new.iter().map(|&s| level(s)).collect();
+        let made = og_lanes::map(og_lanes::Site::Mesh, &makers, 1, |make| make());
+        for (s, level) in new.into_iter().zip(made) {
+            self.sizes.insert(s, level.words());
+            self.levels.entry(s).or_insert(level);
         }
-        let level = level(s);
-        let words = level.words();
-        self.levels.entry(s).or_insert(level);
-        self.sizes.insert(s, words);
-        words
+        sources.map(|s| self.sizes[&s]).sum()
     }
 
     /// Makes `placed` (its terrains at [`TERRAIN_SAMPLES`]) fit a buffer of
     /// `limit` vec4: every terrain at half the samples, and half again, until
     /// it does; past [`LEAST_TERRAIN_SAMPLES`], what is nearest `eye`. Whether
     /// any was left out. A function of its arguments alone, so a replay
-    /// traces the same scene.
-    pub fn fit(
+    /// traces the same scene. `level` answers what makes a source's level, on
+    /// any thread.
+    pub fn fit<M: Fn() -> Arc<Level> + Sync>(
         &mut self,
         placed: &mut Vec<Placed>,
         limit: usize,
         eye: Vec3,
-        level: &impl Fn(Source) -> Arc<Level>,
+        level: &impl Fn(Source) -> M,
     ) -> bool {
         self.limit = Some(limit);
         let all = sources(placed);
@@ -1238,7 +1247,7 @@ impl GiScene {
         let terrain = all.iter().any(|s| matches!(s, Source::Terrain(..)));
         let mut samples = TERRAIN_SAMPLES;
         let fits = loop {
-            let levels: usize = (all.iter()).map(|s| self.size(s.at(samples), level)).sum();
+            let levels = self.size(all.iter().map(|s| s.at(samples)), level);
             if levels + TOP_STRIDE * placed.len().max(1) <= limit {
                 break true;
             }
@@ -1616,7 +1625,7 @@ mod tests {
         };
         let traced = |scene: &mut GiScene, n: usize, limit: usize, eye: Vec3| {
             let mut placed = world(n);
-            let left_out = scene.fit(&mut placed, limit, eye, &ground);
+            let left_out = scene.fit(&mut placed, limit, eye, &|s| move || ground(s));
             scene.update(&placed, ground);
             assert!(scene.words.len() <= limit, "{}", scene.words.len());
             (placed, left_out)
@@ -1651,7 +1660,7 @@ mod tests {
     /// buffer size that takes them coarser.
     fn buffers(
         fields: &[crate::TerrainData],
-        level: impl Fn(Source) -> Arc<Level>,
+        level: impl Fn(Source) -> Arc<Level> + Sync,
     ) -> Vec<Vec<[u32; 4]>> {
         let world: Vec<Placed> = (0..fields.len())
             .map(|i| Placed {
@@ -1664,7 +1673,10 @@ mod tests {
         let mut out = Vec::new();
         for _ in 0..4 {
             let mut placed = world.clone();
-            assert!(!scene.fit(&mut placed, limit, Vec3::ZERO, &level));
+            assert!(!scene.fit(&mut placed, limit, Vec3::ZERO, &|s| {
+                let level = &level;
+                move || level(s)
+            }));
             scene.update(&placed, &level);
             out.push(scene.words.iter().map(|w| w.map(f32::to_bits)).collect());
             limit = scene.words.len() / 2;

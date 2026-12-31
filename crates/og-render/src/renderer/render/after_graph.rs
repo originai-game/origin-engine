@@ -109,18 +109,45 @@ impl Renderer {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+impl Renderer {
+    /// The page draws its own loading screen.
+    pub(super) fn keep_loading(&mut self) {}
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 impl Renderer {
     /// Before a window's first frame: until one is whole, its frames draw
     /// what they can to [`RenderTarget::Offscreen`] and wait for no pipeline
     /// (`frame_skipped` says so), so that the window's thread stays free.
-    pub fn retry_first(&mut self) {
+    /// `events` takes the window's events, between the parts of a long frame.
+    pub fn retry_first(&mut self, events: fn()) {
         self.awaiting_display = true;
+        self.loading_events = Some(events);
+    }
+
+    /// Between two parts of long work: while the loading screen is on the
+    /// surface, the window's events are taken and the screen is presented
+    /// again, below a display's rate so that neither waits for the display.
+    pub fn keep_loading(&mut self) {
+        const APART: std::time::Duration = std::time::Duration::from_millis(33);
+        let Some((done, scale, at)) = self.loading_shown else {
+            return;
+        };
+        if at.elapsed() < APART {
+            return;
+        }
+        if let Some(events) = self.loading_events {
+            events();
+        }
+        // (A device lost here is replaced by the next frame.)
+        let _ = self.present_loading(done, scale);
     }
 
     /// Presents the loading screen in place of a frame, `done` of 1 ready,
     /// `scale` device pixels to a CSS px.
     pub fn present_loading(&mut self, done: f32, scale: f32) -> Result<(), RenderError> {
+        self.loading_shown = Some((done, scale, std::time::Instant::now()));
         if let Some((surface, view, _)) =
             self.acquire_surface_frame(&RenderTarget::Surface, false)?
         {

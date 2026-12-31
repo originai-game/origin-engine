@@ -746,9 +746,11 @@ fn render(
     }
     eng.render.borrow_mut().scene.frame.frame_dt_s =
         interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);
+    eng.render.waiting();
     perf::timed(eng.id, perf::EXTRACT, || {
         extract_frame(eng, &*eng.world_ref()?, alpha, true)
     })?;
+    eng.render.waiting();
     let pending = PendingFrame {
         tick,
         interval_ms,

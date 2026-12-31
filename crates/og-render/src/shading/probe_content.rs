@@ -16,7 +16,10 @@
 //! hashed once per revision ([`ProbeContent`] keeps them).
 
 use crate::probes::ReflectionProbe;
-use crate::{MaterialHandle, MeshHandle, RenderScene, StandardMaterial, TextureHandle};
+use crate::{
+    MaterialHandle, MeshData, MeshHandle, RenderScene, StandardMaterial, TextureData,
+    TextureHandle, TextureUpload,
+};
 use glam::{Mat4, Vec3};
 use og_core::hash::StableHasher;
 use og_render_data::instances::InstanceSet;
@@ -60,6 +63,8 @@ pub struct ProbeContent {
     /// and a wood has thousands, few of them by any room. The set is held
     /// weakly, so that no other comes to stand at its address.
     near: HashMap<NearKey, (Weak<InstanceSet>, Vec<u32>)>,
+    /// While [`ProbeContent::read`] looks for them: the textures not hashed.
+    unread: Option<Vec<TextureHandle>>,
 }
 
 fn mm(h: &mut StableHasher, v: f32) {
@@ -77,47 +82,130 @@ fn touches(lo: Vec3, hi: Vec3, c: Vec3, r: f32) -> bool {
     c.clamp(lo, hi).distance_squared(c) <= r * r
 }
 
-impl ProbeContent {
-    /// A mesh's content hash and local bounds (min, max).
-    fn mesh(&mut self, scene: &RenderScene, m: MeshHandle) -> MeshEntry {
-        let key = (m.index(), scene.mesh_revision(m.index()));
-        *self.meshes.entry(key).or_insert_with(|| {
-            let Some(data) = scene.mesh(m) else {
-                return (0, None);
-            };
-            let mut h = StableHasher::new();
-            h.write(bytemuck::cast_slice(&data.vertices));
-            h.write(bytemuck::cast_slice(&data.indices));
-            let bounds = data
-                .vertices
-                .iter()
-                .fold(None, |b: Option<(Vec3, Vec3)>, v| {
-                    let p = Vec3::from(v.position);
-                    Some(b.map_or((p, p), |(lo, hi)| (lo.min(p), hi.max(p))))
-                });
-            (h.finish(), bounds)
-        })
+fn read_mesh(data: Option<&MeshData>) -> MeshEntry {
+    let Some(data) = data else {
+        return (0, None);
+    };
+    let mut h = StableHasher::new();
+    h.write(bytemuck::cast_slice(&data.vertices));
+    h.write(bytemuck::cast_slice(&data.indices));
+    let bounds = data
+        .vertices
+        .iter()
+        .fold(None, |b: Option<(Vec3, Vec3)>, v| {
+            let p = Vec3::from(v.position);
+            Some(b.map_or((p, p), |(lo, hi)| (lo.min(p), hi.max(p))))
+        });
+    (h.finish(), bounds)
+}
+
+/// What of a texture is hashed.
+enum Texels<'a> {
+    Rgba(&'a TextureData),
+    Encoded(&'a TextureUpload),
+    /// A render target: what it holds changes as it is drawn.
+    Drawn(Option<(u32, u32)>),
+}
+
+impl Texels<'_> {
+    /// A released texture is loaded back here, which only the thread the
+    /// scene lives on can do: its source is the engine's.
+    fn of(scene: &RenderScene, t: TextureHandle) -> Texels<'_> {
+        if let Some(data) = scene.texture(t) {
+            Texels::Rgba(data)
+        } else if let Some(up) = scene.texture_upload(t) {
+            Texels::Encoded(up)
+        } else {
+            Texels::Drawn(scene.texture_size(t))
+        }
     }
 
-    fn texture(&mut self, scene: &RenderScene, t: TextureHandle) -> u64 {
-        let key = (t.index(), scene.texture_revision(t.index()));
-        *self.textures.entry(key).or_insert_with(|| {
-            let mut h = StableHasher::new();
-            if let Some(data) = scene.texture(t) {
+    fn hash(&self) -> u64 {
+        let mut h = StableHasher::new();
+        match self {
+            Texels::Rgba(data) => {
                 h.write_u32(data.width);
                 h.write_u32(data.height);
                 h.write(&data.rgba);
-            } else if let Some(up) = scene.texture_upload(t) {
+            }
+            Texels::Encoded(up) => {
                 h.write_str(&format!("{:?}", up.desc));
                 for level in &up.levels {
                     h.write(&level.bytes());
                 }
-            } else {
-                // A render target: what it holds changes as it is drawn.
-                h.write_str(&format!("{:?}", scene.texture_size(t)));
             }
-            h.finish()
-        })
+            Texels::Drawn(size) => h.write_str(&format!("{size:?}")),
+        }
+        h.finish()
+    }
+}
+
+impl ProbeContent {
+    /// A mesh's content hash and local bounds (min, max).
+    fn mesh(&mut self, scene: &RenderScene, m: MeshHandle) -> MeshEntry {
+        let key = (m.index(), scene.mesh_revision(m.index()));
+        *(self.meshes.entry(key)).or_insert_with(|| read_mesh(scene.mesh(m)))
+    }
+
+    fn texture(&mut self, scene: &RenderScene, t: TextureHandle) -> u64 {
+        let key = (t.index(), scene.texture_revision(t.index()));
+        if let Some(unread) = &mut self.unread {
+            if !self.textures.contains_key(&key) {
+                unread.push(t);
+            }
+            return 0;
+        }
+        *(self.textures.entry(key)).or_insert_with(|| Texels::of(scene, t).hash())
+    }
+
+    /// Hashes at once all that the rooms of `probes` hold and no room held
+    /// before: a village's meshes and textures take seconds one by one.
+    /// `between` is called before each texture, which may be loaded back.
+    pub fn read(
+        &mut self,
+        scene: &RenderScene,
+        probes: &[ReflectionProbe],
+        mut between: impl FnMut(),
+    ) {
+        if probes.is_empty() {
+            return;
+        }
+        let site = og_lanes::Site::Extract;
+        let objects = &scene.objects;
+        let mut meshes: Vec<MeshHandle> = (objects.instances.iter().map(|i| i.mesh))
+            .chain(objects.skinned_instances.iter().map(|s| s.mesh))
+            .chain(scene.world.scatters.iter().map(|s| s.mesh))
+            .filter(|m| {
+                let key = (m.index(), scene.mesh_revision(m.index()));
+                !self.meshes.contains_key(&key)
+            })
+            .collect();
+        meshes.sort_unstable_by_key(|m| m.index());
+        meshes.dedup();
+        let data: Vec<_> = meshes.iter().map(|&m| scene.mesh(m)).collect();
+        let read = og_lanes::map(site, &data, 1, |&data| read_mesh(data));
+        for (m, entry) in meshes.into_iter().zip(read) {
+            let key = (m.index(), scene.mesh_revision(m.index()));
+            self.meshes.insert(key, entry);
+        }
+        self.unread = Some(Vec::new());
+        for p in probes {
+            self.room(scene, p);
+        }
+        let mut textures = self.unread.take().unwrap_or_default();
+        textures.sort_unstable_by_key(|t| t.index());
+        textures.dedup();
+        let texels: Vec<_> = (textures.iter())
+            .map(|&t| {
+                between();
+                Texels::of(scene, t)
+            })
+            .collect();
+        let read = og_lanes::map(site, &texels, 1, Texels::hash);
+        for (t, hash) in textures.into_iter().zip(read) {
+            let key = (t.index(), scene.texture_revision(t.index()));
+            self.textures.insert(key, hash);
+        }
     }
 
     /// A material's hash: its factors and its textures' pixels.

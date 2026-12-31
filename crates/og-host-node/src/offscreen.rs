@@ -168,7 +168,7 @@ impl RenderBackend for OffscreenBackend {
         }
         let loading = LOADING.with(|l| l.borrow().get(&self.engine).copied());
         if loading.is_some() && self.renderer.history().0 == 0 {
-            self.renderer.retry_first();
+            self.renderer.retry_first(|| ());
         }
         self.draw(scene)?;
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]

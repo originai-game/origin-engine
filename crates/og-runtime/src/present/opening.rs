@@ -27,9 +27,10 @@
 //!
 //! **The wait ends.** While no tick runs the world does not change, so
 //! nothing joins what is waited for: it is a finite set, and the light takes a
-//! number of frames that does not depend on it. Each of it is made or fails, and what failed (or a group refused for the budget) is not
-//! waited for: the scene is then shown without it, as in play. No time limit
-//! stands in for that: a cold driver compiles for a minute.
+//! number of frames that does not depend on it. Each of it is made or fails,
+//! and what failed (or a group refused for the budget) is not waited for: the
+//! scene is then shown without it, as in play. No time limit stands in for
+//! that: a cold driver compiles for a minute.
 
 use crate::engine::{Engine, engine};
 use crate::host::wire::LoadingScreen;

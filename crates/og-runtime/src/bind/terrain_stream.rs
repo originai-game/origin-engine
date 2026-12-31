@@ -624,7 +624,7 @@ impl Streamer {
     /// One frame: what the views want of each streamed terrain, decoded or
     /// requested, and handed to the renderer (all at once and without a
     /// fade when `settle`); and what the light traces them as, when it does
-    /// (`lit`).
+    /// (`lit`). `pause` is called between two tiles made here.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn update(
         &mut self,
@@ -635,6 +635,7 @@ impl Streamer {
         settle: bool,
         hooks: Option<&dyn crate::Hooks>,
         notes: &mut Vec<String>,
+        pause: &mut dyn FnMut(),
     ) {
         let tick = scene.frame.tick;
         self.frame = tick;
@@ -698,6 +699,7 @@ impl Streamer {
                     continue;
                 }
                 if now {
+                    pause();
                     self.store(key, d.tiles.tile_again(t, dug.as_ref()), whole, notes);
                 } else if self.in_flight.len() < IN_FLIGHT && !self.submit(key, &d.tiles, hooks) {
                     // No thread to make it on: here, within the budget.
@@ -1163,7 +1165,16 @@ mod tests {
             let view = TerrainView::of(&camera, 720);
             let mut notes = Vec::new();
             let (streamer, scene) = (&mut self.streamer, &mut self.scene);
-            streamer.update(&drawn, scene, view, self.lit, settle, None, &mut notes);
+            streamer.update(
+                &drawn,
+                scene,
+                view,
+                self.lit,
+                settle,
+                None,
+                &mut notes,
+                &mut || (),
+            );
             assert!(notes.is_empty(), "{notes:?}");
         }
 
@@ -1272,7 +1283,16 @@ mod tests {
             }];
             let view = TerrainView::of(&Camera::default(), 720);
             let mut notes = Vec::new();
-            streamer.update(&drawn, &mut scene, view, true, false, None, &mut notes);
+            streamer.update(
+                &drawn,
+                &mut scene,
+                view,
+                true,
+                false,
+                None,
+                &mut notes,
+                &mut || (),
+            );
             assert!(notes.is_empty(), "{notes:?}");
             if !streamer.light_waits() {
                 break;

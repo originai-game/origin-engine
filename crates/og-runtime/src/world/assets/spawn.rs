@@ -397,6 +397,8 @@ pub(crate) fn spawn_part(
     let cell_layout = resolve(&layouts, crate::world::stream::cells::CELL).cloned();
     before_structural(eng);
     for i in spawned.len()..end {
+        // (Its model may load here, a tenth of a second.)
+        eng.render.waiting();
         let e = &scene.entities[i];
         let mut components = Vec::new();
         // Its og.PrefabLink, spawned with it (an instance's root gets its

@@ -302,24 +302,52 @@ pub(crate) struct Drawn {
 }
 
 impl Drawn {
-    pub(crate) fn draw(scene: &mut RenderScene) -> Drawn {
-        Drawn {
-            blooms: picture(scene, &BLOOMS),
-            bushes: picture(scene, &BUSHES),
-        }
+    pub(crate) fn draw(scene: &mut RenderScene, waiting: impl FnMut()) -> Drawn {
+        let [blooms, bushes] = pictures(scene, [&BLOOMS, &BUSHES], waiting);
+        Drawn { blooms, bushes }
     }
 }
 
-/// The herbs' pictures side by side in one.
-pub(super) fn picture(scene: &mut RenderScene, herbs: &[Herbs]) -> TextureHandle {
-    let each: Vec<Vec<u8>> = herbs.iter().map(herb_cards).collect();
+/// A picture of each of `kinds`: its herbs side by side in one. An herb takes
+/// a tenth of a second to draw, so all of them are drawn at once, `waiting`
+/// asked every few milliseconds meanwhile.
+pub(super) fn pictures<const N: usize>(
+    scene: &mut RenderScene,
+    kinds: [&[Herbs]; N],
+    mut waiting: impl FnMut(),
+) -> [TextureHandle; N] {
+    let herbs = kinds.concat();
+    let draw = || og_lanes::map(og_lanes::Site::Extract, &herbs, 1, herb_cards);
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut drawn = std::thread::scope(|s| {
+        let drawing = s.spawn(draw);
+        while !drawing.is_finished() {
+            waiting();
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+        drawing
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e))
+    });
+    #[cfg(target_arch = "wasm32")]
+    let mut drawn = {
+        waiting();
+        draw()
+    };
+    kinds.map(|herbs| {
+        let rest = drawn.split_off(herbs.len());
+        side_by_side(scene, &std::mem::replace(&mut drawn, rest))
+    })
+}
+
+fn side_by_side(scene: &mut RenderScene, each: &[Vec<u8>]) -> TextureHandle {
     let row = (PLANTS * TEXELS * 4) as usize;
     let rgba = (0..TEXELS as usize)
         .flat_map(|y| each.iter().flat_map(move |p| &p[y * row..(y + 1) * row]))
         .copied()
         .collect();
     scene.add_texture(og_render::TextureData {
-        width: PLANTS * TEXELS * herbs.len() as u32,
+        width: PLANTS * TEXELS * each.len() as u32,
         height: TEXELS,
         rgba,
         color_space: og_render::ColorSpace::Srgb,
@@ -328,14 +356,16 @@ pub(super) fn picture(scene: &mut RenderScene, herbs: &[Herbs]) -> TextureHandle
 }
 
 impl Pictures {
-    pub(crate) fn draw(scene: &mut RenderScene) -> Pictures {
+    pub(crate) fn draw(scene: &mut RenderScene, waiting: impl FnMut()) -> Pictures {
+        let all: [&[Herbs]; 6] = [&LITTER, &BENTS, &LOW, &TALL, &FLOWERS, &SHADE];
+        let [litter, bents, low, tall, flowers, shade] = pictures(scene, all, waiting);
         Pictures {
-            litter: picture(scene, &LITTER),
-            bents: picture(scene, &BENTS),
-            low: picture(scene, &LOW),
-            tall: picture(scene, &TALL),
-            flowers: picture(scene, &FLOWERS),
-            shade: picture(scene, &SHADE),
+            litter,
+            bents,
+            low,
+            tall,
+            flowers,
+            shade,
         }
     }
 }

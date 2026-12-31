@@ -1087,6 +1087,10 @@ impl Renderer {
             planned_display: false,
             #[cfg(not(target_arch = "wasm32"))]
             splash: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            loading_shown: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            loading_events: None,
             ssr: Box::new(ssr),
             oit: Box::new(oit),
             reach: Default::default(),

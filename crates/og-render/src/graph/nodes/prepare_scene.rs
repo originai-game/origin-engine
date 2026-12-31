@@ -11,6 +11,7 @@ impl Renderer {
         stages: &mut Stages,
     ) -> Result<(ScenePrepBoard, Option<crate::deferred::FramePolicy>), RenderError> {
         self.make_world(scene, false);
+        self.keep_loading();
         self.world.wind_field.prepare(
             &self.device,
             &self.queue,
@@ -21,6 +22,7 @@ impl Renderer {
         self.refresh_foliage_bounds(scene);
         let samples = self.samples;
         let pixel = self.prepare_frame_resources(scene);
+        self.keep_loading();
         let samples_changed = (cfg!(not(target_arch = "wasm32")) && self.samples != samples)
             .then(|| crate::deferred::FramePolicy::open(true));
         let (probe_frame, active_probes) = self.prepare_frame_probes(scene);

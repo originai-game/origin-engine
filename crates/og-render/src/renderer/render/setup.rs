@@ -60,7 +60,9 @@ impl Renderer {
         self.warn_without(scene);
         self.fit_shadow_atlas(scene);
         self.sky.ground.fit(&self.device, scene);
+        self.keep_loading();
         self.prepare_field(scene);
+        self.keep_loading();
         // The reflections' targets (ssr.rs), before the frame groups that
         // bind them: new ones make the groups again.
         if let Some(s) = self.frame_ssr(scene)

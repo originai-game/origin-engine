@@ -13,6 +13,10 @@ impl Renderer {
         if let Some(reason) = self.lost() {
             return Err(RenderError::DeviceLost(reason));
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(target, RenderTarget::Surface) {
+            self.loading_shown = None;
+        }
         let kept = scene.objects.kept;
         let rem = scene.removal_serial();
         let inst_len = scene.objects.instances.len();
@@ -62,9 +66,12 @@ impl Renderer {
         let first = cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0;
         let planning = first && self.awaiting_display;
         if first && !planning {
+            // It plans for all of the scene, so all of it is uploaded first.
             self.awaiting_display = true;
+            let whole = std::mem::replace(&mut self.uploads_whole, true);
             let planned = self.render(scene, target);
             self.awaiting_display = false;
+            self.uploads_whole = whole;
             planned?;
         }
         let _policy = crate::deferred::FramePolicy::open(
@@ -186,6 +193,7 @@ impl Renderer {
             self.offscreen_submissions.pop_front();
         }
         stages.end("wait for frame N-2");
+        self.keep_loading();
         #[cfg(target_arch = "wasm32")]
         if blocked && !self.planned_display {
             // The browser cannot run the scheduler microtask until sync and
@@ -195,6 +203,7 @@ impl Renderer {
         let pending = crate::meshes_deferred() != 0;
         self.sync(scene)?;
         stages.end("sync");
+        self.keep_loading();
         // With its materials' (toon, the dissolve), as the material pass
         // left them (a capture's are all of them already).
         self.frame_features = self.frame_features | self.rw.cache.material_features;
@@ -261,9 +270,11 @@ impl Renderer {
 
         // 1. Scene prep: batches, crowds, skinned culling, camera & reflections.
         let (mut prep, _samples_changed) = self.node_prepare_scene(scene, &mut stages)?;
+        self.keep_loading();
         // 2. Effects, particles, pipeline warming, overlay, lines & sprite arenas.
         let mut fx =
             self.node_prepare_effects(scene, &mut prep, &mut frames, &mut plans, &mut stages)?;
+        self.keep_loading();
         // 3. Shadow inputs, GPU/CPU culling plans, world, lights & shadow planning.
         let mut cw = self.node_prepare_cull_world(
             scene,
@@ -273,6 +284,7 @@ impl Renderer {
             &mut plans,
             &mut stages,
         )?;
+        self.keep_loading();
         // The draw keys depend on actual batches, not on completed compute
         // pipelines. Plan once while those compile, without encoding a pass.
         if blocked {
@@ -457,7 +469,9 @@ impl Renderer {
             && self.temporal.frame_index == 0
             && !scene.world.terrains.is_empty()
         {
+            self.keep_loading();
             self.make_world(scene, false);
+            self.keep_loading();
             self.world.cover_field.resize(&self.device, scene);
             self.start_cover(scene, prepass_likely);
         }

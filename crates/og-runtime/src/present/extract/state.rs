@@ -545,6 +545,16 @@ impl RenderCell {
         self.inner.borrow_mut().finish_in_flight();
     }
 
+    /// Between two parts of long work: [`RenderBackend::waiting`], unless a
+    /// frame is being drawn or the state is in use.
+    pub(crate) fn waiting(&self) {
+        if !self.in_flight.get()
+            && let Ok(mut rs) = self.inner.try_borrow_mut()
+        {
+            waiting(&mut rs.backend);
+        }
+    }
+
     pub(crate) fn borrow(&self) -> std::cell::Ref<'_, RenderState> {
         self.flush();
         self.inner.borrow()

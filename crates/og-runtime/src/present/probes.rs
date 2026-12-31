@@ -21,7 +21,7 @@
 
 use crate::engine::Engine;
 use crate::host::wire::{ReflectionProbeMode, RegionUpdate, record};
-use crate::present::extract::{Hierarchy, RenderState};
+use crate::present::extract::{Hierarchy, RenderState, waiting};
 use og_core::IdMap;
 use og_core::hash::StableHasher;
 use og_ecs::World;
@@ -318,6 +318,18 @@ pub(crate) fn apply_bakes(rs: &mut RenderState) -> Vec<(usize, String)> {
         Some(lacks) => lacks == Lacks::Content,
         None => rs.decoded.preparing() || rs.reveal.active(rs.reveal.now()),
     };
+    if !(revealing && rs.probe_bakes.pending) {
+        let ProbeBakes { views, content, .. } = &mut rs.probe_bakes;
+        let unkeyed = |p: &&ReflectionProbe| {
+            p.mode == ProbeMode::Baked
+                && !(views.get(&p.id)).is_some_and(|(view, size, _)| {
+                    *view == p.capture_view(&rs.scene) && *size == p.face_size()
+                })
+        };
+        let probes = &rs.scene.lighting.reflection_probes;
+        let unkeyed: Vec<_> = probes.iter().filter(unkeyed).copied().collect();
+        content.read(&rs.scene, &unkeyed, || waiting(&mut rs.backend));
+    }
     for i in 0..rs.scene.lighting.reflection_probes.len() {
         let p = rs.scene.lighting.reflection_probes[i];
         if p.mode != ProbeMode::Baked {
@@ -649,6 +661,49 @@ fn far_rooms_do_not_hold_the_loading_screen() {
     assert_eq!((rooms, state.pending), ((vec![2], vec![1]), true));
     let rooms = state.loading_rooms(&scene, 2, near, |_| true);
     assert_eq!((rooms, state.pending), ((vec![], vec![1]), false));
+}
+
+/// Rooms read ahead have the name they have read one by one: a texture the
+/// GPU holds is loaded back on the engine's thread, the only one it can be.
+#[test]
+fn a_room_read_ahead_loads_its_released_textures() {
+    use glam::Vec3;
+    let texture = |v| og_render::TextureData {
+        width: 1,
+        height: 1,
+        rgba: vec![v; 4],
+        color_space: og_render::ColorSpace::Srgb,
+        mips: og_render::Mips::None,
+    };
+    let name = |v, ahead: bool| {
+        let mut scene = og_render::RenderScene::new();
+        let mesh = scene.add_mesh(og_render::shapes::cuboid(Vec3::ONE));
+        let here = std::thread::current().id();
+        // As many as are shared out over the lanes.
+        for v in v..v + 16 {
+            let map = scene.add_texture(texture(v));
+            let material = scene.add_standard_material(og_render::StandardMaterial {
+                map: map.slot(),
+                ..Default::default()
+            });
+            scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
+            scene.release_texture_source(map, move || {
+                if std::thread::current().id() != here {
+                    return Err("another thread has no engine".into());
+                }
+                Ok(og_render::TextureSource::Rgba(texture(v)))
+            });
+            assert!(scene.texture_released(map));
+        }
+        let room = ReflectionProbe::new(1, Vec3::ZERO, Vec3::splat(4.0));
+        let mut content = og_render::ProbeContent::default();
+        if ahead {
+            content.read(&scene, &[room], || ());
+        }
+        content.room(&scene, &room).hash
+    };
+    assert_eq!(name(1, true), name(1, false));
+    assert_ne!(name(1, true), name(2, true), "other texels");
 }
 
 /// What the disk cache kept of a room is not shown once a lamp in it, the

@@ -819,7 +819,7 @@ mod tests {
                 .collect();
             let limit = sheet(placed[0].source).words() + TOP_STRIDE * placed.len();
             scene.standing = placed.len();
-            assert!(!scene.fit(&mut placed, limit, Vec3::ZERO, &sheet));
+            assert!(!scene.fit(&mut placed, limit, Vec3::ZERO, &|s| move || sheet(s)));
             scene.update(&placed, sheet);
             assert!(scene.words.len() <= limit);
             gpu.check(&mut scene, &placed);

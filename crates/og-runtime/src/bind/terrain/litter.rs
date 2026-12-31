@@ -2,7 +2,7 @@
 //! species that sheds: its own leaves in its own colours, as many as its
 //! year has brought down, on whatever ground they fall on.
 
-use super::community::{PLANTS, TEXELS, picture};
+use super::community::{PLANTS, TEXELS, pictures};
 use crate::present::extract::RenderState;
 use glam::Vec3;
 use og_env::season::LeafYear;
@@ -131,7 +131,9 @@ pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
         let at = match held {
             Some(at) => at,
             None if rs.scene.world.sheds.len() < SPECIES => {
-                let drawn = picture(&mut rs.scene, &cards(&season));
+                let [drawn] = pictures(&mut rs.scene, [&cards(&season)], || {
+                    crate::present::extract::waiting(&mut rs.backend);
+                });
                 rs.terrain.litter.pictures.push(drawn);
                 rs.scene.world.sheds.push(species);
                 rs.scene.world.sheds.len() - 1

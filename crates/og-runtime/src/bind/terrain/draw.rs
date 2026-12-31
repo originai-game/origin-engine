@@ -372,16 +372,18 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     ..rules
                 }]
             } else if rs.scene.look.stylise.is_active() {
-                let pictures = *rs
-                    .terrain
-                    .drawn_meadow
-                    .get_or_insert_with(|| community::Drawn::draw(&mut rs.scene));
+                let pictures = *rs.terrain.drawn_meadow.get_or_insert_with(|| {
+                    community::Drawn::draw(&mut rs.scene, || {
+                        crate::present::extract::waiting(&mut rs.backend)
+                    })
+                });
                 community::drawn(&v, rules, pictures)
             } else {
-                let pictures = *rs
-                    .terrain
-                    .meadow
-                    .get_or_insert_with(|| community::Pictures::draw(&mut rs.scene));
+                let pictures = *rs.terrain.meadow.get_or_insert_with(|| {
+                    community::Pictures::draw(&mut rs.scene, || {
+                        crate::present::extract::waiting(&mut rs.backend)
+                    })
+                });
                 community::fields(&v, rules, pictures)
             };
             for grass in fields {
@@ -568,6 +570,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             settle,
             hooks.as_deref(),
             &mut rs.notes,
+            &mut || crate::present::extract::waiting(&mut rs.backend),
         );
         rs.scene.frame.probes_wait = st.streamer.light_waits();
         for &(i, k) in &streamed {

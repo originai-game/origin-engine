@@ -120,10 +120,10 @@ pub use mesh::foliage;
 pub(crate) use og_gpu::buffer_init;
 #[cfg(not(target_arch = "wasm32"))]
 pub use og_gpu::engine_log::log_to_stderr;
-#[cfg(not(target_arch = "wasm32"))]
-pub use og_gpu::pipeline_pool::shutdown_global_pool as shutdown_pipelines;
 #[cfg(target_arch = "wasm32")]
 pub use og_gpu::pipeline_pool::reset_device_state as reset_pipeline_pool;
+#[cfg(not(target_arch = "wasm32"))]
+pub use og_gpu::pipeline_pool::shutdown_global_pool as shutdown_pipelines;
 use particles::effect;
 use scene::effects;
 use shading::environment;
@@ -656,6 +656,13 @@ pub struct Renderer {
     /// The loading screen, once one was drawn.
     #[cfg(not(target_arch = "wasm32"))]
     splash: Option<gpu::splash::Splash>,
+    /// The loading screen on the surface (its `done` and scale, and when it
+    /// was presented), until a frame takes its place.
+    #[cfg(not(target_arch = "wasm32"))]
+    loading_shown: Option<(f32, f32, std::time::Instant)>,
+    /// Takes the window's events ([`Renderer::retry_first`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    loading_events: Option<fn()>,
     /// Screen-space reflections' passes, targets and history (`ssr.rs`).
     ssr: Box<ssr::SsrRenderer>,
     /// Order-independent transparency's mode, arena, resolve and

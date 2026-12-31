@@ -538,6 +538,19 @@ struct WindowBackend {
     ime_at: [f64; 4],
 }
 
+/// Behind the loading screen the window's events are taken in the middle of
+/// long work, and kept for the next pump to hand on.
+fn take_events() {
+    SHELL.with(|s| {
+        if let Ok(mut s) = s.try_borrow_mut()
+            && let Some(shell) = s.as_mut()
+        {
+            let (events, app) = (&mut shell.events, &mut shell.app);
+            events.pump_app_events(Some(Duration::ZERO), app);
+        }
+    });
+}
+
 impl WindowBackend {
     /// The frame behind the loading screen, and the screen itself.
     fn render_loading(&mut self, scene: &RenderScene, done: f32) -> Result<(), RenderError> {
@@ -562,7 +575,7 @@ impl WindowBackend {
             .map_err(|e| format!("the GPU device was {why}, and a new one failed: {e}"))?;
         self.renderer = WindowRenderer::new(next);
         if LOADING.get().is_some() {
-            self.renderer.retry_first();
+            self.renderer.retry_first(take_events);
         }
         self.losses += 1;
         Ok(())
@@ -603,22 +616,10 @@ impl RenderBackend for WindowBackend {
     fn texture_uploaded(&self, scene: &RenderScene, texture: og_render::TextureHandle) -> bool {
         self.renderer.texture_uploaded(scene, texture)
     }
-    /// Behind the loading screen: the window's events are taken, kept for the
-    /// next pump to hand on, and the screen is drawn.
     fn waiting(&mut self) {
-        let Some(done) = LOADING.get() else { return };
-        SHELL.with(|s| {
-            if let Ok(mut s) = s.try_borrow_mut()
-                && let Some(shell) = s.as_mut()
-            {
-                shell
-                    .events
-                    .pump_app_events(Some(Duration::ZERO), &mut shell.app);
-            }
-        });
-        let scale = self.window.scale_factor() as f32;
-        // (A device lost here is replaced by the next frame.)
-        let _ = self.renderer.present_loading(done, scale);
+        if LOADING.get().is_some() {
+            self.renderer.keep_loading();
+        }
     }
     /// The frame at the size the window asked for since the last one,
     /// presented; an occluded window draws nothing while the game goes on.
@@ -872,7 +873,7 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
     }
     // The window shows its loading screen from here, while the game starts.
     LOADING.set(Some(0.0));
-    renderer.retry_first();
+    renderer.retry_first(take_events);
     let _ = renderer.present_loading(0.0, app.scale as f32);
     let tier = renderer.info().backend_tier();
     og_runtime::set_render_backend(

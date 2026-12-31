@@ -258,13 +258,7 @@ impl<T: Making> Maker<T> {
         self.collect();
         if !self.done.contains_key(&key) {
             #[cfg(not(target_arch = "wasm32"))]
-            let made = self.worker.as_ref().expect("asked").wait(key, || {
-                if let Ok(mut rs) = eng.render.try_borrow_mut()
-                    && let Some(backend) = rs.backend.as_mut()
-                {
-                    backend.waiting();
-                }
-            });
+            let made = (self.worker.as_ref().expect("asked")).wait(key, || eng.render.waiting());
             #[cfg(target_arch = "wasm32")]
             let (made, _) = (T::make(key, source).map(Arc::new), eng);
             self.done.insert(key, made);
