@@ -39,6 +39,7 @@ export interface NativeExtras {
    */
   og_node_frame_kind(engine: number, kind: "display" | "scripted" | "recorded"): void;
   og_node_capture_only(engine: number, on: boolean): void;
+  og_node_loading(engine: number, done: number): void;
   og_node_probe_listen(engine: number, port: number): Uint8Array;
   og_node_probe_serve(engine: number): number;
   og_node_probe_close(engine: number): boolean;

@@ -436,6 +436,34 @@ impl FrameLink {
     /// finished. Call it once per frame of the loop, after
     /// [`Renderer::render`] to [`crate::RenderTarget::Offscreen`].
     pub fn present(&mut self, renderer: &Renderer) -> Presented {
+        self.fill(renderer, |encoder, slot| {
+            encoder.copy_texture_to_texture(
+                renderer.temporal.persistent.offscreen.as_image_copy(),
+                slot.as_image_copy(),
+                slot.size(),
+            );
+        })
+    }
+
+    /// Shows the loading screen in place of the frame, `done` of 1 ready.
+    pub fn present_loading(&mut self, renderer: &mut Renderer, done: f32) -> Presented {
+        let mut splash = renderer.splash.take();
+        let gpu = (renderer.device(), renderer.queue());
+        let shown = self.fill(renderer, |encoder, slot| {
+            let view = slot.create_view(&Default::default());
+            // The host says no scale: a CSS px is a pixel.
+            super::splash::Splash::draw(&mut splash, gpu, encoder, &view, (done, 1.0));
+        });
+        renderer.splash = splash;
+        shown
+    }
+
+    /// A free slot filled by `draw` and announced once that has finished.
+    fn fill(
+        &mut self,
+        renderer: &Renderer,
+        draw: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Texture),
+    ) -> Presented {
         // Finished copies send their Ready from here (on_submitted_work_done).
         let _ = crate::traffic::poll(renderer.device(), wgpu::PollType::Poll);
         self.drain();
@@ -484,15 +512,7 @@ impl FrameLink {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("shared frame copy"),
                 });
-        encoder.copy_texture_to_texture(
-            renderer.temporal.persistent.offscreen.as_image_copy(),
-            current.textures[slot as usize].as_image_copy(),
-            wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            },
-        );
+        draw(&mut encoder, &current.textures[slot as usize]);
         renderer.queue().submit([encoder.finish()]);
         self.seq += 1;
         let (generation, seq) = (current.generation, self.seq);

@@ -106,6 +106,7 @@ impl OffscreenBackend {
 impl Drop for OffscreenBackend {
     fn drop(&mut self) {
         let _ = DEVICES.try_with(|d| d.borrow_mut().remove(&self.engine));
+        let _ = LOADING.try_with(|l| l.borrow_mut().remove(&self.engine));
     }
 }
 
@@ -165,7 +166,18 @@ impl RenderBackend for OffscreenBackend {
         if let Some((w, h)) = self.frames.as_mut().and_then(|f| f.take_resize()) {
             self.renderer.resize(w, h);
         }
+        let loading = LOADING.with(|l| l.borrow().get(&self.engine).copied());
+        if loading.is_some() && self.renderer.history().0 == 0 {
+            self.renderer.retry_first();
+        }
         self.draw(scene)?;
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        if let Some(done) = loading {
+            if let Some(frames) = self.frames.as_mut() {
+                frames.present_loading(&mut self.renderer, done);
+            }
+            return Ok(());
+        }
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         if let Some(frames) = self.frames.as_mut()
             && self.renderer.history().0 != 0
@@ -539,9 +551,26 @@ pub fn og_node_attach_offscreen(env: Env, engine: u32, width: u32, height: u32) 
 }
 
 thread_local! {
+    /// How far each engine's loading screen is (0 to 1), while it stands.
+    static LOADING: RefCell<std::collections::BTreeMap<u32, f32>> =
+        const { RefCell::new(std::collections::BTreeMap::new()) };
     /// Each offscreen renderer's device, for og_node_wait_gpu.
     pub(crate) static DEVICES: RefCell<std::collections::BTreeMap<u32, og_render::wgpu::Device>> =
         const { RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// The loading screen, `done` of 1 ready: the window that draws this engine's
+/// frames shows it in their place, from the first call until `done` is
+/// negative. Behind it the first frame waits for no pipeline.
+#[napi(js_name = "og_node_loading")]
+pub fn og_node_loading(engine: u32, done: f64) {
+    LOADING.with(|l| {
+        let mut l = l.borrow_mut();
+        match done >= 0.0 {
+            true => l.insert(engine, done as f32),
+            false => l.remove(&engine),
+        };
+    });
 }
 
 /// Block until the GPU has finished everything an engine's offscreen
