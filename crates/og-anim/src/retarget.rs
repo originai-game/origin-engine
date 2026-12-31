@@ -29,6 +29,7 @@ mod hands;
 mod limits;
 mod motion;
 
+pub(crate) use hands::Hand;
 use motion::parent_model;
 pub use motion::{
     FootPlants, PLANT_HEIGHT, PreparedRetarget, RetargetOptions, Retargeted, mirror, mirror_name,
