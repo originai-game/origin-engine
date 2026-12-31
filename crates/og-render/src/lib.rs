@@ -651,6 +651,9 @@ pub struct Renderer {
     /// ([`Renderer::retry_first`]).
     awaiting_display: bool,
     planned_display: bool,
+    /// The loading screen, once one was drawn.
+    #[cfg(not(target_arch = "wasm32"))]
+    splash: Option<gpu::splash::Splash>,
     /// Screen-space reflections' passes, targets and history (`ssr.rs`).
     ssr: Box<ssr::SsrRenderer>,
     /// Order-independent transparency's mode, arena, resolve and

@@ -1,12 +1,10 @@
-//! The desktop window's loading screen: what the web shell's splash shows
+//! A native window's loading screen: what the web shell's splash shows
 //! (packages/engine/shell/brand.ts `bootMark`), the engine's mark on ink,
 //! filled clockwise as far as the opening scene is ready. Its hub breathes, so
 //! a compile that takes ten seconds does not look like a hang.
 
-use og_render::wgpu;
-
 /// The mark's coverage, 8 bits a texel (packages/engine/shell/brand/origin-mark.svg).
-const MARK: &[u8; (SIDE * SIDE) as usize] = include_bytes!("../data/mark-144.r8");
+const MARK: &[u8; (SIDE * SIDE) as usize] = include_bytes!("mark-144.r8");
 const SIDE: u32 = 144;
 /// How wide the mark is drawn, in CSS px (shell.css `.og-boot-mark`).
 const WIDE: f32 = 72.0;
@@ -134,11 +132,12 @@ impl Splash {
         }
     }
 
-    /// Draws it into a window's frame, `done` of 1 ready, `scale` device
+    /// Draws it over a window's frame, `done` of 1 ready, `scale` device
     /// pixels to a CSS px. `kept`: this device's, made at the first call.
     pub(crate) fn draw(
         kept: &mut Option<Splash>,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
+        encoder: &mut wgpu::CommandEncoder,
         to: &wgpu::TextureView,
         (done, scale): (f32, f32),
     ) {
@@ -163,25 +162,21 @@ impl Splash {
         ];
         let bytes: Vec<u8> = look.iter().flat_map(|v| v.to_le_bytes()).collect();
         queue.write_buffer(&s.look, 0, &bytes);
-        let mut encoder = device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("splash"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: to,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            pass.set_pipeline(&s.pipeline);
-            pass.set_bind_group(0, &s.group, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        queue.submit([encoder.finish()]);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("splash"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: to,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&s.pipeline);
+        pass.set_bind_group(0, &s.group, &[]);
+        pass.draw(0..3, 0..1);
     }
 }

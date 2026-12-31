@@ -22,7 +22,6 @@
 //! their SDL GUID, which og-input maps. A pad keeps its slot (0 to 7) while
 //! it is connected: another one going does not renumber it.
 
-use crate::splash::Splash;
 use og_render::{RenderDesc, RenderError, RenderScene, RenderTarget, Renderer};
 use og_runtime::RenderBackend;
 use serde_json::{Value, json};
@@ -530,17 +529,14 @@ struct WindowBackend {
     /// caret it was last told, in CSS px.
     ime: bool,
     ime_at: [f64; 4],
-    splash: Option<Splash>,
 }
 
 impl WindowBackend {
     /// The frame behind the loading screen, and the screen itself.
     fn render_loading(&mut self, scene: &RenderScene, done: f32) -> Result<(), RenderError> {
         self.stats = self.renderer.render(scene, &RenderTarget::Offscreen)?;
-        let look = (done, self.window.scale_factor() as f32);
-        let splash = &mut self.splash;
         self.renderer
-            .present_drawn(|device, queue, to| Splash::draw(splash, (device, queue), to, look))
+            .present_loading(done, self.window.scale_factor() as f32)
     }
 
     /// A lost device is replaced by a renderer on a new device, presenting
@@ -558,7 +554,6 @@ impl WindowBackend {
         let next = pollster::block_on(successor.make(Some((&self.instance, surface))))
             .map_err(|e| format!("the GPU device was {why}, and a new one failed: {e}"))?;
         self.renderer = WindowRenderer::new(next);
-        self.splash = None;
         if LOADING.get().is_some() {
             self.renderer.retry_first();
         }
@@ -854,10 +849,7 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
     // The window shows its loading screen from here, while the game starts.
     LOADING.set(Some(0.0));
     renderer.retry_first();
-    let mut splash = None;
-    let _ = renderer.present_drawn(|device, queue, to| {
-        Splash::draw(&mut splash, (device, queue), to, (0.0, app.scale as f32));
-    });
+    let _ = renderer.present_loading(0.0, app.scale as f32);
     let tier = renderer.info().backend_tier();
     og_runtime::set_render_backend(
         engine,
@@ -871,7 +863,6 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
             cursor: None,
             ime: false,
             ime_at: [f64::NAN; 4],
-            splash,
         })),
     )?;
     og_runtime::set_viewport(engine, viewport(size, app.scale))?;

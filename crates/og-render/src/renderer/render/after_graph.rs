@@ -118,16 +118,21 @@ impl Renderer {
         self.awaiting_display = true;
     }
 
-    /// Presents what `draw` draws over the whole surface, in place of a
-    /// frame: a host's loading screen.
-    pub fn present_drawn(
-        &mut self,
-        draw: impl FnOnce(&wgpu::Device, &wgpu::Queue, &wgpu::TextureView),
-    ) -> Result<(), RenderError> {
+    /// Presents the loading screen in place of a frame, `done` of 1 ready,
+    /// `scale` device pixels to a CSS px.
+    pub fn present_loading(&mut self, done: f32, scale: f32) -> Result<(), RenderError> {
         if let Some((surface, view, _)) =
             self.acquire_surface_frame(&RenderTarget::Surface, false)?
         {
-            draw(&self.device, &self.queue, &view);
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            crate::gpu::splash::Splash::draw(
+                &mut self.splash,
+                (&self.device, &self.queue),
+                &mut encoder,
+                &view,
+                (done, scale),
+            );
+            self.queue.submit([encoder.finish()]);
             self.queue.present(surface);
         }
         Ok(())

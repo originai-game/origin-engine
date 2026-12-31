@@ -1085,6 +1085,8 @@ impl Renderer {
             glass_targets: None,
             awaiting_display: cfg!(target_arch = "wasm32"),
             planned_display: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            splash: None,
             ssr: Box::new(ssr),
             oit: Box::new(oit),
             reach: Default::default(),
