@@ -157,7 +157,8 @@ pub(super) fn resume(eng: &Engine) {
 /// how far a pointer went nothing is: a camera would turn by all of it at
 /// once.
 pub(crate) fn hold(eng: &Engine, input: &InjectedInput, at: f32) -> bool {
-    let mut rs = eng.render.borrow_mut();
+    // In play a frame may be drawing, which no input waits for.
+    let mut rs = eng.render.borrow_mut_detached();
     let o = &mut rs.opening;
     if !o.covered {
         return false;
