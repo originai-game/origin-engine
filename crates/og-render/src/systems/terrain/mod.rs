@@ -181,7 +181,8 @@ struct LayerGpu {
     /// relief.
     macro_color: [f32; 4],
     /// How many times finer than the layer's repeat the detail read is, the
-    /// cell variation and the metres from one bed to the next.
+    /// cell variation, the metres from one bed to the next and whether its
+    /// texture lies one way.
     shape: [f32; 4],
     /// Its [`crate::PressedLook`], then its image's width over its height.
     pressed: [f32; 4],

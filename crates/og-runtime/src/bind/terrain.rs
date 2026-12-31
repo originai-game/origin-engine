@@ -930,6 +930,7 @@ fn layer_from_desc(rs: &RenderState, v: &TerrainLayerDesc) -> Result<TerrainLaye
         altitude: [v.altitude_min, v.altitude_max],
         altitude_fade: v.altitude_fade.max(0.0),
         anti_tiling: v.anti_tiling.clamp(0.0, 1.0),
+        directed: v.directed,
         height_contrast: v.height_contrast.clamp(0.0, 1.0),
         cover: v.cover.clamp(0.0, 1.0),
         macro_tint: v.macro_tint.clamp(0.0, 1.0),

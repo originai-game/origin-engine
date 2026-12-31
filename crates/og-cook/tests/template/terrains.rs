@@ -512,7 +512,13 @@ fn a_layers_ground_gives_as_it_says_or_as_its_surface_is() {
         "file.terrain({generate:{size:{x:20,y:20},columns:21,rows:21,noise:{maxHeight:1}},tile:20,layers:[\
         {ground:'dirt'},{ground:'snow',soft:{depth:0.5}},{ground:'mud',soft:{depth:0}},{soft:{depth:0.3}},\
         ...['snow','dry','wet','gravel'].map(t=>({albedo:ref('base/textures/'+t)})),\
-        {albedo:ref('base/textures/snow'),ground:'sand'},{albedo:ref('base/textures/snow'),soft:{depth:0}}]})",
+        {albedo:ref('base/textures/snow'),ground:'sand'},{albedo:ref('base/textures/snow'),soft:{depth:0}},\
+        {albedo:ref('base/textures/sand')},{albedo:ref('base/textures/sand'),directed:false},{albedo:ref('base/textures/shore')}]})",
+    );
+    write("textures/sand", "file.surface({pattern:'sand',side:32})");
+    write(
+        "textures/shore",
+        "file.surface({pattern:'sand',side:32,moisture:0.7})",
     );
     let cook = || {
         let report = cook_project(&root, &CookOptions::default()).unwrap();
@@ -520,14 +526,25 @@ fn a_layers_ground_gives_as_it_says_or_as_its_surface_is() {
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
         let id = "base/terrain/land";
         let terrain = bundle.terrain(id, &bundle.read(id).unwrap()).unwrap();
-        (terrain.layers.iter().map(|l| l.layer.soft)).collect::<Vec<_>>()
+        (terrain
+            .layers
+            .iter()
+            .map(|l| (l.layer.soft, l.layer.directed)))
+        .unzip::<_, _, Vec<_>, Vec<_>>()
     };
-    let soft = cook();
+    let (soft, directed) = cook();
+    // The wind lays dry sand one way; the rest lies any way.
+    assert_eq!(
+        (0..directed.len())
+            .filter(|&i| directed[i])
+            .collect::<Vec<_>>(),
+        [10]
+    );
     let deep: Vec<bool> = soft.iter().map(|s| s.depth > 0.0).collect();
     assert_eq!(
         deep,
         [
-            true, true, false, true, true, false, true, false, true, false
+            true, true, false, true, true, false, true, false, true, false, true, true, false
         ]
     );
     // What `soft` leaves out stays the ground's, and grounds differ.
@@ -541,7 +558,8 @@ fn a_layers_ground_gives_as_it_says_or_as_its_surface_is() {
     assert!(soft[0].firmness != soft[4].firmness && soft[8].firmness != soft[4].firmness);
     // The terrain follows its texture's surface.
     write("textures/dry", &soil(0.6));
-    assert_eq!(cook()[5], soft[6]);
+    assert_eq!(cook().0[5], soft[6]);
+    assert_eq!(soft[10], soft[8]);
 }
 
 /// A layer without maps lies in beds unless it says 0, one with them only
