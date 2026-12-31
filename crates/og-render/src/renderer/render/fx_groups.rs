@@ -41,7 +41,7 @@ impl Renderer {
                     atlas: atlas_view,
                     sampler: &self.shared.trilinear_sampler,
                     records: &self.lights.decal_buffers,
-                    trample: &self.world.trample.view,
+                    trample: &self.world.trample.stored,
                     cover: self.world.cover_field.reader(),
                 },
             );
