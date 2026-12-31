@@ -847,12 +847,7 @@ impl Renderer {
                 hooked.map(|h| h.1),
                 previous_params,
                 relief.as_ref(),
-                material.textures().into_iter().flatten().any(|h| {
-                    matches!(
-                        scene.texture_source(h.index()),
-                        Ok(TextureSource::Target(_))
-                    )
-                }),
+                (material.textures().into_iter().flatten()).any(|h| scene.texture_drawn_on_gpu(h)),
             )?;
             if previous_params.is_some_and(|p| Some(p) != hooked.map(|h| h.1)) {
                 params_moved.push(i as u32);
