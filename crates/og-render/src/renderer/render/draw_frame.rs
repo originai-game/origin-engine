@@ -66,9 +66,12 @@ impl Renderer {
         let first = cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0;
         let planning = first && self.awaiting_display;
         if first && !planning {
-            // It plans for all of the scene, so all of it is uploaded first.
+            // It plans for all of the scene, so all of it is uploaded first,
+            // but for what a lost device held: that comes back in slices.
             self.awaiting_display = true;
-            let whole = std::mem::replace(&mut self.uploads_whole, true);
+            let restoring = self.restoring_slots != 0 || self.restoring_mesh_slots != 0;
+            let whole = self.uploads_whole;
+            self.uploads_whole |= !restoring;
             let planned = self.render(scene, target);
             self.awaiting_display = false;
             self.uploads_whole = whole;
