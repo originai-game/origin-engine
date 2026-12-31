@@ -37,6 +37,7 @@ use std::sync::Arc;
 /// What [`WaterRenderer::prepare`] reads of a frame.
 pub(crate) struct WaterFrame<'a> {
     pub scene: &'a crate::RenderScene,
+    pub eyes: &'a [(Vec3, f32)],
     /// The tick's time (s) the water is drawn at (`extent::seconds`).
     pub seconds: f64,
     /// The target's width and height.
@@ -325,13 +326,18 @@ impl WaterRenderer {
         let camera = &scene.frame.camera;
         let eye = camera.position;
         let origin = scene.frame.origin;
-        // Half a millimetre is an eighth of a pixel from this far.
-        let near = if scene.frame.views.is_empty() {
-            crate::lod::pixel_distance(frame.motion[0], frame.screen.1) * 8.0 * 5e-4
-        } else {
-            f32::INFINITY
-        };
-        self.maps(device, queue, bodies, (eye, near));
+        self.maps(
+            device,
+            queue,
+            bodies,
+            og_env::river::SurfaceView {
+                eyes: frame.eyes,
+                tick: scene.frame.tick,
+                cut: scene.frame.camera_cut,
+                tick_seconds: 1.0 / scene.frame.tick_rate.max(1.0),
+                foam_texel: super::foam::TEXELS[0] as f32,
+            },
+        );
         let seabeds: Vec<Option<&wgpu::TextureView>> =
             bodies.iter().map(|b| shore_view(&self.shores, b)).collect();
         let dt = if scene.frame.frame_dt_s > 0.0 {

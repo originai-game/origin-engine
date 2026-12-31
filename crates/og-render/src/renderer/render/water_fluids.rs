@@ -74,12 +74,27 @@ impl Renderer {
                 let traced = self.graph.order().contains(&FramePass::WaterPrepass)
                     && self.graph.order().contains(&FramePass::Ssr);
                 let cache = &self.rw.cache;
+                // The ribbon is shared by all draws. A due cube capture or
+                // additional view may see any part of it at close range.
+                let near = |matrix, height| crate::lod::pixel_distance(matrix, height) * 8.0 * 5e-4;
+                let mut eyes = vec![(
+                    scene.frame.camera.position,
+                    near(cam.view_proj, self.height),
+                )];
+                if !scene.frame.views.is_empty() || !probe_frame.due.is_empty() {
+                    eyes[0].1 = f32::INFINITY;
+                } else {
+                    eyes.extend(reflections.iter().map(|(_, camera, frame, _, size)| {
+                        (camera.position, near(frame.view_proj, size.1))
+                    }));
+                }
                 water.prepare(
                     &self.device,
                     &self.queue,
                     scene_water,
                     &water::WaterFrame {
                         scene,
+                        eyes: &eyes,
                         seconds: water::seconds(scene),
                         screen: (self.width, self.height),
                         scene_color,
