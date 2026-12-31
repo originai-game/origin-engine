@@ -2,7 +2,7 @@
 //! its part names no material.
 use super::*;
 use crate::cook::source_schemas::world::{geometry::Geometry, materials::Material, model as input};
-use crate::cook::surface::{self, Map};
+use crate::cook::surface::{self, Map, Recipe};
 use og_api::wire::{self, SurfaceDesc, SurfacePattern};
 use og_shape::boolean::fracture::box_uv;
 
@@ -16,7 +16,7 @@ pub(super) const STUFF: &str = "stuff/";
 /// The surfaces a model's materials name, by id, with the stone's when a
 /// part takes it.
 #[derive(Clone, Default)]
-pub(crate) struct Surfaces(BTreeMap<String, SurfaceDesc>);
+pub(crate) struct Surfaces(BTreeMap<String, Recipe>);
 
 impl Surfaces {
     /// The ids `model`'s materials name.
@@ -27,8 +27,8 @@ impl Surfaces {
         })
     }
 
-    pub(crate) fn insert(&mut self, id: &str, desc: SurfaceDesc) {
-        self.0.insert(id.into(), desc);
+    pub(crate) fn insert(&mut self, id: &str, recipe: Recipe) {
+        self.0.insert(id.into(), recipe);
     }
 
     /// With those the model wears that no declaration names: the stone, and
@@ -36,11 +36,12 @@ impl Surfaces {
     pub(super) fn with_own(mut self, model: &input::GeometryModel) -> Result<Self, String> {
         let bare = |i: &input::Item| matches!(&i.input, input::ItemInput::Part(p) if p.material.is_none() && is_rock(&p.geometry));
         if model.items.iter().any(bare) {
-            self.insert(STONE, stone());
+            self.insert(STONE, Recipe::Made(Box::new(stone())));
         }
         for i in &model.items {
             if let input::ItemInput::Prop(p) = &i.input {
-                self.0.extend(super::prop_model::surfaces(&i.name, p)?);
+                let made = super::prop_model::surfaces(&i.name, p)?.into_iter();
+                (self.0).extend(made.map(|(id, d)| (id, Recipe::Made(Box::new(d)))));
             }
         }
         Ok(self)
@@ -76,10 +77,7 @@ impl Surfaces {
             if !(x > 0.0 && y > 0.0 && x.is_finite() && y.is_finite()) {
                 return Err(format!("material '{name}': `tile` is above 0, in metres"));
             }
-            let laid = SurfaceDesc {
-                size: glam::DVec2::new(x, y).as_vec2(),
-                ..Default::default()
-            };
+            let laid = repeating(glam::DVec2::new(x, y).as_vec2());
             let own = Material {
                 tile: None,
                 ..d.clone()
@@ -96,7 +94,15 @@ impl Surfaces {
                 "material '{name}': `surface` brings every map; leave out map, normalMap, metalnessMap and aoMap"
             ));
         }
-        Ok(Some((dress(d, id), self.of(id)?.clone())))
+        let laid = match self.of(id)? {
+            Recipe::Made(desc) => (**desc).clone(),
+            Recipe::Images(images) => repeating(images.size.ok_or_else(|| {
+                format!(
+                    "material '{name}': its surface '{id}' has no `size`; give it there, the metres one repeat of its maps covers"
+                )
+            })?),
+        };
+        Ok(Some((dress(d, id), laid)))
     }
 
     /// `d` with the maps of the surface `id`.
@@ -105,13 +111,22 @@ impl Surfaces {
     }
 
     pub(super) fn stone(&self) -> Result<(Material, SurfaceDesc), String> {
-        Ok((dress(&Material::default(), STONE), self.of(STONE)?.clone()))
+        self.of(STONE)
+            .map(|_| (dress(&Material::default(), STONE), stone()))
     }
 
-    fn of(&self, id: &str) -> Result<&SurfaceDesc, String> {
+    fn of(&self, id: &str) -> Result<&Recipe, String> {
         self.0
             .get(id)
             .ok_or_else(|| format!("surface '{id}' was not read"))
+    }
+}
+
+/// What lays maps of no recipe, one repeat every `size` metres.
+fn repeating(size: glam::Vec2) -> SurfaceDesc {
+    SurfaceDesc {
+        size,
+        ..Default::default()
     }
 }
 

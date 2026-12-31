@@ -160,14 +160,80 @@ impl EffectTextureInput {
     }
 }
 
-/// A physically based material's textures, made at cook by `og.procgen.surface` from the same
-/// parameters: the colour, with height in its alpha, and beside it `<id>#normal` and `<id>#orm`
-/// (occlusion red, roughness green, metalness blue). Load each with `og.load.texture`; nothing is
-/// made as the game starts. Call `og.procgen.surface` in the game only for what is known there.
+/// A physically based material's textures: the colour, with height in its alpha, and beside it
+/// `<id>#normal` and `<id>#orm` (occlusion red, roughness green, metalness blue). Load each with
+/// `og.load.texture`, name it in a `file.terrain` layer, or give the whole to a `file.model`
+/// material as its `surface`. The cook makes them one of two ways: from image files, with `maps`,
+/// or with `og.procgen.surface` from its parameters. Call `og.procgen.surface` in the game only
+/// for what is known there.
 #[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural material, PBR texture generator, seamless texture, tileable texture, wood texture, brick texture, asphalt, concrete, fabric, normal map, roughness map, bake a surface, Substance"))]
-#[serde(transparent)]
-pub struct SurfaceInput(pub Desc<wire::SurfaceDesc>);
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural material, PBR texture generator, seamless texture, tileable texture, wood texture, brick texture, asphalt, concrete, fabric, normal map, roughness map, bake a surface, Substance, scanned material, photogrammetry material, downloaded material, PBR texture set, albedo roughness metalness maps, displacement map, DirectX normal map"))]
+#[serde(untagged)]
+pub enum SurfaceInput {
+    Images(SurfaceImages),
+    Made(Box<Desc<wire::SurfaceDesc>>),
+}
+
+/// A scanned, painted or downloaded material, from the image files of its maps.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-order" = ["maps", "normalGreen", "size"]))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SurfaceImages {
+    pub maps: SurfaceMapFiles,
+    /// Which way a slope that faces up the image is green in `maps.normal`: `up` as OpenGL and
+    /// glTF have it, when left out, or `down` as DirectX has it.
+    pub normal_green: Option<NormalGreen>,
+    /// The metres one repeat covers, across and up. A `file.model` part that wears the surface
+    /// needs it; a terrain layer has its own `tile`.
+    pub size: Option<SurfaceSize>,
+}
+
+/// Image files under the module's `assets/` or `sources/`, of one shape, square or not; their
+/// resolutions may differ. A grey image holds its value in every channel; of a coloured one the
+/// channel said is read, so one image with occlusion, roughness and metalness packed into red,
+/// green and blue is named for all three. All but `color` may be an `.exr`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-order" = ["color", "normal", "roughness", "metalness", "occlusion", "height"]))]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceMapFiles {
+    /// Base colour, sRGB. Its alpha is not read.
+    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
+    pub color: String,
+    /// Tangent-space normals. Left out, flat.
+    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
+    pub normal: Option<String>,
+    /// Roughness, in green. Left out, 1.
+    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
+    pub roughness: Option<String>,
+    /// Metalness, in blue. Left out, 0.
+    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
+    pub metalness: Option<String>,
+    /// Ambient occlusion, in red. Left out, 1: none.
+    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
+    pub occlusion: Option<String>,
+    /// Height or displacement, in red, white the highest: what a terrain's `heightBlend` reads.
+    /// Left out, 1 all over.
+    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
+    pub height: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum NormalGreen {
+    Up,
+    Down,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceSize {
+    #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
+    pub x: f32,
+    #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
+    pub y: f32,
+}
 
 impl SurfaceInput {
     pub fn schema() -> &'static InputSchema<Self> {

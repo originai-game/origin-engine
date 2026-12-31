@@ -383,7 +383,10 @@ pub(crate) fn models(
                 prepared.insert(id.into(), made);
             }
             let desc: SurfaceInput = prepared[id].data().decode_file_value().map_err(CookError)?;
-            surfaces.insert(id, desc.0.into_inner());
+            let of_root = root.join(&project.modules[&of.module].root);
+            let recipe = surface::Recipe::read(desc, &of_root)
+                .map_err(|e| wrong(format!("material surface '{id}': {e}")))?;
+            surfaces.insert(id, recipe);
         }
         let model = model_text::Prepared::new(input, source.bytes.clone(), surfaces, *form, &read)
             .map_err(wrong)?;
@@ -754,10 +757,10 @@ pub(crate) fn sources(
         let ground = |texture: &str| {
             let made = (sources.iter())
                 .find(|s| s.rel == texture && std::ptr::eq(s.kind, &surface::SURFACE))?;
-            let desc = made
-                .input::<source_schemas::procedural::SurfaceInput>()
-                .ok()?;
-            terrain::ground_of(&desc.0.0)
+            match made.input().ok()? {
+                source_schemas::procedural::SurfaceInput::Made(desc) => terrain::ground_of(&desc.0),
+                source_schemas::procedural::SurfaceInput::Images(_) => None,
+            }
         };
         let terrain = terrain::declaration(input, form, &ground).and_then(|doc| {
             terrain::prepare(

@@ -66,5 +66,9 @@ pub(crate) fn image(path: &str, tile: [f64; 2]) -> Option<Vec<u8>> {
         relief: 0.009,
         ..Default::default()
     };
-    Some(surface::pack(None, &desc, map))
+    Some(surface::pack(
+        None,
+        &surface::Recipe::Made(Box::new(desc)),
+        map,
+    ))
 }
