@@ -136,7 +136,7 @@ test("the everyday stride keeps planted feet still through takeoffs, a hard rest
         const slips: number[] = [];
         let speed = 0, x = 0, z = 0;
         for (let i = 1; i <= plan.at(-1)![0] * tick; i++) {
-          const t = i / tick, target = plan.findLast(p => t >= p[0])![1];
+          const t = i / tick, target = plan.filter(p => t >= p[0]).at(-1)![1];
           speed = og.anim.gaitSpeed(speed, { x: 0, y: 0, z: target }, 1 / tick);
           const yaw = Math.PI / 2 * Math.min(1, Math.max(0, (t - 5.4) / 0.75));
           x += speed * Math.sin(yaw) / tick;
