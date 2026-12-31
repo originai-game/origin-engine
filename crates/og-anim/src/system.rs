@@ -448,6 +448,10 @@ type TwistRoles = BTreeMap<(u64, u64, bool), Arc<Vec<u8>>>;
 /// Root motion setups by (skeleton, root node, mode).
 type RootMotions = BTreeMap<(u64, u32, u32), Arc<RootMotion>>;
 
+/// A finger bone closed on what its hand holds, and how far it goes there
+/// from where the clips have it.
+type Bent = (u32, Quat, f32);
+
 /// What a hand's grip is made from: its skeleton asset, and each thing with
 /// how far the hand closes on it and where its surfaces are.
 type GripKey = (u64, Vec<(f32, Vec<(Surface, Mat4)>)>);
@@ -647,7 +651,7 @@ pub(crate) struct Shared {
     roots: RwLock<RootMotions>,
     masks: RwLock<Masks>,
     /// How each hand closes on what it holds, by skeleton entity and side.
-    grips: BTreeMap<(u64, usize), (GripKey, Vec<(u32, Quat)>)>,
+    grips: BTreeMap<(u64, usize), (GripKey, Vec<Bent>)>,
     references: RwLock<References>,
     bound_graphs: RwLock<BTreeMap<(u64, u64, u32), Arc<prefetch::BoundGraph>>>,
     states: IdMap<u64, EntityState>,
@@ -1642,6 +1646,8 @@ struct Eval {
     /// All shared caches pre-resolved sequentially in [`gather`] so the
     /// parallel lane acquires 0 locks.
     prefetched: Prefetched,
+    /// The fingers of the hands that hold something.
+    grip: Vec<Bent>,
     /// Reusable evaluation scratch returned to `Shared::spare_scratches`.
     scratch: playback::EvalScratch,
     /// Snapshot of previous tick's final pose when a graph has inertializing transitions.
@@ -1835,6 +1841,7 @@ fn gather(
         root,
         mesh,
         prefetched,
+        grip: Vec::new(),
         scratch: playback::EvalScratch::default(),
         prev_pose,
         out: Ok((Trs::IDENTITY, Vec::new())),
@@ -1957,6 +1964,11 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
                 }
             }
         }
+        // A hand that holds something is closed on it, whatever is played.
+        for &(node, closed, grip) in &ev.grip {
+            let rotation = &mut w.pose.nodes[node as usize].rotation;
+            *rotation = nlerp(*rotation, closed, grip);
+        }
     }
     Ok((delta, events))
 }
@@ -1976,8 +1988,8 @@ fn grips(
     ctx: &SystemContext<'_>,
     sh: &mut Shared,
     attached: &[Entity],
-) -> Result<IdMap<u64, Arc<Vec<(u32, Quat)>>>> {
-    let mut out = IdMap::new();
+) -> Result<IdMap<u64, Vec<Bent>>> {
+    let mut out: IdMap<u64, Vec<Bent>> = IdMap::new();
     let Some(env) = &sh.environment else {
         return Ok(out);
     };
@@ -2020,7 +2032,7 @@ fn grips(
                 let at = rig.rest[hand.node as usize];
                 let at = Mat4::from_rotation_translation(at.rotation, at.translation);
                 // Of two things in a hand, it closes on the first it reaches.
-                let mut fingers = None;
+                let mut fingers = Vec::new();
                 for (grip, things) in &key.1 {
                     let mut faces = Vec::new();
                     for (surface, place) in things {
@@ -2032,16 +2044,15 @@ fn grips(
                         faces
                             .extend((surface.iter()).map(|t| t.map(|p| place.transform_point3(p))));
                     }
-                    fingers = hand.closed_on(asset, &rig.rest, &faces, *grip);
-                    if fingers.is_some() {
+                    if let Some(closed) = hand.closed_on(asset, &rig.rest, &faces) {
+                        fingers = closed.into_iter().map(|(n, q)| (n, q, *grip)).collect();
                         break;
                     }
                 }
-                fingers.unwrap_or_default()
+                fingers
             }
         };
-        let all: &mut Arc<Vec<(u32, Quat)>> = out.entry(e).or_default();
-        Arc::make_mut(all).extend(&fingers);
+        out.entry(e).or_default().extend(&fingers);
         sh.grips.insert((e, side), (key, fingers));
     }
     Ok(out)
@@ -2099,7 +2110,7 @@ fn run(
     let frames = ctx.parent_frames()?;
     let tick = ctx.time().tick;
     let mut sh = lock(shared);
-    let grips = grips(ctx, &mut sh, &entities(ctx, 18)?)?;
+    let mut grips = grips(ctx, &mut sh, &entities(ctx, 18)?)?;
     let mut spare_states = std::mem::take(&mut sh.spare_states);
     let mut spare_outputs = std::mem::take(&mut sh.spare_outputs);
     let mut spare_scratches = std::mem::take(&mut sh.spare_scratches);
@@ -2127,9 +2138,7 @@ fn run(
                     ev.scratch = sc;
                 }
                 ev.step_default = step_default;
-                if let Some(g) = grips.get(&e.to_bits()) {
-                    ev.prefetched.grip = g.clone();
-                }
+                ev.grip = grips.remove(&e.to_bits()).unwrap_or_default();
                 let dt = ctx.group_dt(groups.as_ref(), e, dt);
                 ev.work.dt = dt;
                 ev.work.step = match ev.work.state.skipped {

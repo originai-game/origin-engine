@@ -105,7 +105,7 @@ impl BoundGraph {
                             let m = res.as_ref().ok()?;
                             Some(sh.reference(skeleton_handle, (clip, true), mesh, || {
                                 let mut pose = Pose::empty();
-                                m.1.pose(asset, &m.0, 0.0, mesh, &[], &mut pose);
+                                m.1.pose(asset, &m.0, 0.0, mesh, &mut pose);
                                 pose
                             }))
                         })
@@ -116,7 +116,7 @@ impl BoundGraph {
                             .map(|(c, b)| {
                                 sh.reference(skeleton_handle, (clip, false), mesh, || {
                                     let mut pose = Pose::empty();
-                                    b.pose(asset, c, 0.0, mesh, &[], &mut pose);
+                                    b.pose(asset, c, 0.0, mesh, &mut pose);
                                     pose
                                 })
                             })
@@ -171,7 +171,6 @@ impl BoundGraph {
                         c,
                         (i as f32 / c.rate).min(c.duration),
                         mesh,
-                        &[],
                         &mut pose,
                     );
                     feet_from_hips(asset, &pose.nodes, out.legs)
@@ -220,7 +219,6 @@ pub(super) struct Prefetched {
     graph: Option<Arc<BoundGraph>>,
     player_clips: [PlayerClipEntry; 3],
     player_len: usize,
-    pub grip: Arc<Vec<(u32, Quat)>>,
 }
 
 impl Prefetched {

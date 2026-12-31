@@ -181,15 +181,13 @@ impl Hand {
     }
 
     /// The local rotations of the finger bones closed on `held`, triangles in
-    /// model space with the hand at rest, `grip` of the way from at ease.
-    /// Each finger closes until it meets it, a bone at a time from the hand
+    /// model space with the hand at rest. Each finger closes until it meets it, a bone at a time from the hand
     /// out. `None` when fewer than two do: it is not in the hand's reach.
     pub fn closed_on(
         &self,
         skeleton: &SkeletonAsset,
         rest: &[Trs],
         held: &[[Vec3; 3]],
-        grip: f32,
     ) -> Option<Vec<(u32, Quat)>> {
         let reach = |f: &Finger| {
             let long = f.bones.iter().map(|b| b.to.length()).sum::<f32>() + self.radius;
@@ -287,14 +285,7 @@ impl Hand {
                 }
             }
         }
-        let mut closed = self.posed(skeleton, rest, &turns, thumb);
-        for (c, e) in closed
-            .iter_mut()
-            .zip(self.posed(skeleton, rest, &ease, None))
-        {
-            c.1 = nlerp(e.1, c.1, grip);
-        }
-        Some(closed)
+        Some(self.posed(skeleton, rest, &turns, thumb))
     }
 
     /// Points along finger `f` from bone `from` on, turned by `turns`, each

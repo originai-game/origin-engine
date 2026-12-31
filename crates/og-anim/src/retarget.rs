@@ -40,7 +40,7 @@ pub(crate) use motion::{TwistBone, share_twist, twist_bones};
 use crate::asset::{Channel, ChannelPath, ClipAsset, NONE, SkeletonAsset, bind};
 use crate::pose::{Pose, sample};
 use crate::samples::Samples;
-use crate::xform::{Trs, nlerp, rotation_arc, unit};
+use crate::xform::{Trs, rotation_arc, unit};
 use og_core::glam::{Quat, Vec3};
 use og_core::{Error, ErrorKind, Result};
 
