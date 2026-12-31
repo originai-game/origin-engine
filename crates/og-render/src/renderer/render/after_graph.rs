@@ -126,9 +126,23 @@ impl Renderer {
         self.loading_events = Some(events);
     }
 
-    /// Between two parts of long work: while the loading screen is on the
-    /// surface, the window's events are taken and the screen is presented
-    /// again, below a display's rate so that neither waits for the display.
+    /// `work` behind the loading screen of another process's window: the
+    /// screen is presented over `link` while it runs, not on a surface.
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    pub fn loading_on<T>(
+        &mut self,
+        link: &mut Option<shared_frames::FrameLink>,
+        work: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.loading_link = link.take();
+        let done = work(self);
+        *link = self.loading_link.take();
+        done
+    }
+
+    /// Between two parts of long work: while the loading screen is on show,
+    /// the window's events are taken and the screen is presented again,
+    /// below a display's rate so that neither waits for the display.
     pub fn keep_loading(&mut self) {
         const APART: std::time::Duration = std::time::Duration::from_millis(33);
         let Some((done, scale, at)) = self.loading_shown else {
@@ -148,6 +162,12 @@ impl Renderer {
     /// `scale` device pixels to a CSS px.
     pub fn present_loading(&mut self, done: f32, scale: f32) -> Result<(), RenderError> {
         self.loading_shown = Some((done, scale, std::time::Instant::now()));
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        if let Some(mut link) = self.loading_link.take() {
+            link.present_loading(self, done);
+            self.loading_link = Some(link);
+            return Ok(());
+        }
         if let Some((surface, view, _)) =
             self.acquire_surface_frame(&RenderTarget::Surface, false)?
         {

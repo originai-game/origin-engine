@@ -14,7 +14,7 @@ doctest = false
 default = ["window"]
 publish = ["og-runtime/publish"]
 # The desktop window a store shell draws in (src/window.rs).
-window = ["dep:winit", "dep:og-render", "dep:log", "dep:pollster", "dep:og-audio", "og-audio/device", "dep:gilrs-core", "dep:og-input", "dep:sys-locale", "dep:arboard"]
+window = ["dep:winit", "dep:og-render", "dep:log", "dep:pollster", "dep:og-audio", "og-audio/device", "dep:gilrs-core", "dep:og-input", "dep:sys-locale", "dep:arboard", "dep:objc2-app-kit", "dep:objc2-quartz-core"]
 
 [dependencies]
 og-api = { path = "../og-api" }
@@ -37,6 +37,12 @@ og-input = { path = "../og-input", optional = true }
 sys-locale = { version = "0.3", optional = true }
 # The OS clipboard a text field copies to and pastes from (MIT OR Apache-2.0).
 arboard = { version = "3.7", default-features = false, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# A window hidden at once (src/window.rs), of the versions arboard and wgpu-hal
+# link.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"], optional = true }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CATransaction"], optional = true }
 
 [dev-dependencies]
 og-gpu = { path = "../og-gpu" }

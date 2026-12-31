@@ -1,8 +1,8 @@
 //! Shared frames (`og_render::shared_frames`): a host on the other end of
 //! the socket, playing Origin Desktop's part with a device of its own,
-//! sees in each ready slot exactly the frame the renderer drew offscreen,
-//! after the loading screen shown in place of the first; a resize it asks
-//! for reallocates the slots at that size.
+//! sees in each ready slot exactly the frame the renderer drew offscreen;
+//! a resize it asks for reallocates the slots at that size. The loading
+//! screen goes on moving there while one frame's work goes on.
 
 use glam::{Mat4, Vec3};
 use og_render::shared_frames::{
@@ -141,7 +141,8 @@ struct Seen {
 
 /// The host: accepts the engine, imports each generation's slots on its own
 /// device, reads every ready slot back (keeping it, so the engine runs out)
-/// and, after `resize_after` frames, asks for `resize`.
+/// and, after `resize_after` frames, asks for `resize`. It ends after `frames`
+/// or when the engine leaves.
 fn host(
     listener: UnixListener,
     resize_after: usize,
@@ -176,7 +177,8 @@ fn host(
             )
             .unwrap();
         }
-        match recv(&mut reader).unwrap() {
+        let Ok(msg) = recv(&mut reader) else { break };
+        match msg {
             Msg::Ready {
                 generation: g,
                 slot,
@@ -240,11 +242,7 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
         engine
             .render(scene, &og_render::RenderTarget::Offscreen)
             .unwrap();
-        let shown = match frame {
-            0 => link.present_loading(&mut engine, 0.5),
-            _ => link.present(&engine),
-        };
-        if let Presented::Slot { seq, .. } = shown {
+        if let Presented::Slot { seq, .. } = link.present(&engine) {
             drawn.insert(
                 seq,
                 (engine.size(), engine.read_offscreen().unwrap().pixels),
@@ -258,10 +256,7 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
     }
     h.join().unwrap();
     assert_eq!(got.len(), frames, "the frames reached the host");
-    // The loading screen's ink at the corner, and its mark on it.
-    assert_eq!(got[0].pixels[..4], [20, 22, 27, 255]);
-    assert!(got[0].pixels.iter().any(|&v| v > 100 && v < 255));
-    for s in &got[1..] {
+    for s in &got {
         let ((w, _), pixels) = &drawn[&s.seq];
         assert_eq!(s.width, *w, "frame {} at its generation's size", s.seq);
         assert!(
@@ -282,4 +277,63 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
     );
     assert_eq!(engine.size(), (80, 48));
     let _ = std::fs::remove_file(&path);
+}
+
+/// One frame's work behind the loading screen, longer than the screen may
+/// stand still: the host is sent it again before the work ends.
+#[test]
+#[ignore = "requires GPU"]
+fn the_loading_screen_reaches_the_host_in_the_middle_of_a_long_frame() {
+    let mut engine = renderer(96, 64, Some(OUTPUT_FORMAT)).expect("a GPU adapter");
+    let path = socket("loading");
+    let listener = UnixListener::bind(&*path).unwrap();
+    let (tx, seen) = mpsc::channel();
+    let h = std::thread::spawn(move || host(listener, usize::MAX, (0, 0), usize::MAX, tx));
+    let mut link = Some(FrameLink::connect(&*path, &engine));
+    let scene = ball([0.9, 0.2, 0.1, 1.0]);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut got: Vec<Seen> = engine.loading_on(&mut link, |r| {
+        r.render(&scene, &og_render::RenderTarget::Offscreen)
+            .unwrap();
+        r.present_loading(0.5, 1.0).unwrap();
+        // The long work, which only says now and then that it goes on.
+        let mut got = Vec::new();
+        while got.len() < 3 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            r.keep_loading();
+            got.extend(seen.try_iter());
+        }
+        got
+    });
+    assert!(got.len() >= 3, "the loading screens sent during the work");
+    // A frame drawn to be shown takes its place: nothing is presented over
+    // it, so the next one shown follows it.
+    let mut drawn = Vec::new();
+    while drawn.len() < 2 {
+        assert!(Instant::now() < deadline, "the frames are shown");
+        engine
+            .render(&scene, &og_render::RenderTarget::Offscreen)
+            .unwrap();
+        if let Presented::Slot { seq, .. } = link.as_mut().unwrap().present(&engine) {
+            drawn.push((seq, engine.read_offscreen().unwrap().pixels));
+        }
+        std::thread::sleep(Duration::from_millis(40));
+        engine.loading_on(&mut link, Renderer::keep_loading);
+    }
+    assert_eq!(drawn[1].0, drawn[0].0 + 1);
+    while got.last().is_none_or(|s| s.seq < drawn[1].0) && Instant::now() < deadline {
+        got.extend(seen.recv_timeout(Duration::from_millis(100)));
+    }
+    drop(link);
+    h.join().unwrap();
+    let shown = got.split_off(got.len() - 2);
+    for (s, (seq, pixels)) in shown.iter().zip(&drawn) {
+        assert_eq!(s.seq, *seq);
+        assert!(s.pixels == *pixels, "frame {seq} as drawn");
+    }
+    for s in &got {
+        // The screen's ink at the corner, and its mark on it.
+        assert_eq!(s.pixels[..4], [20, 22, 27, 255]);
+        assert!(s.pixels.iter().any(|&v| v > 100 && v < 255));
+    }
 }

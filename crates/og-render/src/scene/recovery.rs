@@ -1,13 +1,17 @@
 //! CPU upload copies with a source that can reconstruct them after upload.
 
 use super::*;
-use std::sync::{OnceLock, atomic::AtomicBool};
+use og_core::hash::StableHasher;
+use std::sync::{Arc, OnceLock, atomic::AtomicBool};
 
 type Reload = Box<dyn Fn() -> Result<TextureSource, String> + Send + Sync>;
 
 pub(super) struct Texture {
     source: OnceLock<Result<TextureSource, String>>,
     reload: Option<Reload>,
+    /// Its texels' hash, once they were let go of: set by the thread that
+    /// reads them ([`hash_later`]).
+    content: Option<Arc<OnceLock<u64>>>,
     cpu_read: AtomicBool,
     pub size: (u32, u32),
     pub color_space: ColorSpace,
@@ -20,6 +24,52 @@ pub(super) struct Texture {
     /// A bounded journal lets independent renderers catch up on sub-image
     /// edits. A renderer behind the journal uploads the complete source.
     updates: Vec<(u64, [u32; 4])>,
+}
+
+/// What a texture's texels hash to, by value (`None`: a render target, whose
+/// texels change as it is drawn).
+pub(crate) fn content_hash(source: &TextureSource) -> Option<u64> {
+    let mut h = StableHasher::new();
+    match source {
+        TextureSource::Rgba(data) => {
+            h.write_u32(data.width);
+            h.write_u32(data.height);
+            h.write(&data.rgba);
+        }
+        TextureSource::Encoded(up) => {
+            h.write_str(&format!("{:?}", up.desc));
+            for level in &up.levels {
+                h.write(&level.bytes());
+            }
+        }
+        TextureSource::Target(_) => return None,
+    }
+    Some(h.finish())
+}
+
+/// Hashes texels nobody else holds on a thread of its own: to load them back
+/// for it takes the engine's thread milliseconds a texture.
+#[cfg(not(target_arch = "wasm32"))]
+fn hash_later(source: TextureSource) -> Option<Arc<OnceLock<u64>>> {
+    use std::sync::{LazyLock, Mutex, mpsc};
+    type Work = (TextureSource, Arc<OnceLock<u64>>);
+    static READER: LazyLock<Option<Mutex<mpsc::Sender<Work>>>> = LazyLock::new(|| {
+        let (work, todo) = mpsc::channel::<Work>();
+        let thread = std::thread::Builder::new().name("og-texels".into());
+        let read = move || {
+            for (source, hash) in todo {
+                let _ = hash.set(content_hash(&source).unwrap_or_default());
+            }
+        };
+        thread.spawn(read).ok().map(|_| Mutex::new(work))
+    });
+    if matches!(source, TextureSource::Target(_)) {
+        return None;
+    }
+    let hash = Arc::new(OnceLock::new());
+    let work = READER.as_ref()?.lock().ok()?;
+    work.send((source, hash.clone())).ok()?;
+    Some(hash)
 }
 
 /// Its linear mean RGB and the share of its texels an alpha test at half
@@ -81,6 +131,7 @@ impl Texture {
             kept,
             source: OnceLock::from(Ok(source)),
             reload: None,
+            content: None,
             cpu_read: AtomicBool::new(false),
             updates: Vec::new(),
         }
@@ -113,6 +164,7 @@ impl Texture {
         (self.mean_rgb, self.kept) = rgba_means(data);
         // A released source's reconstruction closure predates these pixels.
         self.reload = None;
+        self.content = None;
         if self.updates.len() == 64 {
             self.updates.remove(0);
         }
@@ -161,12 +213,20 @@ impl Texture {
         self.source().ok()
     }
 
-    fn release(&mut self) {
+    /// `hashed`: what it holds is asked for later.
+    fn release(&mut self, hashed: bool) {
         // CPU consumers (palette conversion, lighting, paint, etc.) keep
         // what they actually read this frame. Uploads alone do not pin it.
-        if !std::mem::take(self.cpu_read.get_mut()) {
-            self.source.take();
+        if std::mem::take(self.cpu_read.get_mut()) {
+            return;
         }
+        let source = self.source.take();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(Ok(source)), true, None) = (source, hashed, &self.content) {
+            self.content = hash_later(source);
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (source, hashed);
     }
 }
 
@@ -208,9 +268,10 @@ impl RenderScene {
         reload: impl Fn() -> Result<TextureSource, String> + Send + Sync + 'static,
     ) {
         if self.contains_texture(handle) {
+            let hashed = !self.lighting.reflection_probes.is_empty();
             let texture = &mut self.textures[handle.index()];
             texture.reload.get_or_insert_with(|| Box::new(reload));
-            texture.release();
+            texture.release(hashed);
         }
     }
 
@@ -220,11 +281,12 @@ impl RenderScene {
         if !self.contains_texture(handle) {
             return false;
         }
+        let hashed = !self.lighting.reflection_probes.is_empty();
         let texture = &mut self.textures[handle.index()];
         if texture.reload.is_none() {
             return false;
         }
-        texture.release();
+        texture.release(hashed);
         true
     }
 
@@ -233,6 +295,17 @@ impl RenderScene {
     pub fn texture_released(&self, handle: TextureHandle) -> bool {
         self.contains_texture(handle)
             && !matches!(self.textures[handle.index()].source.get(), Some(Ok(_)))
+    }
+
+    /// The hash of the texels a texture let go of while the scene had
+    /// reflection probes, whose rooms are named by it; waits for the thread
+    /// that reads them. `None`: they are there to read, or to load back.
+    pub(crate) fn released_hash(&self, handle: TextureHandle) -> Option<u64> {
+        if !self.contains_texture(handle) {
+            return None;
+        }
+        let content = self.textures[handle.index()].content.as_ref()?;
+        Some(*content.wait())
     }
 
     /// Clones a texture's cached CPU upload source without pinning it against

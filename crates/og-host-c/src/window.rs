@@ -377,7 +377,13 @@ impl App {
                 // Gone for the player at once: what the process has to finish
                 // is not theirs to watch.
                 if let Some(w) = &self.window {
+                    #[cfg(target_os = "macos")]
+                    still(w);
                     w.set_visible(false);
+                    // AppKit tells the window server when the event loop next
+                    // rests, which this one no longer does.
+                    #[cfg(target_os = "macos")]
+                    objc2_quartz_core::CATransaction::flush();
                 }
                 self.closed = true;
             }
@@ -455,6 +461,25 @@ impl App {
                     .push(json!({ "kind": "wheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy }));
             }
             _ => {}
+        }
+    }
+}
+
+/// `window` comes and goes at once. AppKit draws one that goes shrinking, from
+/// the event loop: when that runs no more, the window stands there until the
+/// process ends.
+#[cfg(target_os = "macos")]
+fn still(window: &Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    if let RawWindowHandle::AppKit(h) = handle.as_raw() {
+        // SAFETY: the view of `window`, which `handle` borrows, on the main
+        // thread, where alone winit gives it out.
+        let view: &objc2_app_kit::NSView = unsafe { h.ns_view.cast().as_ref() };
+        if let Some(w) = view.window() {
+            w.setAnimationBehavior(objc2_app_kit::NSWindowAnimationBehavior::None);
         }
     }
 }

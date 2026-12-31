@@ -155,6 +155,13 @@ impl RenderBackend for OffscreenBackend {
     fn compute(&self) -> Option<(og_render::wgpu::Device, og_render::wgpu::Queue)> {
         self.renderer.compute()
     }
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    fn waiting(&mut self) {
+        if LOADING.with(|l| l.borrow().contains_key(&self.engine)) {
+            self.renderer
+                .loading_on(&mut self.frames, og_render::Renderer::keep_loading);
+        }
+    }
     /// The loop's frame: at the size the window asked for since the last
     /// one (as the web host takes its canvas's), drawn offscreen, then
     /// shown in the window when one draws this engine's frames.
@@ -170,14 +177,22 @@ impl RenderBackend for OffscreenBackend {
         if loading.is_some() && self.renderer.history().0 == 0 {
             self.renderer.retry_first(|| ());
         }
-        self.draw(scene)?;
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         if let Some(done) = loading {
-            if let Some(frames) = self.frames.as_mut() {
-                frames.present_loading(&mut self.renderer, done);
-            }
+            let mut frames = self.frames.take();
+            let drawn = self.on_a_device(|r| {
+                r.loading_on(&mut frames, |r| {
+                    let stats = r.render(scene, &og_render::RenderTarget::Offscreen)?;
+                    // The window says no scale: a CSS px is a pixel.
+                    r.present_loading(done, 1.0)?;
+                    Ok(stats)
+                })
+            });
+            self.frames = frames;
+            self.stats = drawn?;
             return Ok(());
         }
+        self.draw(scene)?;
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         if let Some(frames) = self.frames.as_mut()
             && self.renderer.history().0 != 0

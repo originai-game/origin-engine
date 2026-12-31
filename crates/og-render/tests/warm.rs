@@ -3,8 +3,8 @@
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
-    Background, Camera, DebrisPiece, Exposure, InstanceFx, LakeForm, LakeOutline, LightDesc,
-    Material, QualityPreset, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData,
+    Antialias, Background, Camera, DebrisPiece, Exposure, InstanceFx, LakeForm, LakeOutline,
+    LightDesc, Material, QualityPreset, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData,
     SkinnedInstance, WaterBody, WaterForm, frame_skipped, pipeline_counts, shapes,
 };
 
@@ -705,5 +705,48 @@ fn a_body_burns_away_by_its_own_surface_beside_one_that_fades() {
     assert!(
         differ(&right(&[(1.5, 0.0)]), &alone) > 100,
         "the two cut alike"
+    );
+}
+
+/// Automatic quality draws smaller in the middle of play, resolved by an
+/// upscaler no frame had a use for: they go on without waiting for it.
+#[test]
+#[ignore = "requires GPU"]
+fn a_smaller_render_never_holds_a_display_frame_for_its_upscaler() {
+    let mut scene = RenderScene::new();
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let white = scene.add_material(Material::default());
+    scene.add_instance(slab, white, Mat4::IDENTITY);
+    scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        antialias: Antialias::Taa,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    for _ in 0..3 {
+        for _ in 0..4 {
+            draw(&mut renderer, &mut scene);
+        }
+        settle();
+    }
+    let before = draw(&mut renderer, &mut scene);
+    let asked = pipeline_counts().0;
+    renderer.set_render_scale(0.6);
+    for _ in 0..3 {
+        for _ in 0..4 {
+            scene.frame.tick += 1;
+            let stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+            assert!(stats.compile_wait_us < 500, "{} us", stats.compile_wait_us);
+        }
+        settle();
+        let now = draw(&mut renderer, &mut scene);
+        assert!((now - before).abs() < 0.1 * before, "{before} to {now}");
+    }
+    assert!(
+        pipeline_counts().0 > asked,
+        "its pipelines were made before"
     );
 }

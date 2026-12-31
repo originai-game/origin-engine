@@ -529,6 +529,8 @@ pub(crate) struct FsrPasses {
     /// Frames since the last reset (FSR's FrameIndex).
     frame_index: u64,
     recorded: Option<Recorded>,
+    /// Whether it resolves the frame (`Renderer::settle_fsr`).
+    pub made: bool,
 }
 
 impl FsrPasses {
@@ -563,11 +565,10 @@ impl FsrPasses {
             previous: None,
             frame_index: 0,
             recorded: None,
+            made: false,
         }
     }
 
-    /// Whether this frame resolves with FSR ([`FsrPasses::prepare`] ran
-    /// since the last [`FsrPasses::release`]).
     /// The uniform and where its exposure row is, for the frame's
     /// pre-exposure to be copied into.
     pub fn exposure_row(&self) -> (&wgpu::Buffer, u64) {
@@ -583,6 +584,8 @@ impl FsrPasses {
         made.iter().all(|&m| m)
     }
 
+    /// Whether this frame resolves with FSR ([`FsrPasses::prepare`] ran
+    /// since the last [`FsrPasses::release`]).
     pub fn active(&self) -> bool {
         self.recorded.is_some()
     }

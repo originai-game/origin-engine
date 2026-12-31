@@ -1089,6 +1089,8 @@ impl Renderer {
             splash: None,
             #[cfg(not(target_arch = "wasm32"))]
             loading_shown: None,
+            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+            loading_link: None,
             #[cfg(not(target_arch = "wasm32"))]
             loading_events: None,
             ssr: Box::new(ssr),

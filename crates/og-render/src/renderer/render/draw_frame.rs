@@ -13,8 +13,11 @@ impl Renderer {
         if let Some(reason) = self.lost() {
             return Err(RenderError::DeviceLost(reason));
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if matches!(target, RenderTarget::Surface) {
+        // Drawn to be shown, not behind a loading screen.
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        if matches!(target, RenderTarget::Surface)
+            || (self.surface.is_none() && self.loading_link.is_none())
+        {
             self.loading_shown = None;
         }
         let kept = scene.objects.kept;
@@ -462,7 +465,7 @@ impl Renderer {
             !ssgi || (self.post.color_mips.ahead() & self.post.gi_denoise.ahead()),
             self.frame_lens_rain(scene, orthographic, forward).is_none()
                 || self.post.lens_rain.ahead(),
-            !self.will_use_fsr(scene, self.info.antialias.temporal()) || self.post.fsr.ahead(),
+            !self.asks_fsr(scene, self.info.antialias.temporal()) || self.post.fsr.ahead(),
             scene.objects.skinned_instances.is_empty()
                 || self.world.pre_skin.as_ref().is_none_or(|p| p.ahead()),
         ];

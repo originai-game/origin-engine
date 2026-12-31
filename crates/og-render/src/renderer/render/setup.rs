@@ -57,6 +57,7 @@ impl Renderer {
         let out = (self.out_width, self.out_height);
         let taau = pixel.is_none() && grid != out && grid.0 <= out.0 && grid.1 <= out.1;
         self.scene_size(grid.0, grid.1, taau);
+        self.settle_fsr(scene);
         self.warn_without(scene);
         self.fit_shadow_atlas(scene);
         self.sky.ground.fit(&self.device, scene);

@@ -236,6 +236,14 @@ impl IblGenerator {
         self.stages_ready(&[PROBE_COPY, DOWN, SKY_SH, OCT_PREFILTER])
     }
 
+    /// Whether what [`Self::prefilter_cube`] draws with is made; asks for it
+    /// after what frames need. No frame draws with it.
+    pub(crate) fn reads(&self) -> bool {
+        let prefilter = &self.pipelines[PREFILTER];
+        prefilter.start_at(crate::deferred::Priority::Background);
+        prefilter.poll().is_some()
+    }
+
     /// Makes one pipeline not yet made; false when all are
     /// ([`crate::Renderer::warm`]).
     pub(crate) fn warm(&self) -> bool {

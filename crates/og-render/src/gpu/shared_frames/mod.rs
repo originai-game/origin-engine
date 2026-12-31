@@ -446,16 +446,15 @@ impl FrameLink {
     }
 
     /// Shows the loading screen in place of the frame, `done` of 1 ready.
-    pub fn present_loading(&mut self, renderer: &mut Renderer, done: f32) -> Presented {
+    pub(crate) fn present_loading(&mut self, renderer: &mut Renderer, done: f32) {
         let mut splash = renderer.splash.take();
         let gpu = (renderer.device(), renderer.queue());
-        let shown = self.fill(renderer, |encoder, slot| {
+        self.fill(renderer, |encoder, slot| {
             let view = slot.create_view(&Default::default());
             // The host says no scale: a CSS px is a pixel.
             super::splash::Splash::draw(&mut splash, gpu, encoder, &view, (done, 1.0));
         });
         renderer.splash = splash;
-        shown
     }
 
     /// A free slot filled by `draw` and announced once that has finished.
