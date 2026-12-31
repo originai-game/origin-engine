@@ -25,7 +25,7 @@
 
 use crate::Vertex;
 use glam::{DVec2, Vec2, Vec3, Vec3Swizzles};
-use og_env::river::{Place, River, Surface};
+use og_env::river::{Place, River, Surface, SurfaceView};
 use og_worldgen::spline::{self, Line, Station};
 use std::ops::Range;
 use std::sync::Arc;
@@ -660,12 +660,20 @@ fn only_the_rows_whose_water_moved_are_laid_again() {
     let mut surface = river.surface();
     let mut made = ribbon(&river, &mut sweep);
     let eye = Vec3::new(60., 2., 0.);
-    assert!(!surface.follow(&river, eye, 10.));
+    let mut view = SurfaceView {
+        eyes: &[(eye, 10.)],
+        tick: 0,
+        cut: false,
+        tick_seconds: 1. / 60.,
+        foam_texel: 0.25,
+    };
+    assert!(!surface.follow(&river, view));
     river.apply_impulse(Vec2::new(60., 0.), Vec2::new(0.4, 0.2));
     let mut most = 0;
     for _ in 0..30 {
         river.advance(1. / 60.);
-        if surface.follow(&river, eye, 10.) {
+        view.tick += 1;
+        if surface.follow(&river, view) {
             let laid = lay(&river, &surface, false, &mut sweep, &mut made);
             // Apply only the uploads to the previous frame, then compare
             // against a complete rebuild from the same visible readings.
@@ -1193,15 +1201,10 @@ impl Laying {
         Arc::ptr_eq(&self.course, course) || self.course.same_course(course)
     }
 
-    /// A tick changes the stage and current, never the sweep's topology, and
-    /// those only where the water has moved as far as `eye` can see, which sees
-    /// all there is from `near` metres.
-    pub fn follow(&mut self, course: &Arc<River>, eye: Vec3, near: f32) {
-        if Arc::ptr_eq(&self.course, course) {
-            return;
-        }
+    /// Even with the tick paused, moving closer can reveal deferred water.
+    pub fn follow(&mut self, course: &Arc<River>, view: SurfaceView<'_>) {
         self.course = course.clone();
-        if self.surface.follow(course, eye, near) {
+        if self.surface.follow(course, view) {
             self.laid = lay(
                 course,
                 &self.surface,
