@@ -37,7 +37,8 @@ struct FxPost {
   // (`prev_view_proj * inv_view`) for camera-pan motion vectors on sky/water.
   prev_from_view: mat4x4<f32>,
   // xy: the jitter the prepass was drawn at (scene pixels, y down) in the
-  // passes after TAA, which read the image it resolved; 0 before it.
+  // passes after TAA, which read the image it resolved; 0 before it. z: in the passes before TAA, the frames drawn
+  // since the last capture, of 64 (as frame.wgsl `drawn.w`).
   jitter: vec4<f32>,
   // The exposure the lit image holds its radiance in (frame.wgsl `exposed`; post/pre_exposure.rs copies the frame's
   // in): x the scale, y its inverse, z the inverse of the frame before's, w `unmetered`'s. A colour a pass draws into the

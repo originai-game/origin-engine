@@ -704,7 +704,9 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
   let at_n = ShadeAt(p, n, up, v, px, false, true, false);
   var reflected: vec3<f32>;
   if (water.body.look.x > 0.5) {
-    reflected = water_planar(uv, planar, planar_dx, planar_dy);
+    let rise = 0.5 * frame.view_proj[1].xy;
+    let spread = mirror_spread(px, rough, v.y, rise, f32(frame.drawn.w % 64u));
+    reflected = water_planar(uv, planar, planar_dx, planar_dy, spread);
   } else {
     reflected = water_reflected(r, p, rough, sigma, deep, at_n, px, gi);
   }
