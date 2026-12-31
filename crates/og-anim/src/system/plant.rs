@@ -12,8 +12,28 @@ const SLACK: f32 = 0.08;
 /// The share of its length a corrected leg reaches where the clip's is
 /// shorter: past it a centimetre more turns the knee by tens of degrees.
 const REACH: f32 = 0.985;
-/// How fast a shoe in the air rises or sinks to other ground, m/s.
-const CLIMB: f32 = 1.6;
+/// How fast a shoe rises or sinks to other ground, m/s.
+const CLIMB: f32 = 3.;
+/// How far ahead a shoe in the air looks for ground to clear, seconds, and at
+/// most, in the distance from its heel's pivot to its ball.
+const AHEAD: f32 = 0.12;
+const FAR: f32 = 1.5;
+/// How far the shoe reaches past its two pivots, in the distance between them.
+const EDGE: f32 = 0.4;
+/// The deepest ground a foot steps down to, in steps.
+const DEEP: f32 = 2.5;
+/// A shoe slower than this has not left the ground, m/s.
+const STILL: f32 = 0.3;
+/// How fast a shoe tips to other ground, radians a second.
+const TIP: f32 = 4.;
+/// The time in which the hips settle to what a foot needs, seconds.
+const SETTLE: f32 = 0.12;
+/// The most the hips sink for a foot, in steps.
+const SINK: f32 = 0.8;
+/// How much of its need a foot behind the hips gets: it is about to leave.
+const REAR: f32 = 0.4;
+/// The share of the shoe's length its raised heel adds to the leg.
+const HEEL: f32 = 0.7;
 /// The step a character is held to when no controller says which it climbs,
 /// metres.
 const STEP: f32 = 0.25;
@@ -56,10 +76,33 @@ pub(super) fn prepare(
     let down = [1, 0]
         .into_iter()
         .find(|&i| total > 0. && on[i] >= 0.5 * total);
+    // Where the shoe goes, m/s.
+    let speed = match prev.sample {
+        Some((node, was)) if node == foot => (points[1] - was[1]).with_y(0.) / w.step.max(1e-6),
+        _ => Vec3::ZERO,
+    };
+    // One that rolls from heel to ball leaves neither low for a moment, yet
+    // it stands until it goes.
+    let down = down.or(match prev.lock {
+        Lock::Held(..) if speed.length() < STILL => Some(1),
+        _ => None,
+    });
     let floor = frame.w_axis.y;
+    let base = down.unwrap_or(1);
+    let was = if prev.normal == Vec3::ZERO {
+        Vec3::Y
+    } else {
+        prev.normal
+    };
+    // Where the last tick's shoe has the point it stands on now: a tipped
+    // shoe's ball is higher or lower than its heel.
+    let tipped = |i: usize| {
+        let along = points[base] - points[i];
+        rotation_arc(Vec3::Y, was) * along - along
+    };
     let last = match prev.lock {
-        Lock::Held(at, i) => (at - points[i]).with_y(at.y - floor),
-        Lock::Releasing(delta, _) => delta,
+        Lock::Held(at, i) => (at - points[i]).with_y(at.y - floor) + tipped(i),
+        Lock::Releasing(delta, _) => delta + tipped(1),
         _ => Vec3::ZERO,
     };
     let mut left = last.with_y(0.).clamp_length_max(SLACK);
@@ -70,20 +113,65 @@ pub(super) fn prepare(
     } else {
         STEP
     };
-    let at = points[down.unwrap_or(1)] + left;
-    let hit = match &sh.environment {
-        Some(q) => q.raycast(
-            ctx,
-            at.with_y(floor + 1.5 * step),
-            -Vec3::Y,
-            3. * step,
-            w.entity,
-        )?,
-        None => None,
-    }
-    .filter(|h| h.normal.y > 0.5);
+    let ground = |at: Vec3| match &sh.environment {
+        Some(q) => Ok::<_, Error>(
+            q.raycast(
+                ctx,
+                at.with_y(floor + 2. * step),
+                -Vec3::Y,
+                (2. + DEEP) * step,
+                w.entity,
+            )?
+            .filter(|h| h.normal.y > 0.5),
+        ),
+        None => Ok(None),
+    };
+    // The shoe reaches past the two points it rolls on: its toes are what
+    // meets a step first, and its heel what leaves one last.
+    let over = (points[1] - points[0]).with_y(0.);
+    let toes = points[1] + over * EDGE;
+    let ends = [points[base], points[0] - over * EDGE, toes];
+    let under = [
+        ground(ends[0] + left)?,
+        ground(ends[1] + left)?,
+        ground(ends[2] + left)?,
+    ];
+    let hit = under[0].or(under[1]).or(under[2]);
     let airborne = sh.environment.is_some() && hit.is_none();
-    let rise = hit.map_or(0., |h| h.point.y - floor);
+    // The shoe tips with the ground about the point it stands on.
+    let normal = {
+        let to = hit.map_or(Vec3::Y, |h| h.normal);
+        let turn = was.angle_between(to);
+        was.lerp(to, (TIP * w.step / turn.max(1e-6)).min(1.))
+            .normalize_or(Vec3::Y)
+    };
+    let tilt = if normal.y > 0.9999 {
+        Quat::IDENTITY
+    } else {
+        rotation_arc(Vec3::Y, normal)
+    };
+    // How far each end's ground lifts the point it stands on.
+    let lifts = [0, 1, 2].map(|i| {
+        let along = ends[i] - points[base];
+        under[i].map(|h| h.point.y - floor - (tilt * along - along).y)
+    });
+    let lifts = lifts.into_iter().flatten();
+    let rise = if down.is_some() && matches!(prev.lock, Lock::Held(..)) {
+        // A shoe that stands keeps its tread, whichever end carries it.
+        lifts.min_by(|a, b| (a - last.y).abs().total_cmp(&(b - last.y).abs()))
+    } else {
+        // One that lands stands on the highest ground under it, and one in
+        // the air is over the ground it comes to before it is there.
+        let next = if down.is_none() && speed != Vec3::ZERO {
+            let shoe = (points[1] - points[0]).length();
+            let far = (speed * AHEAD).clamp_length_max(FAR * shoe);
+            ground(toes + left + far)?.map(|h| h.point.y - floor)
+        } else {
+            None
+        };
+        lifts.chain(next).reduce(f32::max)
+    }
+    .unwrap_or(0.);
     let climb = CLIMB * w.step;
     let rise = last.y + (rise - last.y).clamp(-climb, climb);
 
@@ -108,36 +196,41 @@ pub(super) fn prepare(
         _ => (Lock::Free, Vec3::ZERO),
     };
 
-    // The shoe tips with the ground about the point it stands on.
-    let normal = hit.map_or(Vec3::Y, |h| h.normal);
-    let tilt = if normal.y > 0.9999 {
-        Quat::IDENTITY
-    } else {
-        rotation_arc(Vec3::Y, normal)
-    };
-    let pivot = points[down.unwrap_or(1)];
+    let pivot = points[base];
     let ankle = frame.transform_point3(shoe.translation);
     let goal = pivot + delta + tilt * (ankle - pivot);
+    // Out of reach, a foot on its ball or behind the hips raises its heel.
+    let behind = (goal - frame.transform_point3(hip)).dot(points[1] - points[0]) < 0.;
+    let ball = pivot + delta + tilt * (points[1] - pivot);
+    let ball = (down != Some(0) || behind).then_some(ball);
     let inverse = frame.inverse();
 
-    // Lower ground under one foot lowers the hips, never level ground.
+    // Lower ground under one foot lowers the hips, never level ground. A foot
+    // in the air asks for it once it swings past them to land.
     let length: f32 = [leg[1], leg[2]]
         .map(|n| w.asset.nodes[n as usize].rest.translation.length())
         .iter()
         .sum();
     let reach = (shoe.translation - hip).length().max(REACH * length);
-    let to = inverse.transform_point3(goal) - hip;
     let below = (-delta.y).max(0.);
     let fall = inverse.transform_vector3(-Vec3::Y);
-    let pelvis_drop = if below > 0. && to.length() > reach {
+    let lands = down.is_some() || (goal - frame.transform_point3(hip)).dot(speed) > 0.;
+    let need = if below > 0. && lands && !airborne {
+        let (to, reach) = if let Some(ball) = ball.filter(|_| down.is_some()) {
+            let shoe = inverse.transform_vector3(goal - ball).length();
+            (ball, reach + HEEL * shoe)
+        } else {
+            (goal, reach)
+        };
+        let to = inverse.transform_point3(to) - hip;
         let drop = ik::support_drop(to, reach, fall.normalize_or_zero());
-        (drop / fall.length()).clamp(0., below)
+        let share = if behind { REAR } else { 1. };
+        (share * drop / fall.length()).clamp(0., below.min(SINK * step))
     } else {
         0.
     };
-    let hip = hip + fall * pelvis_drop;
-    let to = (inverse.transform_point3(goal) - hip).clamp_length_max(reach);
-    let moved = delta != Vec3::ZERO || tilt != Quat::IDENTITY;
+    let sink = prev.sink + (need - prev.sink) * (1. - og_core::math::exp(-w.step / SETTLE));
+    let sink = if sink < 1e-4 { 0. } else { sink };
     fl.planted = down.is_some() && !airborne;
     fl.locked = matches!(lock, Lock::Held(..));
     let turned = {
@@ -153,12 +246,21 @@ pub(super) fn prepare(
             skeleton: fl.skeleton,
             lock,
             sample: Some((foot, points)),
+            normal: if normal.y > 0.9999 {
+                Vec3::ZERO
+            } else {
+                normal
+            },
+            sink,
             ..LockState::default()
         },
-        target: moved.then(|| frame.transform_point3(hip + to)),
+        target: Some(goal),
+        moved: delta != Vec3::ZERO || tilt != Quat::IDENTITY,
+        reach,
+        ball,
         foot_rot: unit(turned * shoe.rotation),
         local_sole: (shoe.scale.abs().min_element() > 1e-8).then(|| local.map(|v| v / shoe.scale)),
         pelvis: w.asset.nodes[leg[0] as usize].parent,
-        pelvis_drop,
+        pelvis_drop: sink,
     })
 }
