@@ -538,6 +538,31 @@ fn a_dark_room_reads_within_half_a_second_without_brightening_the_return() {
     assert!(back < 1.1 * outside, "back {back}, outside {outside}");
 }
 
+/// A sudden light dazzles at once and fades, or shows at once as it will
+/// settle: the picture never grows brighter while the eye adapts to it.
+#[test]
+#[ignore = "requires GPU"]
+fn a_sudden_light_never_brightens_as_the_eye_adapts_to_it() {
+    // Out of the night, and out of a lit hall.
+    for (dark, light) in [(1.0e-4, 256.0), (16.0, 1024.0)] {
+        let mut r = renderer();
+        let mut s = scene(dark);
+        s.frame.camera.exposure = Exposure::default();
+        run_as_is(&mut r, &mut s, 1, 5);
+        dim_light(&mut s, light);
+        let shown: Vec<f32> = (6..=480)
+            .map(|tick| mean_luma(&run_as_is(&mut r, &mut s, tick, tick)))
+            .collect();
+        let (first, settled) = (shown[0], shown[shown.len() - 1]);
+        let most = shown.iter().copied().fold(0.0, f32::max);
+        assert!(
+            most < 1.02 * first.max(settled),
+            "{dark} to {light}: first {first}, most {most}, settled {settled}"
+        );
+        assert!(dark < 1.0 || first > 1.2 * settled, "no glare: {first}");
+    }
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn adaptation_converges_identically_and_survives_a_restore() {

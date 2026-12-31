@@ -104,6 +104,9 @@ fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
     let gain = adapt.speed.x / 0.16;
     let held = max(finite_or(before.r - before.b - gain, 0.0), 0.0);
     show = min(show, ev - min(excess, held));
+    // The glare's cap opens with the key as the eye adapts from a night to
+    // a day. The display only closes on the brighter light's exposure.
+    if (ev > goal) { show = min(show, max(finite_or(before.b, show), goal)); }
     let room = DARK_ROOM + log2(metered_key(avg) / metered_key(0.0));
     if (goal > ev + room) { show = goal - room; }
     // On entering a dark room the same fast response opens the display
