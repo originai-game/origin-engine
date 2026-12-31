@@ -581,6 +581,12 @@ impl Renderer {
         self.forget_frames();
         self.temporal.phase_base = self.temporal.frame_index;
         self.post.forget_exposure();
+        // A reference may jump backwards in cloud time. Light it from its
+        // own sky on the first frame, not a previous shot's sliced bake.
+        self.sky.cloud_shadow.settle();
+        if let Some(sky) = &mut self.sky.sky_capture {
+            sky.restart();
+        }
         let (jitter, screen, probes) = if self.info.software() {
             // Software captures draw a single frame without multi-frame
             // temporal/probe warmup loops (which would multiply CPU cost 48x).
