@@ -100,19 +100,25 @@ pub(super) fn prepare(
         let along = points[base] - points[i];
         rotation_arc(Vec3::Y, was) * along - along
     };
-    let last = match prev.lock {
-        Lock::Held(at, i) => (at - points[i]).with_y(at.y - floor) + tipped(i),
-        Lock::Releasing(delta, _) => delta + tipped(1),
-        _ => Vec3::ZERO,
-    };
-    let mut left = last.with_y(0.).clamp_length_max(SLACK);
-
-    // The ground under the shoe, as far from the body's own as it steps.
     let step = if fl.step_height > 0. {
         fl.step_height
     } else {
         STEP
     };
+    let last = match prev.lock {
+        Lock::Held(at, i) => (at - points[i]).with_y(at.y - floor) + tipped(i),
+        Lock::Releasing(delta, _) => delta + tipped(1),
+        _ => Vec3::ZERO,
+    };
+    // One further up or down than it looks for ground was put elsewhere.
+    let last = if last.y.abs() > DEEP * step {
+        Vec3::ZERO
+    } else {
+        last
+    };
+    let mut left = last.with_y(0.).clamp_length_max(SLACK);
+
+    // The ground under the shoe, as far from the body's own as it steps.
     let ground = |at: Vec3| match &sh.environment {
         Some(q) => Ok::<_, Error>(
             q.raycast(
