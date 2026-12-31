@@ -175,6 +175,7 @@ pub struct Place {
 /// moved as far as an eye can see from where it is ([`Surface::follow`]).
 pub struct Surface {
     channels: Vec<Looked>,
+    last_tick: Option<u64>,
     /// Changed readings in channel order, indexed directly by ribbon rows.
     moved: Vec<bool>,
 }
@@ -186,8 +187,24 @@ struct Looked {
     cells: Vec<channel::Reading>,
     /// The first cell of this channel in the surface.
     first: usize,
-    /// The middle of each and how far its cells reach from there (m).
-    blocks: Vec<(Vec3, f32)>,
+    blocks: Vec<Span>,
+}
+
+struct Span {
+    middle: Vec3,
+    reach: f32,
+    at_fall: bool,
+}
+
+/// Views sharing one ribbon and flow map. Each eye gives the distance
+/// where half a millimetre spans one eighth of a pixel.
+#[derive(Clone, Copy)]
+pub struct SurfaceView<'a> {
+    pub eyes: &'a [(Vec3, f32)],
+    pub tick: u64,
+    pub cut: bool,
+    pub tick_seconds: f32,
+    pub foam_texel: f32,
 }
 
 /// Cells sharing a distance threshold.
@@ -198,23 +215,45 @@ const BLOCK: usize = 8;
 const SEEN: [f32; 2] = [5e-4, 1e-2];
 
 impl Surface {
-    /// Look at `river` again, the one this is of, its water a while on, from
-    /// `eye`, which sees all there is from `near` metres and as many times less
-    /// as it is farther. Whether any of it has moved.
-    pub fn follow(&mut self, river: &River, eye: Vec3, near: f32) -> bool {
+    /// Compare against the last *displayed* water, so skipped changes add up.
+    /// A reach sees its usual eighth-pixel tolerance every fourth tick,
+    /// a quarter on the intervening even tick and half on the odd ones.
+    pub fn follow(&mut self, river: &River, view: SurfaceView<'_>) -> bool {
         let mut any = false;
+        let elapsed = view
+            .tick
+            .saturating_sub(self.last_tick.replace(view.tick).unwrap_or(0));
         self.moved.fill(false);
-        for (look, channel) in self.channels.iter_mut().zip(&river.channels) {
+        for (i, (look, channel)) in self.channels.iter_mut().zip(&river.channels).enumerate() {
+            let phase = view.tick.wrapping_add(i as u64);
+            // Include deadlines between draws, even if only even ticks render.
+            let cadence = if view.cut || elapsed == 0 || phase % 4 < elapsed {
+                1.0
+            } else if phase % 2 < elapsed {
+                2.0
+            } else {
+                4.0
+            };
             let cells = &channel.grid.cells;
             let mut moved = vec![false; cells.len()];
             let mut some = false;
-            let far =
-                |&(middle, reach): &(Vec3, f32)| ((middle.distance(eye) - reach) / near).max(1.0);
-            for (((was, cells), moved), far) in (look.water.chunks_mut(BLOCK))
+            for (((was, cells), moved), span) in (look.water.chunks_mut(BLOCK))
                 .zip(cells.chunks(BLOCK))
                 .zip(moved.chunks_mut(BLOCK))
-                .zip(look.blocks.iter().map(far))
+                .zip(&look.blocks)
             {
+                let far = view
+                    .eyes
+                    .iter()
+                    .map(|&(eye, near)| (span.middle.distance(eye) - span.reach) / near)
+                    .fold(f32::INFINITY, f32::min)
+                    .max(1.0);
+                let defer = if span.at_fall || far <= 1.0 {
+                    1.0
+                } else {
+                    cadence
+                };
+                let drift = (far * SEEN[0]).min(view.foam_texel / 8.0) / view.tick_seconds;
                 for ((was, cell), moved) in was.iter_mut().zip(cells).zip(moved) {
                     // A film is a surface by how thick it is: told more finely.
                     let film = 0.05 * was.depth.max(cell.depth).max(1e-3);
@@ -223,6 +262,17 @@ impl Surface {
                     if (was.depth - cell.depth).abs() > level
                         || (was.momentum - cell.momentum).abs().max_element() > flow
                     {
+                        // A thin advancing front or a change of current that
+                        // would shift the foam visibly cannot wait for its turn.
+                        if defer > 1.0
+                            && was.depth > 0.0
+                            && cell.depth > 0.0
+                            && (was.depth - cell.depth).abs() <= defer * level
+                            && (was.momentum - cell.momentum).abs().max_element() <= defer * flow
+                            && (was.velocity() - cell.velocity()).length_squared() <= drift * drift
+                        {
+                            continue;
+                        }
                         *was = *cell;
                         *moved = true;
                         some = true;
@@ -897,6 +947,7 @@ impl River {
     /// The water as it stands, to be read at many places.
     pub fn surface(&self) -> Surface {
         let mut count = 0;
+        let falls = self.falls();
         let look = |channel: &channel::Channel| {
             let water = channel.grid.cells.clone();
             let first = count;
@@ -908,8 +959,19 @@ impl River {
                 let n = cells.len() as f32;
                 let level = |i: usize| Vec3::Y * (water[i].bed + water[i].depth);
                 let middle = cells.clone().map(|i| at(i) + level(i)).sum::<Vec3>() / n;
-                let reach = cells.map(|i| at(i).xz().distance(middle.xz()));
-                (middle, reach.fold(0.0, f32::max))
+                let reach = cells
+                    .map(|i| (at(i) + level(i)).distance(middle))
+                    .fold(0.0, f32::max);
+                let at_fall = falls.iter().any(|f| {
+                    [f.lip, f.foot]
+                        .iter()
+                        .any(|p| p.xz().distance(middle.xz()) <= reach + f.width)
+                });
+                Span {
+                    middle,
+                    reach,
+                    at_fall,
+                }
             });
             let blocks = blocks.collect();
             Looked {
@@ -921,6 +983,7 @@ impl River {
         };
         Surface {
             channels: self.channels.iter().map(look).collect(),
+            last_tick: None,
             moved: vec![true; count],
         }
     }
@@ -1059,6 +1122,51 @@ fn a_step_its_pool_drowns_is_no_fall() {
         .map(|x| level(x) - level(x + 0.1))
         .fold(0.0, f32::max);
     assert!(steepest < 0.3, "{steepest}");
+}
+
+#[test]
+fn a_distant_reading_waits_only_until_due_or_seen_up_close() {
+    let stations = [0.0, 12.0, 24.0].map(|x| Station {
+        at: Vec3::X * x,
+        width: 4.0,
+        speed: 0.0,
+        white: 0.0,
+        depth: 1.0,
+        flow: None,
+    });
+    let mut river = River::over_bed(&stations, Some(&|_| -1.0)).unwrap();
+    let far = (Vec3::Y * 100., 10.);
+    let view = SurfaceView {
+        eyes: &[far],
+        tick: 1,
+        cut: false,
+        tick_seconds: 1. / 60.,
+        foam_texel: 0.25,
+    };
+    let [mut due, mut mirror, mut cut, mut skipped, mut rising] =
+        std::array::from_fn(|_| river.surface());
+    let raise = |r: &mut River, height| {
+        for c in &mut r.channels[0].grid.cells {
+            c.depth += height;
+        }
+    };
+    raise(&mut river, 0.007);
+    assert!(!due.follow(&river, view));
+    assert!(!due.follow(&river, SurfaceView { tick: 2, ..view }));
+    assert!(due.follow(&river, SurfaceView { tick: 4, ..view }));
+    assert!(!skipped.follow(&river, view));
+    assert!(skipped.follow(&river, SurfaceView { tick: 5, ..view }));
+    assert!(mirror.follow(
+        &river,
+        SurfaceView {
+            eyes: &[far, (Vec3::ZERO, 10.)],
+            ..view
+        }
+    ));
+    assert!(cut.follow(&river, SurfaceView { cut: true, ..view }));
+    assert!(!rising.follow(&river, view));
+    raise(&mut river, 0.007);
+    assert!(rising.follow(&river, SurfaceView { tick: 2, ..view }));
 }
 
 #[test]

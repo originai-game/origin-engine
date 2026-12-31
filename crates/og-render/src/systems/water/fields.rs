@@ -16,14 +16,13 @@ use std::sync::Arc;
 
 impl WaterRenderer {
     /// The seabeds' textures and the rivers' ribbons of this frame's
-    /// `bodies`, each made once for its record; the rivers' as they are seen
-    /// from `eye`, sharply from `near` metres.
+    /// `bodies`, each made once for its record and shared across views.
     pub(super) fn maps(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         bodies: &[WaterBody],
-        (eye, near): (Vec3, f32),
+        view: og_env::river::SurfaceView<'_>,
     ) {
         let shores: Vec<&Arc<og_env::ocean::Shore>> = bodies
             .iter()
@@ -59,8 +58,14 @@ impl WaterRenderer {
         }
         let mut layings: Vec<_> = self.rivers.iter_mut().map(|m| &mut m.laying).collect();
         og_lanes::for_each_mut(og_lanes::Site::Water, &mut layings, 1, |laying| {
-            if let Some((course, _)) = courses.iter().find(|(c, _)| laying.fits(c)) {
-                laying.follow(course, eye, near);
+            if let Some((i, (course, _))) = courses
+                .iter()
+                .enumerate()
+                .find(|(_, (c, _))| laying.fits(c))
+            {
+                let mut staggered = view;
+                staggered.tick = view.tick.wrapping_add(i as u64);
+                laying.follow(course, staggered);
             }
         });
         for mesh in &mut self.rivers {
