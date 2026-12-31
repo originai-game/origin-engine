@@ -3,7 +3,7 @@
 //! The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be fetching: keep pending handles and query status before instantiating. Pending loads complete at tick boundaries.
 #![og::module(
     load,
-    core(gltf, font, emitter, texture, animation, rig, flipbook, tilemap, vfx)
+    core(gltf, font, emitter, texture, animation, flipbook, tilemap, vfx)
 )]
 
 /// Lossless sampled scalar/vector lattice from a TS file.field declaration; x fastest, then y, then z, channels interleaved. No normalization or resampling.
@@ -653,16 +653,6 @@ pub fn animgraph(
     /// Canonical graph ID, such as base/graphs/locomotion.
     path: String,
 ) -> Result<GraphAsset> {
-}
-
-/// Load a checked file.rig humanoid map for og.anim.retarget and og.anim.humanoid. Its native fields name the scheme, explicit bone overrides and optional ankle heights. Loading the same ID again answers the same handle.
-#[og::returns("Refused for a content ID not declared in the bundle or a cook stamp mismatch.")]
-pub fn rig(
-    /// The world whose animation uses it.
-    world: World,
-    /// The canonical rig content ID, such as base/rigs/strider.
-    path: String,
-) -> Result<Rig> {
 }
 
 /// Load a cooked file.flipbook by canonical content ID and register its native sheet with og.flipbook. Author a texture ref with grid, frames or explicit atlas input, or animated GIF/WebP/APNG sources packed into <id>#sheet. array: true produces a texture array (FlipbookInfo.array), frame n drawn as layer n. A streaming sheet loads only when its group is resident; sprites draw nothing while it is away. Repeated loads return the same handles.

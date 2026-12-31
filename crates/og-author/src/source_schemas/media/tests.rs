@@ -16,7 +16,7 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
         ),
         (
             "rig",
-            json!({"scheme":"mixamo","footHeight":[-0.2,0.3],"bones":{"hips":"Root","leftToes":null}}),
+            json!({"scheme":"mixamo","bones":{"hips":"Root","leftToes":null}}),
             json!({"bones":{"hipz":"Root"}}),
         ),
         (

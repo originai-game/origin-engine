@@ -7,6 +7,7 @@ mod constraints;
 mod fan;
 mod gait;
 mod morph;
+mod plant;
 pub use morph::{DrivenMorph, MorphDriver};
 mod playback;
 mod prefetch;
@@ -28,7 +29,7 @@ use crate::asset::{ALL_MESHES, ClipAsset, NONE, SkeletonAsset, bind};
 use crate::graph::{GraphAsset, Interrupt, LayerMode, Motion};
 use crate::ik;
 use crate::machine::{LayerState, Phase};
-use crate::pose::{Blend, Dominance, Fired, Leaf, Pose, RootMotion, stepped};
+use crate::pose::{Binding, Blend, Dominance, Fired, Leaf, Pose, RootMotion, stepped};
 use crate::retarget::{FootPlants, HumanoidMap, TwistBone, share_twist, twist_bones};
 use crate::schema::*;
 use crate::scratch::AnimScratch;
@@ -400,13 +401,13 @@ impl AnimOutput {
 }
 
 /// Channel-to-node bindings by (skeleton, clip), derived from the assets.
-type Bindings = BTreeMap<(u64, u64), Arc<Vec<u32>>>;
+type Bindings = BTreeMap<(u64, u64), Arc<Binding>>;
 
 /// Foot plants by (skeleton, clip, mirrored, foot node), derived from the assets.
 type Plants = BTreeMap<(u64, u64, bool, u32), Arc<FootPlants>>;
 
 /// A clip mirrored for a skeleton (a graph's `mirror true`) and its binding.
-type Mirrored = Arc<(ClipAsset, Vec<u32>)>;
+type Mirrored = Arc<(ClipAsset, Binding)>;
 
 /// Mirrored clips by (skeleton, clip).
 type Mirrors = BTreeMap<(u64, u64), Mirrored>;
@@ -417,6 +418,8 @@ struct TwistRig {
     bones: Vec<TwistBone>,
     rest: Vec<Trs>,
     limits: BTreeMap<u32, JointLimit>,
+    /// The fingers of each hand at ease.
+    hands: [Vec<(u32, Quat)>; 2],
 }
 
 /// Twist rigs by skeleton.
@@ -598,7 +601,7 @@ pub(crate) struct Shared {
     skeleton2d: Option<crate::Skeleton2dSystem>,
     skeletons: IdMap<u64, Arc<SkeletonAsset>>,
     clips: IdMap<u64, Arc<ClipAsset>>,
-    /// Foot-IK retargets use the same rig for graph mirrors and contacts.
+    /// Retargets use the same rig for graph mirrors and contacts.
     solved: BTreeMap<(u64, u64), Arc<FootRig>>,
     /// How skeletons with an og.Gait stand, by asset.
     stances: BTreeMap<u64, gait::Stance>,
@@ -658,11 +661,28 @@ impl Shared {
         }
     }
 
-    fn binding(&self, skeleton: u64, clip: u64) -> Option<Arc<Vec<u32>>> {
+    /// The nodes `clip`'s channels move, and the fingers of the hands it
+    /// says nothing of at ease.
+    fn bound(&self, skeleton: u64, asset: &SkeletonAsset, clip: &ClipAsset) -> Binding {
+        let nodes = bind(asset, clip);
+        let rig = self.twist_rig(skeleton, asset);
+        let hands = rig.hands.iter();
+        Binding {
+            hands: hands
+                .filter(|hand| !hand.iter().any(|(n, _)| nodes.contains(n)))
+                .flatten()
+                .copied()
+                .collect(),
+            nodes,
+        }
+    }
+
+    fn binding(&self, skeleton: u64, clip: u64) -> Option<Arc<Binding>> {
         if let Some(b) = read_cache(&self.bindings).get(&(skeleton, clip)) {
             return Some(b.clone());
         }
-        let b = Arc::new(bind(self.skeletons.get(&skeleton)?, self.clips.get(&clip)?));
+        let (asset, c) = (self.skeletons.get(&skeleton)?, self.clips.get(&clip)?);
+        let b = Arc::new(self.bound(skeleton, asset, c));
         Some(
             write_cache(&self.bindings)
                 .entry((skeleton, clip))
@@ -706,10 +726,10 @@ impl Shared {
             return Ok(None);
         };
         let m = match self.solved.get(&(skeleton, clip)) {
-            Some(rig) => crate::retarget::mirror_with_foot_ik(skel, c, &rig.map)?,
-            None => crate::retarget::mirror(skel, c)?,
+            Some(rig) => crate::retarget::mirror(skel, c, &rig.map)?,
+            None => crate::retarget::mirror(skel, c, &HumanoidMap::detect(skel))?,
         };
-        let b = bind(skel, &m);
+        let b = self.bound(skeleton, skel, &m);
         let m = Arc::new((m, b));
         Ok(Some(
             write_cache(&self.mirrors)
@@ -730,6 +750,7 @@ impl Shared {
         let r = Arc::new(TwistRig {
             bones,
             limits: map.joint_limits(&rest),
+            hands: map.hands_at_ease(asset, &rest),
             rest,
         });
         write_cache(&self.twist_rigs)
@@ -754,12 +775,12 @@ impl Shared {
             let Some(m) = self.mirrored(skeleton, clip)? else {
                 return Ok(None);
             };
-            rotated(&m.0, &m.1)
+            rotated(&m.0, &m.1.nodes)
         } else {
             let (Some(c), Some(b)) = (self.clips.get(&clip), self.binding(skeleton, clip)) else {
                 return Ok(None);
             };
-            rotated(c, &b)
+            rotated(c, &b.nodes)
         };
         let has = |n: usize| turned.contains(&(n as u32));
         let roles: Vec<u8> = rig
@@ -1719,7 +1740,7 @@ fn gather(
         && graph_asset.as_ref().is_some_and(|ga| {
             ga.layers
                 .iter()
-                .any(|l| l.transitions.iter().any(|t| t.inertialize))
+                .any(|l| l.transitions.iter().any(|t| t.inertialize || t.match_feet))
         }) {
         last.map(|l| l.pose.clone()).unwrap_or_default()
     } else {
@@ -1815,6 +1836,7 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
                 &mut events,
                 &mut w.stance,
                 scratch,
+                prev_pose,
             )?;
             inertialize_dur = inert;
             for s in &mut w.stance {
@@ -2073,7 +2095,9 @@ fn run(
                     }
                 }
             }
-            if w.skeleton.root_motion_mode == 1 {
+            if w.skeleton.root_motion_mode == ROOT_MOTION_REPORT {
+                // The game moves the character by what is written above.
+            } else if w.skeleton.root_motion_mode == ROOT_MOTION_CONTROLLER {
                 sh.environment
                     .as_ref()
                     .ok_or_else(|| {
@@ -2306,6 +2330,8 @@ fn run(
     for &f in &foot_locks {
         feet.push((f.to_bits(), ctx.get(f)?));
     }
+    // The feet of walkers, which their clips keep still: plant.rs.
+    let mut own = BTreeSet::new();
     let mut explicit = BTreeSet::new();
     for (_, fl) in &feet {
         if let Some(&wi) = work_index.get(&fl.skeleton) {
@@ -2325,8 +2351,7 @@ fn run(
             .graph
             .filter(|g| g.weight > 0.)
             .and_then(|g| sh.graphs.get(&g.asset))
-            .and_then(|asset| constraints::gait_speed(w, asset))
-            .is_some();
+            .is_some_and(|asset| asset.layers[0].states.iter().any(|s| s.gait));
         if !gait
             && (step_height.is_none() || explicit.range((e, 0)..=(e, u32::MAX)).next().is_some())
         {
@@ -2340,9 +2365,7 @@ fn run(
             }
             let bone = Str64::new(&w.asset.nodes[node as usize].name)?;
             let mut fl = constraints::walking(e, bone, step_height.unwrap_or_default());
-            if gait {
-                fl.pelvis_drop = 0.06;
-            }
+            own.extend(gait.then_some(e | side));
             fl.planted = sh.locks.get(&(e | side)).is_some_and(|l| l.down);
             feet.push((e | side, fl));
         }
@@ -2383,17 +2406,25 @@ fn run(
         let mut max_drop = 0.0f32;
         let mut pelvis = NONE;
         for (i, (key, fl, prev)) in feet.into_iter().enumerate() {
-            let p = prepare_foot_lock(
-                ctx,
-                &frames,
-                &sh,
-                w,
-                key,
-                fl,
-                prev,
-                turns.get(i).copied().flatten(),
-                &mut scratch,
-            )?;
+            let own = own.contains(&key);
+            let foot = constraints::resolve_bone(w, &fl.bone, fl.foot, "og.FootLock.foot")?;
+            let leg = ik::chain(&w.asset, foot, 2);
+            let p = if let Some(leg) = leg.filter(|_| own) {
+                let leg = [leg[0], leg[1], leg[2]];
+                plant::prepare(ctx, &sh, w, key, fl, prev, foot, leg, &mut scratch)?
+            } else {
+                prepare_foot_lock(
+                    ctx,
+                    &frames,
+                    &sh,
+                    w,
+                    key,
+                    fl,
+                    prev,
+                    turns.get(i).copied().flatten(),
+                    &mut scratch,
+                )?
+            };
             if p.fl.weight > 0. {
                 let down = p.key != lock_entity(p.key) && (p.fl.planted || p.fl.locked);
                 locks.insert(p.key, LockState { down, ..p.state });
@@ -2479,7 +2510,7 @@ fn run(
                         + look.up_axis * (0.005 * shift(3.7)),
                     ..look
                 };
-                for name in ["LeftEye", "RightEye"] {
+                for name in ["leftEye", "rightEye"] {
                     if work[wi].asset.node(name).is_some() {
                         eye.bone = Str64::new(name)?;
                         aim(&mut work[wi], &mut eye, &sh, &mut scratch)?;

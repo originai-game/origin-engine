@@ -337,7 +337,6 @@ fn content_kinds(column: &str) -> Option<&'static [&'static str]> {
         "TilemapAsset" => &["tilemap"],
         "TimelineAsset" => &["timeline"],
         "Rig2D" => &["rig2d"],
-        "Rig" => &["rig"],
         "GraphAsset" => &["animgraph"],
         "ClipAsset" | "SkeletonAsset" => &["model"],
         // A model as drawn or a terrain's height field (og.Collider.mesh,

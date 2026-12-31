@@ -26,6 +26,7 @@ pub mod mesh_ops;
 pub(crate) mod mesh_report;
 mod operand;
 pub(crate) mod orient;
+pub(crate) mod person;
 mod pieces;
 pub mod plain;
 mod primitive;

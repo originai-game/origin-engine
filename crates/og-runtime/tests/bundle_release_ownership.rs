@@ -44,9 +44,7 @@ LUT_3D_SIZE 2
 
 #[test]
 fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
-    use og_runtime::{
-        og_anim_library_clip, og_anim_mirror, og_anim_retarget, og_load_animation, og_load_rig,
-    };
+    use og_runtime::{og_anim_library_clip, og_anim_mirror, og_anim_retarget, og_load_animation};
 
     let root = temp::TempDir::new("library-clip");
     crate::init_project(&root);
@@ -100,32 +98,22 @@ fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
     let walk = || select("base/pack/library#walk").unwrap();
     let first = walk();
     let src = og_load_animation(engine, "base/pack/library".into()).unwrap();
-    let rig = og_load_rig(engine, "base/rig".into()).unwrap();
-    let adapt = |source, clip, foot_ik| {
+    let adapt = |source, clip| {
         og_anim_retarget(
             engine,
             Some(&encode(
-                json!({"source":source,"clip":clip,"target":target,"targetRig":rig,"footIk":foot_ik}),
+                json!({"source":source,"clip":clip,"target":target}),
             )),
         )
     };
     let clip = src.clips.iter().find(|c| c.name == "walk").unwrap().clip;
-    assert_eq!(first, adapt(src.skeleton, clip, true).unwrap());
-    let implicit = og_anim_retarget(
-        engine,
-        Some(&encode(
-            json!({"source":src.skeleton,"clip":clip,"target":target}),
-        )),
-    )
-    .unwrap();
-    assert_eq!(first, implicit);
-    assert_ne!(first.clip, adapt(src.skeleton, clip, false).unwrap().clip);
+    assert_eq!(first, adapt(src.skeleton, clip).unwrap());
     let mirror = og_anim_mirror(
         engine,
         Some(&encode(json!({"clip":first.clip,"skeleton":target}))),
     )
     .unwrap();
-    let derived = adapt(target, mirror.clip, true).unwrap();
+    let derived = adapt(target, mirror.clip).unwrap();
     let player = og_world_spawn(engine, None).unwrap() as f64;
     og_world_insert(
         engine,
@@ -165,7 +153,7 @@ fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
             .unwrap()
             .contains("was released")
     );
-    assert!(adapt(target, derived.clip, true).is_err());
+    assert!(adapt(target, derived.clip).is_err());
     open();
     let fresh = walk();
     assert_ne!(fresh.clip, first.clip);
@@ -175,8 +163,7 @@ fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
 }
 
 /// A clip whose own skeleton has limbs the engine does not know plays with
-/// them still: the log says which, once however many clips are taken, and
-/// not of one that a rig leaves out on purpose.
+/// them still: the log says which, once however many clips are taken.
 #[test]
 fn a_library_clip_warns_of_the_limbs_its_skeleton_is_not_known_to_have() {
     let root = temp::TempDir::new("library-limbs");
@@ -203,7 +190,7 @@ fn a_library_clip_warns_of_the_limbs_its_skeleton_is_not_known_to_have() {
         ("some", "file.rig({scheme:'blender'})"),
         (
             "all",
-            "file.rig({scheme:'blender',bones:{leftHand:'grip.L',rightFoot:null}})",
+            "file.rig({scheme:'blender',bones:{leftHand:'grip.L',rightFoot:'hoof.R'}})",
         ),
         (
             "vague",

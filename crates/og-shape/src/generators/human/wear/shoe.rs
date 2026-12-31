@@ -115,9 +115,9 @@ struct Foot {
 
 impl Foot {
     fn new(b: &Body<'_>, side: usize) -> Self {
-        let name = ["Left", "Right"][side];
+        let name = ["left", "right"][side];
         let ankle = b.head(&format!("{name}Foot"));
-        let ball = b.head(&format!("{name}ToeBase"));
+        let ball = b.head(&format!("{name}Toes"));
         let ahead = normalize(DVec3::new(ball.x - ankle.x, 0.0, ball.z - ankle.z));
         let own = |i: usize| b.feet[side][i] > 0.0;
         let skin: Vec<DVec3> = (0..b.rest.len())
@@ -526,7 +526,7 @@ pub(super) fn shoes(b: &mut Body<'_>, g: &Garment, d: &Shoes) -> (Worn, Vec<bool
     let mut parts =
         ["upper", "trim", "sole", "laces"].map(|n| (n, Surface::default(), Vec::<[f64; 2]>::new()));
     let mut solids = Vec::new();
-    let bones = ["Left", "Right"].map(|s| ["Foot", "ToeBase"].map(|j| b.bone(&format!("{s}{j}"))));
+    let bones = ["left", "right"].map(|s| ["Foot", "Toes"].map(|j| b.bone(&format!("{s}{j}"))));
     for side in 0..2 {
         let foot = Foot::new(b, side);
         let (made, ends) = build(&foot, d);
