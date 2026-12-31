@@ -140,7 +140,7 @@ fn rename(src: &GltfSource, out: &mut plain::Out, names: &[Option<String>]) {
     }
 }
 
-fn worlds(src: &GltfSource) -> Vec<DMat4> {
+pub(super) fn worlds(src: &GltfSource) -> Vec<DMat4> {
     fn walk(n: &gltf::Node<'_>, parent: DMat4, out: &mut [DMat4]) {
         let local = glam::Mat4::from_cols_array_2d(&n.transform().matrix()).as_dmat4();
         out[n.index()] = parent * local;

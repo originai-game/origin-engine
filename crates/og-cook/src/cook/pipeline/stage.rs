@@ -971,19 +971,30 @@ fn import_source(
                 return Ok((g, None));
             }
             let settings = anim_settings(s)?;
-            let Some((bytes, notes)) = model::person::standard(&g, rigs, settings.rig.as_deref())?
-            else {
-                return Ok((g, None));
+            let rewritten = |g: model::GltfSource, (bytes, notes): (Vec<u8>, Vec<String>)| {
+                let mut made = model::load_with(&bytes, &read)?;
+                made.external.extend(g.external);
+                made.skin_notes.extend(g.skin_notes);
+                made.skin_notes.extend(notes);
+                for w in g.warnings {
+                    if !made.warnings.contains(&w) {
+                        made.warnings.push(w);
+                    }
+                }
+                Ok::<_, String>((made, Some(bytes)))
             };
-            let mut made = model::load_with(&bytes, &read)?;
-            made.external.extend(g.external);
-            made.skin_notes.extend(notes);
-            for w in g.warnings {
-                if !made.warnings.contains(&w) {
-                    made.warnings.push(w);
+            let (mut g, bytes) = match model::person::standard(&g, rigs, settings.rig.as_deref())? {
+                Some(made) => rewritten(g, made)?,
+                None => (g, None),
+            };
+            let (grown, notes) = model::fingers::grow(&g)?;
+            match grown {
+                Some(grown) => rewritten(g, (grown, notes)),
+                None => {
+                    g.skin_notes.extend(notes);
+                    Ok((g, bytes))
                 }
             }
-            Ok((made, Some(bytes)))
         };
         match model::load_with(&s.bytes, &read).and_then(standard) {
             Ok((mut g, bytes)) => {

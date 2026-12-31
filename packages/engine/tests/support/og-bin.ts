@@ -15,7 +15,7 @@ declare const Bun: {
  * `cooked/` was missing started on a stale cook after every merge that
  * moved a format (debt round, 2026-10-24: Ember Vale's strider.glb).
  */
-export function cookProject(project: string, cwd: string): void {
-  const r = Bun.spawnSync([ogBin(), "cook", project], { cwd, stdout: "ignore", stderr: "pipe" });
+export function cookProject(project: string, cwd: string, ...flags: string[]): void {
+  const r = Bun.spawnSync([ogBin(), "cook", project, ...flags], { cwd, stdout: "ignore", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`cooking ${project}: ${new TextDecoder().decode(r.stderr)}`);
 }
