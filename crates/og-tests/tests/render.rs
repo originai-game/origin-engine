@@ -239,35 +239,24 @@ fn a_looks_texture_shows_on_the_frame_after_it_is_replaced() {
     assert!(darkened < graded - 5.0, "plain {graded}, dark {darkened}");
 }
 
-/// How far the slopes of `maps`' height that face up the image (or, `aside`,
-/// to its right) are the lit ones under a light from there: 1 all, -1 none.
-fn lit_slopes(
+/// `mesh` in `material`, seen along `out` (towards the eye) with `up` upright
+/// and a metre high, under one light 45 degrees from the eye towards `up`
+/// (or, `aside`, to the right): each pixel's green, linear.
+fn lit_from(
     renderer: &mut og_render::Renderer,
-    maps: &og_api::wire::SurfaceMaps,
+    scene: &mut og_render::RenderScene,
+    (mesh, material): (og_render::MeshHandle, og_render::MaterialHandle),
+    [out, up]: [glam::Vec3; 2],
     aside: bool,
-) -> f64 {
+) -> Vec<f64> {
     use glam::Vec3;
-    use og_render::{Background, Camera, ColorSpace, Exposure, Mips, Projection, TextureData};
-    let mut scene = og_render::RenderScene::new();
-    let normals = scene.add_texture(TextureData {
-        width: maps.side,
-        height: maps.side,
-        rgba: maps.normal.clone(),
-        color_space: ColorSpace::Linear,
-        mips: Mips::Generate,
-    });
-    let material = scene.add_standard_material(StandardMaterial {
-        normalMap: normals.slot(),
-        roughness: 1.0,
-        ..Default::default()
-    });
-    let sheet = scene.add_mesh(og_render::shapes::plane_xy(1.0, 1.0));
-    scene.add_instance(sheet, material, glam::Mat4::IDENTITY);
-    // The image upright, a texel to the pixel.
+    use og_render::{Background, Camera, Exposure, Projection};
+    scene.objects.instances.clear();
+    scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
     scene.frame.camera = Camera {
-        position: Vec3::Z * 2.0,
+        position: out * 2.0,
         target: Vec3::ZERO,
-        up: Vec3::Y,
+        up,
         projection: Projection::Orthographic { height: 1.0 },
         exposure: Exposure::Manual { ev: 0.0 },
         ..Default::default()
@@ -281,23 +270,33 @@ fn lit_slopes(
     scene.look.post.ssr = None;
     scene.look.post.ao = None;
     let light = &mut scene.lighting.light;
-    light.direction_to_light = (Vec3::Z + if aside { Vec3::X } else { Vec3::Y }).normalize();
+    light.direction_to_light = (out + if aside { up.cross(out) } else { up }).normalize();
     light.color = Vec3::ONE;
     light.intensity = 1.0;
     for _ in 0..6 {
         scene.frame.tick += 1;
         renderer
-            .render_capture(&scene, &og_render::RenderTarget::Offscreen)
+            .render_capture(scene, &og_render::RenderTarget::Offscreen)
             .expect("render");
     }
     let seen = renderer.read_offscreen().expect("the frame");
-    let side = maps.side as usize;
-    let height = |x: usize, y: usize| f64::from(maps.albedo[4 * (y * side + x) + 3]);
-    let inner = || (8..side - 8).flat_map(|y| (8..side - 8).map(move |x| (x, y)));
-    let lit = |(x, y)| (f64::from(seen.pixels[4 * (y * side + x) + 1]) / 255.0).powf(2.2);
-    let mean = inner().map(lit).sum::<f64>() / inner().count() as f64;
+    let green = seen.pixels.as_chunks::<4>().0.iter().map(|p| p[1]);
+    green.map(|g| (f64::from(g) / 255.0).powf(2.2)).collect()
+}
+
+/// How far the slopes of `height` that face up the image (or, `aside`, to its
+/// right) are the `lit` ones, over the `inner` pixels: 1 all, -1 none.
+fn lit_slopes(
+    side: usize,
+    inner: &[(usize, usize)],
+    height: impl Fn(usize, usize) -> f64,
+    lit: &[f64],
+    aside: bool,
+) -> f64 {
+    let lit = |(x, y): (usize, usize)| lit[y * side + x];
+    let mean = inner.iter().map(|&p| lit(p)).sum::<f64>() / inner.len() as f64;
     let (mut both, mut a, mut b) = (0.0, 0.0, 0.0);
-    for (x, y) in inner() {
+    for &(x, y) in inner {
         let falls = if aside {
             height(x - 1, y) - height(x + 1, y)
         } else {
@@ -309,6 +308,17 @@ fn lit_slopes(
         b += falls * falls;
     }
     both / (a * b).sqrt().max(1e-9)
+}
+
+/// An image of numbers for [`lit_from`]'s materials.
+fn linear(side: u32, rgba: Vec<u8>) -> og_render::TextureData {
+    og_render::TextureData {
+        width: side,
+        height: side,
+        rgba,
+        color_space: og_render::ColorSpace::Linear,
+        mips: og_render::Mips::Generate,
+    }
 }
 
 #[test]
@@ -344,9 +354,146 @@ fn a_made_surfaces_bumps_are_lit_on_the_side_the_light_is() {
     let wrong: Vec<_> = surfaces
         .iter()
         .flat_map(|(what, maps)| [(what, maps, false), (what, maps, true)])
-        .map(|(what, maps, aside)| (what, aside, lit_slopes(&mut renderer, maps, aside)))
+        .map(|(what, maps, aside)| {
+            let mut scene = og_render::RenderScene::new();
+            let normals = scene.add_texture(linear(SIDE, maps.normal.clone()));
+            let material = scene.add_standard_material(StandardMaterial {
+                normalMap: normals.slot(),
+                roughness: 1.0,
+                ..Default::default()
+            });
+            // The image upright, a texel to the pixel.
+            let sheet = scene.add_mesh(og_render::shapes::plane_xy(1.0, 1.0));
+            let views = [glam::Vec3::Z, glam::Vec3::Y];
+            let lit = lit_from(&mut renderer, &mut scene, (sheet, material), views, aside);
+            let side = SIDE as usize;
+            let inner: Vec<_> = (8..side - 8)
+                .flat_map(|y| (8..side - 8).map(move |x| (x, y)))
+                .collect();
+            let height = |x: usize, y: usize| f64::from(maps.albedo[4 * (y * side + x) + 3]);
+            (what, aside, lit_slopes(side, &inner, height, &lit, aside))
+        })
         .inspect(|(what, aside, lit)| println!("{what}, aside {aside}: {lit:.2}"))
         .filter(|(.., lit)| *lit < 0.3)
         .collect();
+    assert!(wrong.is_empty(), "lit from the wrong side: {wrong:?}");
+}
+
+/// The veins stand proud of a leaf and pass the least light, so where its
+/// `finish` says it is thicker it is higher. That picture is drawn on the
+/// leaf's own mesh too, which leaves no way round its uvs run to assume.
+#[test]
+#[ignore = "requires GPU"]
+fn a_botanical_leafs_veins_are_lit_on_the_side_the_light_is() {
+    use glam::Vec3;
+    use og_api::wire::{PlantDesc, PlantKind, encode_value};
+    use og_render::{MeshData, Vertex};
+    const SIDE: u32 = 512;
+    let side = SIDE as usize;
+    let mut renderer = og_render::Renderer::new_blocking(&og_render::RenderDesc {
+        width: SIDE,
+        height: SIDE,
+        // One material's frames leave nothing in the next one's.
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut wrong = Vec::new();
+    for (what, kind) in [("a broadleaf", None), ("a herb", Some(PlantKind::Daisy))] {
+        let desc = PlantDesc {
+            botanical: true,
+            kind,
+            leaves: Some(Default::default()),
+            ..Default::default()
+        };
+        let plant = og_generation::og_procgen_plant(Some(&encode_value(&desc))).expect("a plant");
+        // The level whose veins its normal map alone draws.
+        let part = plant.levels[0].leaves.as_ref().expect("leaves");
+        let at = |of: &[f32], i: u32| Vec3::from_slice(&of[3 * i as usize..]);
+        let stem = |i: u32| Vec3::from_slice(&part.wind_leaf[4 * i as usize..]);
+        let tiles = plant.textures.leaves.as_ref().expect("its cutout").cutout as f32;
+        // The largest leaf: the blades, left in their picture, on one stem.
+        let blades = || {
+            let whole = part.indices.as_chunks::<3>().0;
+            whole
+                .iter()
+                .filter(|t| (part.uvs[2 * t[0] as usize] * tiles).fract() < 0.5)
+        };
+        let reach = |i: u32| at(&part.positions, i).distance(stem(i));
+        let tip = blades()
+            .flatten()
+            .copied()
+            .max_by(|a, b| reach(*a).total_cmp(&reach(*b)))
+            .expect("a blade");
+        let foot = stem(tip);
+        let along = at(&part.positions, tip) - foot;
+        let mut leaf = MeshData {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+        };
+        let mut out = Vec3::ZERO;
+        for i in blades().filter(|t| stem(t[0]) == foot).flatten() {
+            let v = *i as usize;
+            leaf.indices.push(leaf.vertices.len() as u32);
+            leaf.vertices.push(Vertex {
+                position: ((at(&part.positions, *i) - foot - along / 2.0) * 0.9 / along.length())
+                    .to_array(),
+                normal: at(&part.normals, *i).to_array(),
+                uv: [part.uvs[2 * v], part.uvs[2 * v + 1]],
+                ..Default::default()
+            });
+            out += at(&part.normals, *i);
+        }
+        let up = along.normalize();
+        let views = [out.reject_from(up).normalize(), up];
+        let mut scene = og_render::RenderScene::new();
+        let leaf = scene.add_mesh(leaf);
+        let image = |i: &Option<og_api::wire::PlantImage>| {
+            let i = i.as_ref().expect("a botanical plant's");
+            (i.width, i.rgba.clone())
+        };
+        let (n, normal) = image(&plant.textures.leaf_normal);
+        let normals = scene.add_texture(linear(n, normal));
+        let (n, mut thick) = image(&plant.textures.finish);
+        for p in thick.as_chunks_mut::<4>().0 {
+            *p = [p[0], p[0], p[0], 255];
+        }
+        let thick = scene.add_texture(linear(n, thick));
+        let base = StandardMaterial {
+            roughness: 1.0,
+            ..Default::default()
+        };
+        let smooth = scene.add_standard_material(base);
+        let veined = scene.add_standard_material(StandardMaterial {
+            normalMap: normals.slot(),
+            ..base
+        });
+        let drawn = scene.add_standard_material(StandardMaterial {
+            map: thick.slot(),
+            unlit: 1,
+            ..base
+        });
+        let height = lit_from(&mut renderer, &mut scene, (leaf, drawn), views, false);
+        let inner: Vec<_> = (4..side - 4)
+            .flat_map(|y| (4..side - 4).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let near = |k: usize| k - 4..=k + 4;
+                near(y).all(|y| near(x).all(|x| height[y * side + x] > 0.0))
+            })
+            .collect();
+        assert!(inner.len() > 5000, "{what} fills {} pixels", inner.len());
+        for aside in [false, true] {
+            let [bent, flat] = [veined, smooth].map(|material| {
+                lit_from(&mut renderer, &mut scene, (leaf, material), views, aside)
+            });
+            // What the map alone changes, not the leaf's own curve.
+            let lit: Vec<_> = bent.iter().zip(flat).map(|(a, b)| a - b).collect();
+            let lit = lit_slopes(side, &inner, |x, y| height[y * side + x], &lit, aside);
+            println!("{what}, aside {aside}: {lit:.2}");
+            if lit < 0.3 {
+                wrong.push((what, aside, lit));
+            }
+        }
+    }
     assert!(wrong.is_empty(), "lit from the wrong side: {wrong:?}");
 }

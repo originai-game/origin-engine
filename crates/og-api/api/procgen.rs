@@ -4563,7 +4563,7 @@ pub struct PlantImage {
 
 /// The textures a plant's materials read; og.load.imagePixels(w, name, image) makes each a Texture.
 pub struct PlantTextures {
-    /// Tangent-space microrelief of botanical blades and petals. Linear normalMap; flat on cluster cards.
+    /// Tangent-space microrelief of botanical blades and petals, red to the right and green up the image as in glTF and og.StandardMaterial, so towards the tip. Linear normalMap; flat on cluster cards.
     pub leafNormal: Option<PlantImage>,
     /// Linear roughnessMap for botanical leaves: red optical thickness, green roughness. Enable foliage.thicknessFromRoughness and use roughness 1.
     pub finish: Option<PlantImage>,

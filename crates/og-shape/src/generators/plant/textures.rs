@@ -143,8 +143,9 @@ pub fn botanical_maps(p: &Plant, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
             let dx = (h(x.saturating_sub(1).max(lo), y) - h((x + 1).min(lo + tile / 2 - 1), y))
                 * f64::from(tile)
                 * 0.25;
+            // Up the image, as the rows run down it.
             let dy =
-                (h(x, y.saturating_sub(1)) - h(x, (y + 1).min(tile - 1))) * f64::from(tile) * 0.16;
+                (h(x, (y + 1).min(tile - 1)) - h(x, y.saturating_sub(1))) * f64::from(tile) * 0.16;
             let n = glam::DVec3::new(dx, dy, 1.).normalize();
             let i = 4 * ((y + y0) * side + x + x0) as usize;
             normal[i..i + 3].copy_from_slice(&n.to_array().map(|v| unorm(0.5 + 0.5 * v)));
