@@ -159,6 +159,7 @@ impl Renderer {
                 s.fx.hidden_steps() != 0 || s.fx.sightlines != 0,
                 views::layer_of(&scene.objects.skinned_layers, i),
                 mirrors(&s.transform),
+                self.rw.instances.sorted.leaves_out_skinned(scene, i),
             )
         });
         let mut batches: Vec<Batch> = Vec::new();
@@ -183,6 +184,7 @@ impl Renderer {
             let reveal = s.fx.hidden_steps() != 0 || s.fx.sightlines != 0;
             let layers = views::layer_of(&scene.objects.skinned_layers, i);
             let mirrored = mirrors(&s.transform);
+            let left_out = self.rw.instances.sorted.leaves_out_skinned(scene, i);
             if self.rw.cache.meshes[mesh].index_count == 0 {
                 continue;
             }
@@ -193,7 +195,8 @@ impl Renderer {
                         && b.cast == cast
                         && b.reveal == reveal
                         && b.layers == layers
-                        && b.faces.mirrored == mirrored =>
+                        && b.faces.mirrored == mirrored
+                        && b.left_out == left_out =>
                 {
                     b.count += 1;
                     b.simulated |= s.deformed.is_some();
@@ -204,6 +207,7 @@ impl Renderer {
                     count: 1,
                     simulated: s.deformed.is_some(),
                     worn: s.fx.worn != 0,
+                    left_out,
                     ..self.skinned_batch_of(mesh, material, cast, reveal, layers, mirrored)
                 }),
             }
@@ -566,6 +570,10 @@ impl Renderer {
                 members.for_each(|k| record(k, crate::Culled::Layer));
                 continue;
             }
+            if b.left_out {
+                members.for_each(|k| record(k, crate::Culled::FadingIn));
+                continue;
+            }
             let first = data.len() as u32;
             for k in members {
                 let (lo, hi) = boxes[k];
@@ -629,6 +637,7 @@ impl Renderer {
             layers,
             reach: None,
             crowd: None,
+            left_out: false,
         }
     }
 }
