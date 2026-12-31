@@ -68,20 +68,7 @@ impl Pass for CloudsPass {
         let mut depth_cache = t.depth_cache.borrow_mut();
         let march_group: &wgpu::BindGroup = match depth {
             Some(depth) => depth_cache.get_or_insert_with(depth.clone(), || {
-                r.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("clouds low depth"),
-                    layout: &t.depth,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(depth),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: t.uniform.as_entire_binding(),
-                        },
-                    ],
-                })
+                t.depth_group(&r.device, depth, &t.uniform)
             }),
             None => &t.march_group,
         };
