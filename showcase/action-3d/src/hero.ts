@@ -86,7 +86,7 @@ export function startHero(world: World): void {
   must(world.insert(k, og.Perceivable, { team: 1, eyeHeight: 1.5 }));
 
   // The sword strikes hurt volumes, and the courtyard's stone, crates and barrels besides.
-  const sword = wield(world, k, "sword", "knight/sword", { x: -0.02, y: 0.08, z: 0.42 }, { x: -0.5, y: -0.5, z: 0.5, w: 0.5 }, 0.56);
+  const sword = wield(world, k, "sword", "knight/sword", { x: -0.2247, y: 0.055, z: 0.3601 }, { x: -0.3336, y: 0.3155, z: -0.7395, w: 0.4922 }, 0.56);
   must(world.insert(sword, og.HitVolume, { shape: "capsule", radius: 0.3, height: 1.4, offset: { x: 0, y: -0.25, z: 0 }, team: 1, owner: k, colliders: LAYER_WORLD | LAYER_PROPS }));
   // He guards with the blade: a parried or blocked blow is met on it.
   must(world.set(k, og.Guard, { volume: sword }));
@@ -273,7 +273,7 @@ export const Knight = defineSystem(
     must(world.set(k, og.Transform, { quaternion: rotation }));
     const { velocity, grounded } = must(world.get(k, og.CharacterController));
     const weight = grounded && action === Act.Move ? 1 : 0;
-    for (const foot of ["knight/LeftFoot", "knight/RightFoot"]) {
+    for (const foot of ["knight/leftFoot", "knight/rightFoot"]) {
       must(world.set(world.find(foot)!, og.FootLock, { weight }));
     }
     must(world.set(k, og.CharacterController, { move: { x: vx, y: 0, z: vz } }));

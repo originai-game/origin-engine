@@ -58,7 +58,7 @@ export function startRevenant(world: World): void {
   must(world.insert(e, og.AiAgent, { behaviour: brain.behaviour, thinkEveryTicks: 2, active: false }));
   must(world.insert(e, og.TimeGroup, { group: GROUP }));
 
-  const axe = wield(world, e, "axe", "revenant-0/axe", { x: 0.02, y: 0.07, z: 0.46 }, { x: -0.5, y: -0.5, z: 0.5, w: 0.5 }, 0.78);
+  const axe = wield(world, e, "axe", "revenant-0/axe", { x: -0.2285, y: 0.1146, z: 0.3893 }, { x: -0.3555, y: 0.3494, z: -0.7497, w: 0.4353 }, 0.78);
   must(world.insert(axe, og.HitVolume, { shape: "capsule", radius: 0.32, height: 1.25, offset: { x: 0, y: -0.2, z: 0 }, team: 2 }));
   const move = (name: string, data: typeof CLEAVE) => {
     const m = must(world.spawn({ name }));

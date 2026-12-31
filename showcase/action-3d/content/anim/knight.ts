@@ -94,14 +94,14 @@ export default file.animgraph({
       // Raise the torso with the sword, leaving the legs free to walk through the gate.
       name: "cheer",
       weightParam: "cheer",
-      mask: { Spine: 1 },
+      mask: { upperChest: 1 },
       entry: "raised",
       states: [{ name: "raised", motion: "cheer" }],
     },
     {
       name: "guard",
       weightParam: "guard",
-      mask: { Spine: 1 },
+      mask: { upperChest: 1 },
       entry: "rest",
       states: [
         { name: "rest", motion: "stance" },
@@ -118,7 +118,7 @@ export default file.animgraph({
       name: "sign",
       weightParam: "signWeight",
       // The free arm alone: the body keeps its stance and the sword its line.
-      mask: { LeftShoulder: 1 },
+      mask: { leftShoulder: 1 },
       entry: "rest",
       states: [
         { name: "rest", motion: "stance" },
