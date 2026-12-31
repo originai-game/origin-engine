@@ -23,6 +23,8 @@ beforeAll(() => {
 
 test("gait follows horizontal travel in rig units; facing takes the short arc across ±π", () => {
   const v = { x: 3, y: -12, z: 4 };
+  expect(og.anim.gaitSpeed(0, v, 0.45)).toBeCloseTo(3.6);
+  expect(og.anim.gaitSpeed(3.6, { x: 0, y: 0, z: 0 }, 0.1)).toBeCloseTo(2.8);
   expect(og.anim.gaitSpeed(0, v, 0.1, 10, 2)).toBe(0.5);
   expect(og.anim.gaitSpeed(2, v, 0.1, 20, 2)).toBe(2.5);
   expect(og.anim.gaitSpeed(4, v, 0.1, 20, 2)).toBe(3);

@@ -1665,19 +1665,21 @@ pub fn stride(
 ) -> GraphDesc {
 }
 
-/// Advance a locomotion blend parameter toward actual XZ speed in unscaled rig metres per second. Feed the previous graph parameter (initially zero) back each tick. Use CharacterController.velocity or NavAgent.velocity, not requested input. Set thresholds to each clip's planted foot speed. Does not move the actor.
+/// Advance horizontal speed in rig metres per second. Start at zero and feed the result back each tick. For og.anim.stride, use this speed for both travel along the requested direction (multiply by scale) and the graph's `speed`. If physics constrains travel, drive the graph with resolved XZ speed divided by scale. A large acceleration permits instant starts but can slide the feet. Does not move the actor.
 #[og::aliases("locomotion, foot sliding, walk run blend")]
 #[og::host(false)]
 pub fn gaitSpeed(
     /// Last blend speed.
     previous: f32,
-    /// Resolved world velocity in m/s.
+    /// Target world velocity in m/s.
     velocity: Vector3,
     /// Scaled seconds this tick.
     dt: f32,
-    /// Maximum blend speed change in world m/s².
+    /// Maximum speed change in world m/s². Defaults to 8 (0 to 3.6 m/s in 0.45 s).
+    #[og::optional]
     acceleration: f32,
     /// Positive uniform character scale, one for an unscaled actor.
+    #[og::optional]
     scale: f32,
 ) -> f32 {
 }

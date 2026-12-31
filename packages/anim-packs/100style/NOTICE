@@ -1,0 +1,17 @@
+The 100STYLE Dataset - Ian Mason
+https://www.ianxmason.com/100style/
+https://doi.org/10.5281/zenodo.8127870
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Skeleton and motion format conversion by CodePawl:
+https://huggingface.co/datasets/codepawl/100style-glb/tree/main/skeleton
+
+Origin Engine adapted Neutral_ID (standing), Neutral_FW and Proud_FW
+(walking), and Neutral_FR (running). We selected and retimed cycles,
+aligned heading and root travel, blended the upper and lower body, closed
+loop seams, renamed joints and derived a first step from standing and
+walking poses. We adjusted foot pitch and solved leg rotations for stride
+length and knee clearance. The adaptation is distributed under CC BY 4.0.
+Neither the dataset author nor the converter endorses Origin Engine or
+games made with it.

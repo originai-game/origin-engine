@@ -85,7 +85,7 @@ export const stride: typeof og.anim.stride = (idle, first, walk, run) => {
   };
 };
 
-export const gaitSpeed: typeof og.anim.gaitSpeed = (previous, velocity, dt, acceleration, scale) => {
+export const gaitSpeed: typeof og.anim.gaitSpeed = (previous, velocity, dt, acceleration = 8, scale = 1) => {
   if (!(scale > 0)) throw new RangeError("gaitSpeed requires a positive character scale");
   const target = Math.hypot(velocity.x, velocity.z) / scale;
   const step = Math.max(0, dt) * Math.max(0, acceleration) / scale;

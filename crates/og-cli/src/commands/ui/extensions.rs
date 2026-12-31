@@ -174,7 +174,9 @@ pub fn read(directory: &Path, installed: bool) -> Result<Extension, String> {
     .map_err(|e| format!("{}: {e}", path.display()))?;
     let m = &manifest;
     if !matches!(m.kind.as_str(), "materials" | "vfx" | "anim" | "font")
-        || !m.name.starts_with(|c: char| c.is_ascii_lowercase())
+        || !m.name.starts_with(|c: char| {
+            c.is_ascii_lowercase() || (m.kind == "anim" && c.is_ascii_digit())
+        })
         || !m
             .name
             .bytes()
