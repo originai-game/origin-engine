@@ -424,13 +424,41 @@ impl Renderer {
                     self.seam_targets(),
                 );
             });
+        // The cards take the surface the prepass found (scatter draw.rs).
+        let has_scatter_cards = !scatter_batches.scatters.is_empty()
+            || !scatter_batches.impostors.is_empty()
+            || !scatter_batches.cards.is_empty();
+        let card_depth = (shared_depth && has_scatter_cards)
+            .then(|| self.graph.try_view(GraphTarget::LinDepth))
+            .flatten()
+            .and_then(|v| {
+                self.world
+                    .scatter
+                    .get()
+                    .and_then(|x| x.card_depth_group(&self.device, v))
+            });
+        // D3D12 has no resource state for a texture read both as storage, as
+        // the cards read the view depth, and sampled, as the seams, the air,
+        // the clouds, the fog and the effects do, and wgpu holds a pass's
+        // textures in one state: those that follow the cards in their pass
+        // draw in one of their own. Over water they already do.
+        let depth_sampled = seams.is_some()
+            || (!water_copy
+                && (air
+                    || composite.is_some()
+                    || volumetric_fog.is_some()
+                    || half_ready
+                    || particle_frame.has_draws()
+                    || !ribbon_frame.runs.is_empty()));
+        let split_card_depth =
+            depth_sampled && card_depth.is_some() && self.info.backend == wgpu::Backend::Dx12;
         let mut target_config = MainTargetConfig::HdrOnly {
             samples: self.samples,
         };
         let mut pass = begin(
             encoder,
             true,
-            diffusion.is_some() || joins.is_some() || keep_opaque,
+            split_card_depth || diffusion.is_some() || joins.is_some() || keep_opaque,
             if serial { "main: opaque" } else { "main" },
             target_config,
         );
@@ -567,19 +595,6 @@ impl Renderer {
             stats.terrain_triangles += tris;
             stats.triangles += tris;
         }
-        // The cards take the surface the prepass found (scatter draw.rs).
-        let has_scatter_cards = !scatter_batches.scatters.is_empty()
-            || !scatter_batches.impostors.is_empty()
-            || !scatter_batches.cards.is_empty();
-        let card_depth = (shared_depth && has_scatter_cards)
-            .then(|| self.graph.try_view(GraphTarget::LinDepth))
-            .flatten()
-            .and_then(|v| {
-                self.world
-                    .scatter
-                    .get()
-                    .and_then(|x| x.card_depth_group(&self.device, v))
-            });
         if has_scatter_cards && let Some(x) = self.world.scatter.get() {
             part!("main: scatter");
             let (n, copies) = bundled!("main: scatter", |d| x.draw(
@@ -668,6 +683,16 @@ impl Renderer {
             );
             let whole = (self.width, self.height);
             stats.draw_calls += blurs.add(&self.device, &mut pass, &images, spread, whole);
+        }
+        if split_card_depth {
+            drop(pass);
+            pass = begin(
+                encoder,
+                false,
+                joins.is_some() || keep_opaque,
+                "main (after cards)",
+                target_config,
+            );
         }
         // What follows draws on the pass's groups 0 and 2, which a bundle
         // leaves unbound.
