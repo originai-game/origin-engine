@@ -135,8 +135,15 @@ fn settle_frames(period: u32) -> u64 {
 /// The updates after which a probe shows its light: its short mean holds
 /// less than a tenth of its first sample. The refresh goes on from there.
 const SHOWN: u64 = 32;
-/// The settled probes of an entry one refresh updates: one in this many.
+/// The settled probes of an entry one refresh updates: one in this many,
+/// once it has held its light for [`REFRESH_AGE`] times as many frames.
 const REFRESH_PERIOD: u32 = 16;
+/// The same where an entry has only just shown its light. Its probes hold
+/// the noise of a few updates then, neighbours each their own, which a wall
+/// shows as stains.
+const YOUNG_PERIOD: u32 = 4;
+/// The frames an entry is refreshed one in `n` for, for each of the `n`.
+const REFRESH_AGE: u64 = 128;
 /// The frames the refresh goes on for under light that holds.
 const REFRESH_FRAMES: u64 = 2048;
 
@@ -153,6 +160,9 @@ const FORGET: f32 = 7.0;
 struct Settling {
     /// Frames traced since the light or the scene last changed.
     age: u64,
+    /// Those since its probes last had their light to settle again: small
+    /// displacements, which hold `age` back, leave them what they know.
+    known: u64,
     /// The first cells its grid left, and the frame it left each: the probes
     /// of the cells it took in since are younger than the rest.
     left: Vec<(u64, IVec3)>,
@@ -171,9 +181,23 @@ impl Settling {
         self.share = self.share.max(SHARE * (pace * period as f32).min(1.0));
     }
 
+    /// Its probes have their light to settle again.
+    fn start(&mut self) {
+        (self.age, self.known) = (0, 0);
+    }
+
     /// One in `period` of its probes were updated.
     fn updated(&mut self, period: u32) {
         self.share /= 1.0 + self.share / (FORGET * period as f32);
+    }
+
+    /// The share of its probes a refresh at `frame` updates (one in this
+    /// many): fewer the longer the youngest of them have held their light.
+    fn refresh_period(&self, frame: u64) -> u32 {
+        let taken_in = self.left.iter().map(|(at, _)| frame.saturating_sub(*at));
+        let age = taken_in.fold(self.known, u64::min);
+        let period = age.div_ceil(REFRESH_AGE).min(u64::from(REFRESH_PERIOD)) as u32;
+        period.next_power_of_two().max(YOUNG_PERIOD)
     }
 
     /// What `slice` of `grid` has to trace at `frame`: all of it, all but the
@@ -228,7 +252,7 @@ fn due(
     if !settled.is_empty() && (stirred || !slices.is_empty()) {
         let turns = settled.len() as u64;
         let s = settled[(frame % turns) as usize];
-        let period = s.period.max(REFRESH_PERIOD);
+        let period = s.period.max(settling[s.entry].refresh_period(frame));
         let phase = ((frame / turns) % u64::from(period)) as u32;
         slices.push(Slice { period, phase, ..s });
     }
@@ -1224,7 +1248,7 @@ impl Convergence {
     /// Every probe has its light to settle again.
     fn start(&mut self) {
         for e in &mut self.entries {
-            e.age = 0;
+            e.start();
         }
     }
 }
@@ -1856,7 +1880,7 @@ impl GiProbes {
                 ..*now
             }) != *was
             {
-                s.age = 0;
+                s.start();
             }
         }
         self.convergence.chosen = chosen;
@@ -1990,6 +2014,7 @@ impl GiProbes {
         let window = settle_frames(self.slices.iter().map(|s| s.period).max().unwrap_or(1));
         for e in &mut c.entries {
             e.age += 1;
+            e.known += 1;
             e.left.retain(|(at, _)| self.frame < at + window);
         }
         self.write_params(queue);
@@ -2318,7 +2343,7 @@ fn a_frame_traces_the_probes_that_have_their_light_to_settle() {
     due(&entries, &mut first, &settling, false, 0);
     assert_eq!(first, all);
     for s in &mut settling {
-        s.age = REFRESH_FRAMES;
+        (s.age, s.known) = (REFRESH_FRAMES, REFRESH_FRAMES);
     }
     let mut seen = vec![vec![false; probes_per_cascade()]; 4];
     for frame in 0..64 {
@@ -2335,6 +2360,26 @@ fn a_frame_traces_the_probes_that_have_their_light_to_settle() {
         }
     }
     assert!(seen.iter().flatten().all(|&s| s));
+    // One that has only just shown its light is refreshed more often, as is
+    // one that took cells in since.
+    let refreshed = |settling: &[Settling], frame: u64| {
+        let mut slices = all.clone();
+        due(&entries, &mut slices, settling, true, frame);
+        slices.last().expect("a refresh").period
+    };
+    let late = 2 * REFRESH_FRAMES;
+    assert_eq!(refreshed(&settling, late), REFRESH_PERIOD);
+    let turn = (late % 4) as usize;
+    settling[turn].left = vec![(late - SHOWN * 8, IVec3::ZERO)];
+    assert!(refreshed(&settling, late) < REFRESH_PERIOD);
+    settling[turn].left.clear();
+    settling[turn].known = SHOWN * 8;
+    assert!(refreshed(&settling, late) < REFRESH_PERIOD);
+    settling[turn].known = REFRESH_FRAMES;
+    // What moves in the scene keeps the refresh going, no more often.
+    settling[turn].age = SHOWN * 8;
+    assert_eq!(refreshed(&settling, late), REFRESH_PERIOD);
+    settling[turn].age = REFRESH_FRAMES;
     // The first cascade took a step along x at frame 10, and one back along
     // z at 20: the cells it held through both are left alone.
     let start = entries[0].grid.start;
