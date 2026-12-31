@@ -44,7 +44,8 @@
 //! stage and a tiled terrain's fine re-carve: a bowl bed meeting the
 //! waterline at the river's width, each bank cut back until it meets the
 //! ground, at about 35° through gentle ground and up to about 62° through
-//! ground that stands steep itself, and within a levee's width of the waterline the ground
+//! ground that stands steep itself, worn into scallops and slumps
+//! ([`WEAR`]), and within a levee's width of the waterline the ground
 //! raised to the water's level and up to `freeboard` over it where it lay
 //! lower: the water never hangs over lower ground, and its edge always
 //! meets rising ground. Under a fall's jet the bed runs straight from the
@@ -299,6 +300,11 @@ pub(crate) const BANK_RUN: f32 = 1.4;
 /// nothing so steep.
 const ROCK_RISE: f32 = 1.9;
 const ROCK_GROUND: f32 = 1.43;
+/// How a cut bank is worn: the metres from one scallop, slump or hump to the
+/// next, and how far each goes back into the bank and out of it (m), on a bank
+/// [`WEAR_RUN`] long or more.
+const WEAR: [[f32; 2]; 3] = [[10.0, 2.6], [3.7, 0.9], [1.6, 0.3]];
+const WEAR_RUN: f32 = 5.0;
 /// The fall per metre of the ground a channel's levee is filled out to
 /// where the ground beside it lies lower: 2 m per metre (about 63°), a
 /// natural levee's steep outer face, so the fill stays near the water.
@@ -1422,6 +1428,23 @@ impl Carve {
         }
     }
 
+    /// How far up `bank` its cut stands at lattice metres `(x, z)`, `off`
+    /// from the waterline: floods undercut a bank here and drop it there, so it
+    /// goes back in scallops, slumps and humps ([`WEAR`]) rather than one
+    /// plane, as deep as it is long enough for. It meets the water where it
+    /// did. Metres along the bank, no less than 0.
+    fn worn(&self, off: f32, bank: &Bank, x: f32, z: f32) -> f32 {
+        let worn: f32 = (WEAR.iter().zip(1u32..))
+            .filter(|(w, _)| w[0] >= 3.0 * self.small)
+            .map(|(&[long, deep], key)| {
+                deep * og_core::noise::perlin2(0x6261_6e6b ^ key, x / long, z / long)
+            })
+            .sum();
+        // Rock wears as high as soil does, so less far back the steeper it is.
+        let long = (bank.run / WEAR_RUN).min(1.0) / (BANK_RUN * bank.rise).max(1.0);
+        (off + worn * long * smoothstep(off / (0.35 * bank.run).max(self.small))).max(0.0)
+    }
+
     /// The ground `g` at lattice metres `(x, z)` graded by every channel
     /// reaching it, each by its reach's section there. Under a river's
     /// water its bed is the section's shaped bed, from its depth
@@ -1510,7 +1533,8 @@ impl Carve {
                 }
                 let level = f64::from(p.level);
                 let keep = smoothstep((bank.end(self.small) - off) / bank.fade(self.small));
-                let hi = level + grade.cone(f64::from(off), f64::from(bank.rise));
+                let hi = level
+                    + grade.cone(f64::from(self.worn(off, &bank, x, z)), f64::from(bank.rise));
                 let mut cut = hi + (ground - hi).max(0.0) * (1.0 - f64::from(keep));
                 if s.river != nearest.1 {
                     cut = cut.max(stand);
@@ -2255,6 +2279,41 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_bank_is_no_plane_and_meets_the_water_all_along() {
+        // 10 m wide along x, its banks 8 m long up to ground 5.7 m over it.
+        let at = |x: f32| RiverPoint {
+            x,
+            level: 10.0,
+            width: 10.0,
+            depth: 1.0,
+            banks: [Bank {
+                run: 8.0,
+                rise: 0.7143,
+            }; 2],
+            ..RiverPoint::default()
+        };
+        let river = Reach {
+            stations: vec![at(0.0), at(200.0)],
+            ..Reach::default()
+        };
+        let carve = Carve::new(&[river], 0.1, 0.5);
+        let along = |off: f32| {
+            let height = |k: i32| carve.at(k as f32, 5.0 + off, 15.7, false, 0.7).height;
+            (20..180)
+                .map(height)
+                .fold([f32::MAX, f32::MIN], |[lo, hi], h| [lo.min(h), hi.max(h)])
+        };
+        let [lo, hi] = along(0.05);
+        assert!(lo >= 10.0 && hi < 10.2, "{lo} to {hi} by the water");
+        let [lo, hi] = along(4.0);
+        assert!(
+            hi - lo > 1.0 && lo > 10.3 && hi < 15.7,
+            "{lo} to {hi} halfway up"
+        );
+        assert_eq!(along(12.0), [15.7; 2]);
+    }
+
+    #[test]
     fn ground_beside_a_river_is_raised_to_the_water_it_lies_beside() {
         // Falling 1 in 4 along x, then over a fall 20 m high at x 100.
         let at = |x: f32, level: f32| RiverPoint {
@@ -2517,17 +2576,18 @@ mod tests {
             let z = off + 3.0 * off.signum();
             carve.at(x, z, ground(x, z), false, 1.4).height
         };
-        // 20 m and 50 m deep, soil lies at 35° all the way up.
-        for (x, level, top) in [(50.0, 100.0, 27), (180.0, 70.0, 69)] {
+        // 20 m and 50 m deep, soil lies at 35° all the way up, however worn.
+        let mean = |x: f32, off: f32| (-40..40).map(|k| at(x + k as f32, off)).sum::<f32>() / 80.0;
+        for (x, level, top) in [(50.0, 100.0, 22), (180.0, 70.0, 64)] {
             for o in 6..top {
-                let rise = at(x, -(o as f32) - 1.0) - at(x, -(o as f32));
-                assert!((0.6..0.73).contains(&rise), "{rise} at {x}, {o} m off");
+                let rise = (mean(x, -(o as f32) - 5.0) - mean(x, -(o as f32))) / 5.0;
+                assert!((0.6..0.8).contains(&rise), "{rise} at {x}, {o} m off");
             }
             assert!(at(x, -6.0) < level + 6.0);
         }
         assert_eq!(at(50.0, -45.0), 120.0);
         // Rock stands steeper, though never sheer.
-        let rock = (at(180.0, 20.0) - at(180.0, 10.0)) / 10.0;
+        let rock = (mean(180.0, 20.0) - mean(180.0, 10.0)) / 10.0;
         assert!((1.5..=1.91).contains(&rock), "{rock}");
         // The pool's bank stops at the wall the water comes down.
         for off in [-12.0, -4.0, 4.0, 12.0] {
