@@ -39,7 +39,7 @@ impl MeshletGpu {
     /// and the cull's own are asked for.
     pub(crate) fn made(&self, b: &Batch, prepass: bool, samples: u32, features: Features) -> bool {
         let has = |v: Option<&Variants<Deferred<wgpu::RenderPipeline>>>| {
-            v.is_some_and(|v| v.poll(features).is_some())
+            v.is_some_and(|v| v.poll(b.camera_features(false, features)).is_some())
         };
         let shadow = self.shadow.get(&(b.faces, b.dissolve));
         (self.cull.ahead() & self.compact.pipelines.ahead())
@@ -69,7 +69,7 @@ impl MeshletGpu {
         (ahead, later): (&[&Batch], Priority),
         prepass: bool,
         samples: u32,
-        features: Features,
+        (features, gathers): (Features, bool),
     ) {
         if self.lit_module.as_ref().is_none_or(|(p, _)| *p != planar) {
             self.lit.clear();
@@ -89,11 +89,12 @@ impl MeshletGpu {
             self.lit_module = Some((planar, module));
         }
         let module = &self.lit_module.as_ref().expect("made above").1;
-        let soft: Vec<bool> = self
+        let soft: Vec<(bool, Features)> = self
             .frame
             .iter()
             .filter(|d| d.soft)
-            .map(|d| batches[d.batch as usize].effects)
+            .map(|d| &batches[d.batch as usize])
+            .map(|b| (b.effects, b.camera_features(false, features)))
             .chain(self.soft_awaited.drain(..))
             .collect();
         if !soft.is_empty() {
@@ -102,10 +103,10 @@ impl MeshletGpu {
         }
         let mut layout: Option<wgpu::PipelineLayout> = None;
         for i in 0..self.frame.len() + ahead.len() {
-            let (b, at) = match self.frame.get(i) {
-                Some(d) if d.lit => (&batches[d.batch as usize], Priority::Frame),
+            let (b, view, at) = match self.frame.get(i) {
+                Some(d) if d.lit => (&batches[d.batch as usize], d.view, Priority::Frame),
                 Some(_) => continue,
-                None => (ahead[i - self.frame.len()], later),
+                None => (ahead[i - self.frame.len()], 0, later),
             };
             let lit_key = (b.faces, b.effects, b.lit_discard(samples));
             self.ensure_lit(
@@ -114,8 +115,11 @@ impl MeshletGpu {
                 &mut layout,
                 lit_key,
                 samples,
-                (features, at),
+                (b.view_features(view, features), at),
             );
+            if gathers {
+                self.lit[&lit_key].start_at(b.features(false, features), at);
+            }
             if prepass {
                 let key = (b.faces, b.lit_discard(1));
                 self.ensure_prepass(device, layouts, &mut layout, key, (features, at));

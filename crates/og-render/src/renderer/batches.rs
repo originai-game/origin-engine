@@ -122,6 +122,7 @@ impl Renderer {
             // and its lean pipelines keep the discard.
             dissolve: m.dissolve || r.reveal,
             effects: m.effects,
+            screened: false,
             shader: m.shader,
             lean: m.lean && !r.worn,
             worn: r.worn,

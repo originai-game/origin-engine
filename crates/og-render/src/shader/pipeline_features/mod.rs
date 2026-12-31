@@ -3,7 +3,7 @@
 //! The lit shaders carry every feature a scene can turn on: the weather on
 //! surfaces, the local lights, rect lights, decals, the probe GI's gather
 //! and the water's caustics. Each is behind a pipeline-overridable constant
-//! (`OG_WEATHER`, `OG_LOCAL_LIGHTS`, `OG_AREA`, `OG_DECALS`, `OG_GI`,
+//! (`OG_WEATHER`, `OG_LOCAL_LIGHTS`, `OG_AREA`, `OG_DECALS`, `OG_GI`, `OG_GI_OWN`,
 //! `OG_CAUSTICS`, the terrain's diagnostic views' `OG_DEBUG`, the cover field on
 //! the ground's `OG_COVER`, MaterialStyle's made surfaces' `OG_SURFACE` and the
 //! shadow filter's `OG_SHADOW_FILTER`, cel shading's `OG_TOON`, the dissolve's
@@ -84,7 +84,7 @@ pub(crate) type RenderVariants = Variants<crate::deferred::Deferred<wgpu::Render
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 23] = [
+const NAMES: [(Features, &str); 24] = [
     (Features::RELIEF, "OG_RELIEF"),
     (Features::SEAM, "OG_SEAM"),
     (Features::WEATHER, "OG_WEATHER"),
@@ -92,6 +92,7 @@ const NAMES: [(Features, &str); 23] = [
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
     (Features::DECALS, "OG_DECALS"),
     (Features::GI, "OG_GI"),
+    (Features::GI_OWN, "OG_GI_OWN"),
     (Features::CAUSTICS, "OG_CAUSTICS"),
     (Features::DEBUG, "OG_DEBUG"),
     (Features::COVER, "OG_COVER"),
@@ -129,7 +130,7 @@ impl Features {
     /// Depth, motion and surface normals share a module with lighting, but
     /// their entry points never evaluate lights or sample shadow maps.
     pub(crate) fn prepass(self) -> Self {
-        self & !(Self::LOCAL_LIGHTS | Self::AREA | Self::FILTERS)
+        self & !(Self::LOCAL_LIGHTS | Self::AREA | Self::FILTERS | Self::GI_OWN)
     }
 
     /// The lighting's share of such a module: what only its prepass entry
@@ -168,7 +169,7 @@ impl Features {
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features((1 << 27) - 1);
+    pub(crate) const ALL: Features = Features((1 << 28) - 1);
     /// Objects whose foot blends into the terrain (`InstanceFx::seam`), or
     /// that blend into each other (`InstanceFx::join`).
     pub(crate) const SEAM: Features = Features(1 << 22);
@@ -182,6 +183,11 @@ impl Features {
     const AFFINE: Features = Features(1 << 25);
     /// The marks in the terrains' soft ground (terrain_marks.wgsl).
     pub(crate) const MARKS: Features = Features(1 << 26);
+    /// A fragment's own gather from the probe GI's field (surface_shade.wgsl
+    /// `surface_probes`), which costs a pipeline that never runs it too. Every
+    /// frame has it; what the camera draws over the light its prepass gathered
+    /// goes without ([`crate::Batch::camera_features`]).
+    pub(crate) const GI_OWN: Features = Features(1 << 27);
     /// What a prepass pipeline made outside the lit variants takes of a
     /// frame's.
     pub(crate) const PREPASS: Features = Features(Self::SEAM.0 | Self::RELIEF.0 | Self::MOVES.0);
@@ -419,7 +425,7 @@ impl Features {
     /// test could pass this frame (a superset is always safe; a missing
     /// one would leave it undrawn).
     pub(crate) fn of(scene: &crate::RenderScene) -> Features {
-        Features::MOVES
+        (Features::MOVES | Features::GI_OWN)
             .with(
                 Features::WEATHER,
                 scene.atmosphere.surface_weather.is_some(),

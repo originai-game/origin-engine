@@ -33,12 +33,12 @@ impl Renderer {
             .iter()
             .map(|b| match diffusion && self.diffuses(b) {
                 true => None,
-                false => self.lit_pipeline_of(b, true, b.physical, false, false),
+                false => self.lit_pipeline_of(b, true, b.physical, false, false, true),
             })
             .collect();
         let lit_skinned_standard: Vec<Option<&wgpu::RenderPipeline>> = skinned_visible
             .iter()
-            .map(|b| mirrored.then(|| self.lit_pipeline_of(b, true, false, false, false))?)
+            .map(|b| mirrored.then(|| self.lit_pipeline_of(b, true, false, false, false, false))?)
             .collect();
         let shadow_skinned: Vec<Option<&wgpu::RenderPipeline>> = skinned_batches
             .iter()

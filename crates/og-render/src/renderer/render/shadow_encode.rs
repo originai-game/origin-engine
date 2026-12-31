@@ -224,6 +224,7 @@ impl DrawCtx<'_> {
                         list,
                         lit: false,
                         over_prepass: false,
+                        camera: false,
                         current: &mut None,
                         physical_fx: None,
                         fx: None,
