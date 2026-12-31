@@ -254,8 +254,27 @@ test("wetting darkens a surface and lays a film in its hollows without moving po
   }
 });
 
+test("dry sand lies in rough ripples and wet sand is packed dark, flat and smooth", () => {
+  const desc = { pattern: "sand", side: 256, seed: 11, size: { x: 2, y: 2 }, relief: 0.012 } as const;
+  const measure = (moisture: number) => {
+    const { albedo, normal, orm } = bake({ ...desc, moisture });
+    let [tone, slope, rough] = [0, 0, 0];
+    for (let i = 0; i < albedo.length; i += 4) {
+      tone += albedo[i + 1]!; rough += orm[i + 1]!;
+      slope += Math.abs(normal[i + 1]! / 127.5 - 1);
+    }
+    const n = albedo.length / 4;
+    return { tone: tone / n, slope: slope / n, rough: rough / n / 255 };
+  };
+  const dry = measure(0), wet = measure(0.7);
+  expect(dry.rough).toBeGreaterThan(0.85);
+  expect(wet.rough).toBeLessThan(0.6);
+  expect(wet.tone).toBeLessThan(dry.tone * 0.8);
+  expect(wet.slope).toBeLessThan(dry.slope * 0.5);
+});
+
 test("stylizing pigment preserves displacement, normals, occlusion and finish", () => {
-  for (const pattern of ["sandstone", "granite", "marble", "wood", "brick", "concrete", "asphalt", "metal", "cloth", "leather", "snow", "ice", "plaster", "boards", "tiles"] as const) {
+  for (const pattern of ["sandstone", "granite", "marble", "wood", "brick", "concrete", "asphalt", "metal", "cloth", "leather", "snow", "sand", "ice", "plaster", "boards", "tiles"] as const) {
     const desc = { pattern, side: 63, weathering: 0.72, seed: 5381 };
     const continuous = bake(desc), graphic = bake({ ...desc, bands: 4 });
     expect(continuous.normal).toEqual(graphic.normal);
