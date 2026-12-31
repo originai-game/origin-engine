@@ -42,7 +42,15 @@ const clampPct = (v: number) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1
 const percentOf = (value: number, max: number | undefined) => clampPct(max !== undefined && Number.isFinite(max) && max > 0 ? (value / max) * 100 : value);
 
 /**
- * Horizontal progress bar supporting determinate, segmented, critical, and trail states.
+ * The bar of a HUD: health, stamina, mana, a boss's life, experience, loading.
+ * It cuts itself into segments, pulses when little is left and trails what was
+ * just lost. A painted frame goes round it as a `Plate`, the bar in its opening.
+ *
+ * ```tsx
+ * <Plate part="vitals" width={340}>
+ *   <Opening name="health"><Progress part="blood" label={t("health")} value={hp()} max={max()} trail /></Opening>
+ * </Plate>
+ * ```
  *
  * Also known as: health bar, hp bar, boss bar, boss health bar, stamina bar, mana bar, shield bar, xp bar, posture bar, loading bar, cast bar, meter, trust meter, rev counter, tachometer, hearts, pips
  */
