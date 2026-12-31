@@ -240,6 +240,30 @@ fn a_person_gets_the_humanoid_bones_and_each_limb_its_own() {
     );
 }
 
+/// A bare skeleton's shin is two bones, and cloth hangs as low between and
+/// behind the legs.
+#[test]
+fn loose_cloth_and_bare_shin_bones_are_no_legs() {
+    let plain = person([0.7, 0.91, 0.]).rig(json!({})).unwrap();
+    let dressed = person([0.7, 0.91, 0.])
+        .pair(
+            ["leftFibula", "rightFibula"],
+            [0.235, 0.46, 0.],
+            [0.235, 0.09, 0.],
+            [0.03, 0.03],
+        )
+        .post("loincloth", [0., 0.9, 0.17], [0., 0.12, 0.2], [0.05, 0.05])
+        .post("cape", [0., 1.4, -0.2], [0., 0.01, -0.3], [0.05, 0.05])
+        .rig(json!({}))
+        .unwrap();
+    for bone in ["UpperLeg", "LowerLeg", "Foot"] {
+        for side in ["left", "right"] {
+            let bone = format!("{side}{bone}");
+            dressed.near(&bone, plain.joints[&bone].to_array(), 0.07);
+        }
+    }
+}
+
 #[test]
 fn a_four_legged_animal_gets_a_leg_at_each_corner() {
     let r = Posts::default()
