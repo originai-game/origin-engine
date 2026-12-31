@@ -519,8 +519,10 @@ impl SoftState {
                 if scratch.w[i] == 0.0 {
                     continue;
                 }
+                // Damp velocity relative to the air. Wind is a velocity, not an acceleration.
                 self.velocities[i] = self.velocities[i] * keep
-                    + (g + solids.acceleration(self.points[i]) + solids.air(self.points[i])) * ds;
+                    + solids.air(self.points[i]) * (1.0 - keep)
+                    + (g + solids.acceleration(self.points[i])) * ds;
                 if let Some((depth, wvel, wacc)) = solids.water(self.points[i]) {
                     let ratio = if soft.pressure > 0.0 {
                         (1.8 / soft.density.max(0.25)).min(2.5)
