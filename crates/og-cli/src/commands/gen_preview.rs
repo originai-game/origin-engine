@@ -20,7 +20,11 @@
 //!   `rivers`, `channels`, `preserve`, `materials`, `edit`, `streets`)
 //!   with its time in ms and its `change` from the stage before (net and
 //!   mean metres per sample, the largest, volume in m³); each layer's
-//!   coverage; its `roads`, each with its length, its `steepest` ten metres, its
+//!   coverage; its `rivers`, each from its start to its end with its length, the
+//!   water it carries (m³/s) and its width at both, and its `falls` (the lip, the
+//!   drop, the width and the water); its `lakes`; `dryLedges`, the drops of 3 m or
+//!   more no river reaches, with the ground that `drains` over them (m²) beside
+//!   the water stage's `source`; its `roads`, each with its length, its `steepest` ten metres, its
 //!   height every 25 m (`profile`) and where it fords or bridges water (and
 //!   the flow there, by which `ford` and `deep` choose); its `cliffs`' faces,
 //!   triangles and megabytes; each scatter projected onto it (points, per
@@ -42,6 +46,9 @@
 use std::path::Path;
 
 use crate::contact_sheet;
+
+/// The most falls of a river printed: a steep stream steps down dozens.
+const SHOWN: usize = 5;
 
 /// Removes the preview in `dir` if it is one of `asset` (any, without), by the
 /// files its report lists.
@@ -313,6 +320,53 @@ impl crate::action::Action for PreviewTerrainAction {
                 c["triangles"],
                 c["megabytes"],
                 og_cook::cook::preview::FEWER_CLIFFS
+            );
+        }
+        for (k, river) in report["rivers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let falls = river["falls"].as_array().map_or(&[][..], Vec::as_slice);
+            let _ = writeln!(
+                human,
+                "  river {k}: {} m from x {} z {} to x {} z {}, {} to {} m wide, {} to {} m3/s, {}",
+                river["length"],
+                river["from"][0],
+                river["from"][1],
+                river["to"][0],
+                river["to"][1],
+                river["width"][0],
+                river["width"][1],
+                river["flow"][0],
+                river["flow"][1],
+                match falls.len() {
+                    0 => "no falls".into(),
+                    n if n > SHOWN => format!("{n} falls, the highest"),
+                    n => format!("{n} fall(s)"),
+                },
+            );
+            let mut falls: Vec<_> = falls.iter().collect();
+            falls.sort_by(|a, b| {
+                b["drop"]
+                    .as_f64()
+                    .partial_cmp(&a["drop"].as_f64())
+                    .expect("finite")
+            });
+            for f in falls.into_iter().take(SHOWN) {
+                let _ = writeln!(
+                    human,
+                    "    fall at x {} z {}: {} m high, {} m wide, {} m3/s",
+                    f["at"][0], f["at"][1], f["drop"], f["width"], f["flow"],
+                );
+            }
+        }
+        for l in report["dryLedges"].as_array().into_iter().flatten() {
+            let _ = writeln!(
+                human,
+                "  no water falls at x {} z {}, a drop of {} m: {} m2 of ground drain over it, and a river starts at {} m2 (the water stage's `source`)",
+                l["at"][0], l["at"][1], l["drop"], l["drains"], l["source"],
             );
         }
         for (k, road) in report["roads"].as_array().into_iter().flatten().enumerate() {

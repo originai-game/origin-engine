@@ -32,6 +32,7 @@ use crate::cook::{
     source_schemas::procedural::ScatterInput,
     systems::terrain::{self, Field},
 };
+use crate::format::TerrainRiverRow;
 
 /// One image of a preview: where it goes under the output directory, a
 /// short capitals label for a contact sheet, and its pixels.
@@ -213,10 +214,11 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
         records.push(record);
     }
     let stages_ms: f64 = snapshots.iter().map(|(_, ms, _)| ms).sum();
-    drop(snapshots);
-
     let doc = &prepared.doc;
     let sea = doc.generate.as_ref().and_then(|g| g.sea);
+    let dry = dry_ledges(&field, doc.generate.as_ref(), &g, &snapshots);
+    drop(snapshots);
+
     let (lo, hi) = range(&field.heights);
     let mut main = vec![
         Image {
@@ -308,6 +310,13 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
             milli(field.heights.iter().filter(|h| **h > s).count() as f64 / g.n() as f64)
         }),
         "riverLength": field.generated.map(|(_, r)| milli(r as f64)),
+        "rivers": rivers(&field),
+        "lakes": field.water.iter().flat_map(|w| &w.lakes).map(|l| json!({
+            "level": milli(l.level as f64),
+            "area": milli(l.area as f64),
+            "depth": milli(l.depth as f64),
+        })).collect::<Vec<_>>(),
+        "dryLedges": dry,
         "roads": roads(&field, doc.generate.as_ref(), &g)?,
         "cliffs": (!field.cliffs.faces.is_empty()).then(|| {
             let c = &field.cliffs;
@@ -335,6 +344,79 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
         report,
         images: main,
     })
+}
+
+/// Each river its water stage made: where it starts and ends, its length,
+/// the water it carries from start to end (m³/s) and how wide it is there,
+/// and its falls, each at its lip with its drop, width and water.
+fn rivers(field: &Field) -> Vec<Value> {
+    let rows = field.water.as_ref().map_or(&[][..], |w| &w.rivers);
+    let place = |p: &TerrainRiverRow| json!([milli(p.x as f64), milli(p.z as f64)]);
+    rows.chunk_by(|a, b| a.river == b.river)
+        .map(|course| {
+            let run = |w: &[TerrainRiverRow]| (w[1].x - w[0].x).hypot(w[1].z - w[0].z);
+            let falls: Vec<Value> = (course.windows(2))
+                .filter(|w| og_worldgen::terrain::is_fall(w[0].level - w[1].level, run(w)))
+                .map(|w| {
+                    json!({
+                        "at": place(&w[0]),
+                        "drop": milli((w[0].level - w[1].level) as f64),
+                        "width": milli(w[0].width as f64),
+                        "flow": milli(w[0].flow as f64),
+                    })
+                })
+                .collect();
+            let (start, end) = (&course[0], &course[course.len() - 1]);
+            json!({
+                "from": place(start),
+                "to": place(end),
+                "length": milli(course.windows(2).map(run).sum::<f32>() as f64),
+                "flow": [milli(start.flow as f64), milli(end.flow as f64)],
+                "width": [milli(start.width as f64), milli(end.width as f64)],
+                "falls": falls,
+            })
+        })
+        .collect()
+}
+
+/// The ledges a fall may have been meant at that no river reaches
+/// ([`og_worldgen::terrain::dry_ledges`]), on the ground the water stage
+/// found (`snapshots`: each stage's heights), with the ground it asks for.
+fn dry_ledges(
+    field: &Field,
+    generate: Option<&og_api::wire::TerrainDesc>,
+    g: &Grid,
+    snapshots: &[(String, f64, Vec<f32>)],
+) -> Vec<Value> {
+    let water = generate
+        .iter()
+        .flat_map(|d| &d.stages)
+        .find_map(|s| match s {
+            og_api::wire::TerrainStage::Water(w) => Some(w),
+            _ => None,
+        });
+    let at = snapshots.iter().position(|(name, ..)| name == "water");
+    let (Some(water), Some(at)) = (water, at.and_then(|n| n.checked_sub(1))) else {
+        return vec![];
+    };
+    let half = field.size.map(|s| 0.5 * s);
+    let courses: Vec<[f32; 3]> = (field.water.iter().flat_map(|w| &w.rivers))
+        .map(|p| [p.x + half[0], p.z + half[1], p.width])
+        .collect();
+    let sea = generate.and_then(|d| d.sea);
+    let (cols, rows) = (field.columns as usize, field.rows as usize);
+    let heights = &snapshots[at].2;
+    og_worldgen::terrain::dry_ledges(heights, cols, rows, g.cell, sea, water.source, &courses)
+        .iter()
+        .map(|l| {
+            json!({
+                "at": [milli((l.at[0] - half[0]) as f64), milli((l.at[1] - half[1]) as f64)],
+                "drop": milli(l.drop as f64),
+                "drains": l.drains.round(),
+                "source": water.source,
+            })
+        })
+        .collect()
 }
 
 /// Each road its roads stages laid: its length, the least and most of its
@@ -374,7 +456,7 @@ fn roads(
             "x": milli(at.x as f64),
             "z": milli(at.z as f64),
         });
-        let near = |r: &crate::format::TerrainRiverRow| (r.x - at.x).hypot(r.z - at.z);
+        let near = |r: &TerrainRiverRow| (r.x - at.x).hypot(r.z - at.z);
         if let Some(r) = rivers.iter().min_by(|a, b| near(a).total_cmp(&near(b)))
             && near(r) <= (range.y - range.x) + r.width
         {
