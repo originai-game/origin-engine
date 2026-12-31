@@ -6,6 +6,7 @@ use super::mesh::{ACROSS, Mesh};
 use super::shallow::{Bed, Cell, Face, Grid, Transfer};
 use super::{River, RiverPoint, bank_profile};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -82,16 +83,13 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
         start = end + 1;
     }
     // A pair of fixed stages would create water at the foot independently
-    // of the lip. Replace both together, only across a resolved fall, and
-    // between reaches whose water runs from end to end: held at its level, a
-    // pool shut in by rock neither fills nor runs dry.
+    // of the lip. Replace both together, only across a resolved fall.
     for i in 1..channels.len() {
         let (before, after) = channels.split_at_mut(i);
         let upper = &mut before[i - 1];
         let lower = &mut after[0];
         if upper.segments.end + 1 != lower.segments.start
             || lower.inlet.is_empty()
-            || upper.segments.start > 0 && upper.inlet.is_empty()
             || upper.outlet.is_empty()
         {
             continue;
@@ -165,6 +163,61 @@ fn bodies(count: usize, faces: &[Face]) -> Vec<usize> {
     (0..count).map(|i| root(&mut of, i)).collect()
 }
 
+/// Whether `flow` gets from the cells of `from` to those of `to` (m³/s), each
+/// of `faces` between two of them letting through no more than it says.
+fn carries(
+    count: usize,
+    faces: &[(usize, usize, f32)],
+    from: &[usize],
+    to: &[bool],
+    flow: f32,
+) -> bool {
+    let mut beside = vec![Vec::new(); count];
+    // What each edge has left to give, there and back.
+    let mut left = Vec::with_capacity(2 * faces.len());
+    for &(low, high, most) in faces {
+        for (i, j) in [(low, high), (high, low)] {
+            beside[i].push((j, left.len()));
+            left.push(most);
+        }
+    }
+    let mut carried = 0.0;
+    while carried < flow {
+        let mut came = vec![None; count];
+        let mut next: VecDeque<usize> = from.iter().copied().collect();
+        let mut start = vec![false; count];
+        for &i in from {
+            start[i] = true;
+        }
+        let end = loop {
+            let Some(i) = next.pop_front() else {
+                return false;
+            };
+            if to[i] {
+                break i;
+            }
+            for &(j, edge) in &beside[i] {
+                if left[edge] > 0.0 && came[j].is_none() && !start[j] {
+                    came[j] = Some((i, edge));
+                    next.push_back(j);
+                }
+            }
+        };
+        let way = || std::iter::successors(came[end], |&(i, _)| came[i]);
+        let share = way().fold(f32::INFINITY, |least, (_, edge)| least.min(left[edge]));
+        if share == f32::INFINITY {
+            return true;
+        }
+        let way: Vec<usize> = way().map(|(_, edge)| edge).collect();
+        for edge in way {
+            left[edge] -= share;
+            left[edge ^ 1] += share;
+        }
+        carried += share;
+    }
+    true
+}
+
 impl Channel {
     pub(super) fn same_bed(&self, other: &Self) -> bool {
         self.segments == other.segments
@@ -173,11 +226,34 @@ impl Channel {
                 || self.initial_depth == other.initial_depth)
     }
 
+    /// The water between banks that go up from its course's level. Where what
+    /// they leave open is too narrow for what the river carries, that goes
+    /// over the rock it can: ground no higher over the course's level than the
+    /// head it takes there.
     fn new(
         river: &River,
         segments: Range<usize>,
         bed: Option<&dyn Fn(Vec3) -> f32>,
     ) -> Option<Self> {
+        let head = (segments.start..=segments.end)
+            .filter_map(|i| river.head(i))
+            .fold(0.0, |most, (head, _)| head.max(most));
+        match Self::laid(river, segments.clone(), bed, head, 0.0)? {
+            (channel, true) => Some(channel),
+            _ => Some(Self::laid(river, segments, bed, head, head)?.0),
+        }
+    }
+
+    /// The reach with ground up to `over` its course's level (m) as its bed,
+    /// and whether what the river carries gets through it standing no more
+    /// than `head` higher. What does not is held at its level.
+    fn laid(
+        river: &River,
+        segments: Range<usize>,
+        bed: Option<&dyn Fn(Vec3) -> f32>,
+        head: f32,
+        over: f32,
+    ) -> Option<(Self, bool)> {
         let (a, b) = (segments.start, segments.end);
         let points = &river.points[a..=b];
         let direction = (points[1] - points[0]).xz().normalize();
@@ -204,7 +280,16 @@ impl Channel {
         // channel's edge.
         let column = |p: Vec2| {
             let (i, water) = river.project(p, segments.clone())?;
-            let ground = bed.map(|height| height(Vec3::new(p.x, water.level, p.y)));
+            let ground = bed.map(|height| {
+                let at = |level: f32| height(Vec3::new(p.x, level, p.y));
+                let ground = at(water.level);
+                // Rock the water stands under says no more than that it does.
+                if over > 0.0 && ground >= water.level {
+                    at(water.level + over)
+                } else {
+                    ground
+                }
+            });
             let depth = ground.map_or(water.depth, |ground| (water.level - ground).max(0.0));
             Some((i, water, ground, depth))
         };
@@ -214,8 +299,12 @@ impl Channel {
         });
         // Where the course's water lies, and the bed under it from the datum.
         let open = |p: Vec2| {
-            let (_, water, _, depth) = column(p + river.grid_origin)?;
-            (depth > 0.0).then_some(water.level - depth - points[0].y)
+            let (_, water, ground, depth) = column(p + river.grid_origin)?;
+            if depth > 0.0 {
+                return Some(water.level - depth - points[0].y);
+            }
+            let ground = ground.filter(|ground| *ground < water.level + over)?;
+            Some(ground - points[0].y)
         };
         let ends = river.widths[a].max(river.widths[b]) / ACROSS;
         let resolved = river.along[b] - river.along[a] > 3.0 * f64::from(ends);
@@ -226,7 +315,8 @@ impl Channel {
         let mut outlet = Vec::new();
         let mut walls = Vec::new();
         let mut held = vec![false; mesh.len()];
-        let mut ends_in = Vec::new();
+        let mut ends_in = vec![false; mesh.len()];
+        let mut levels = Vec::with_capacity(mesh.len());
         let mut within = Vec::new();
         let mut back = Vec::new();
         let mut speed = 0.0_f32;
@@ -256,7 +346,8 @@ impl Channel {
             });
             within.push(at);
             back.push((river.along[b] - water.along) as f32);
-            if depth == 0.0 {
+            levels.push(level);
+            if depth == 0.0 && part.is_none_or(|part| part.bed >= level + over) {
                 walls.push(i);
                 cells.push(Cell {
                     bed: ground.map_or(level, |ground| ground - points[0].y),
@@ -265,7 +356,10 @@ impl Channel {
                 continue;
             }
             cells.push(Cell {
-                bed: level - depth,
+                bed: match part {
+                    Some(part) if depth == 0.0 => part.bed,
+                    _ => level - depth,
+                },
                 depth,
                 // What the course carries, however deep the bed lies under it.
                 momentum: water.velocity * depth.min(water.depth),
@@ -277,7 +371,7 @@ impl Channel {
                 }
             } else if river.along[b] - water.along < f64::from(size) {
                 *held = true;
-                ends_in.push(i);
+                ends_in[i] = true;
                 if resolved {
                     outlet.push((i, water.across));
                 }
@@ -376,10 +470,45 @@ impl Channel {
         let faces = mesh.faces(&parts, &open);
         let body = bodies(cells.len(), &faces);
         let mut leads = vec![false; cells.len()];
-        for i in ends_in {
+        for i in (0..cells.len()).filter(|&i| ends_in[i]) {
             leads[body[i]] = true;
         }
         inlet.retain(|&(i, _)| leads[body[i]]);
+        // The most that gets over an edge of a metre by a head `h` is what
+        // falls free over it, √g (2h/3)^1.5 (Chow 1959, §3-3).
+        let fits = !(known && resolved) || {
+            let gives: Vec<_> = (faces.iter())
+                .map(|face| {
+                    let (i, j) = (face.low as usize, face.high as usize);
+                    let stands = levels[i].max(levels[j]) + over + head;
+                    let h = (stands - face.bed.unwrap_or(stands)).max(0.0) * (2.0 / 3.0);
+                    (i, j, face.length * h * (9.81 * h).sqrt())
+                })
+                .collect();
+            let from: Vec<usize> = if source {
+                let springs = |i: usize| cells[i].depth > 0.0 && !held[i] && leads[body[i]];
+                let near = |i: usize| stretch[within[i] - a];
+                let first = (0..cells.len()).filter(|&i| springs(i)).map(near).min();
+                (0..cells.len())
+                    .filter(|&i| springs(i) && Some(near(i)) == first)
+                    .collect()
+            } else {
+                inlet.iter().map(|&(i, _)| i).collect()
+            };
+            let flow = river.flows[a..=b]
+                .iter()
+                .flatten()
+                .copied()
+                .fold(0.0, f32::max);
+            carries(cells.len(), &gives, &from, &ends_in, flow)
+        };
+        if !fits {
+            leads.fill(false);
+            inlet.clear();
+            if b + 1 < river.points.len() {
+                outlet.clear();
+            }
+        }
         let mut areas = vec![0.0f32; cells.len()];
         for (i, &body) in body.iter().enumerate().filter(|(_, body)| leads[**body]) {
             areas[body] += area(i);
@@ -472,7 +601,7 @@ impl Channel {
         for (i, weight) in &mut inlet {
             *weight *= grid.area(*i) / receiving_volume;
         }
-        Some(Self {
+        let channel = Self {
             segments,
             mesh: Arc::new(mesh),
             grid,
@@ -484,7 +613,8 @@ impl Channel {
             airborne: Vec::new(),
             discharge: None,
             still: None,
-        })
+        };
+        Some((channel, fits))
     }
 
     pub(super) fn advance(&mut self, dt: f32, incoming: Transfer, landed: &mut Transfer) {
@@ -1313,6 +1443,44 @@ fn no_water_rises_for_ever_where_it_has_no_way_out() {
             assert!((now / 4. - 1.).abs() < 0.1, "{now}");
         }
     }
+}
+
+/// A ledge that stands a hand over the water leaves a river one gap, far too
+/// narrow for it. The rest goes over the ledge, as it would: it does not pile
+/// up metres deep until the gap lets all of it through.
+#[test]
+fn a_river_goes_over_a_ledge_whose_gap_is_too_narrow_for_it() {
+    use super::Station;
+    let stations = [
+        (0., 5.),
+        (20., 5.),
+        (21., 0.),
+        (50., 0.),
+        (51., -5.),
+        (75., -5.),
+    ];
+    let stations = stations.map(|(x, y)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 8.,
+        depth: 1.,
+        speed: 1.5,
+        white: 0.,
+        flow: Some(4.),
+    });
+    let ledge = |p: Vec3| (34.0..36.).contains(&p.x) && p.z.abs() > 0.3;
+    let bed = |p: Vec3| {
+        let course = [5., 0., -5.][usize::from(p.x > 20.5) + usize::from(p.x > 50.5)];
+        course + if ledge(p) { 0.15 } else { -1. }
+    };
+    let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+    for _ in 0..7200 {
+        river.advance(1. / 60.);
+    }
+    let level = |x: f32| river.on_reach(Vec2::new(x, 0.), 2..3).unwrap().level;
+    assert!((0.05..0.7).contains(&level(30.)), "{}", level(30.));
+    assert!(level(45.) < 0.2, "{}", level(45.));
+    let (now, _) = river.outflow(3).unwrap();
+    assert!((now / 4. - 1.).abs() < 0.1, "{now}");
 }
 
 /// A dam, a gap in one and a sill across the bed, each a fifth of a cell
