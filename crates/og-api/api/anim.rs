@@ -18,6 +18,7 @@
         graph,
         crowdMakeup,
         setParams,
+        stride,
         gaitSpeed,
         turn,
         stateName,
@@ -84,6 +85,8 @@ pub enum RootMotionMode {
     transform,
     /// Pass world displacement to CharacterController for collision-safe sweeping.
     controller,
+    /// Only write rootDelta and rootYawDelta: the game moves the character by them.
+    report,
 }
 
 /// A RootMotionMode field.
@@ -136,7 +139,7 @@ pub struct Skeleton {
     pub skin: u32,
     /// Off holds XZ in place for controller-owned travel. Planar extracts XZ and yaw, including an in-place clip's recorded velocity. Full extracts the animated 3D motion.
     pub rootMotion: RootMotion,
-    /// Apply extracted motion to Transform or to the CharacterController sweep. Controller mode requires that component.
+    /// Apply extracted motion to Transform or to the CharacterController sweep, or only report it. Controller mode requires that component.
     pub rootMotionMode: RootMotionMode,
     /// Written: extracted world-space displacement this tick.
     #[og::unit(m)]
@@ -303,7 +306,7 @@ pub struct AnimationPlayer {
 
 /// Runs a blend-tree graph (og.anim.graph) on a skeleton: its layers' state machines pick motions by up to 32 named parameters (`params` + one-shot `triggers`, set by name with `og.anim.setParams`).
 /// On an og.Flipbook or og.Skeleton2D entity a GraphDesc.sprite graph drives it instead. A flipbook shows the heaviest clip (an upper override layer at weight 0.5 or more wins) at its rate, cutting on frame ends and keeping the phase within a state or sync group; a 2D skeleton blends the two heaviest clips and cross-fades over a transition's `fade`. Additive layers and masks are skeleton-only.
-/// Controller example for `src/main.ts`. Install the pack with `og apply --ops '[{"op":"installPack","kind":"anim","pack":"quaternius-ual"}]'`. W walks, Shift+W runs, A/D turn, Space jumps at rest or in motion. The clip rates match the 1.35 and 4.9 m/s thresholds to the mannequin's stride lengths. The controller owns travel and gravity, so leave root motion off. The stride keeps its phase under the jump layer. `air` switches to landing during descent at rest or on contact while running. `blend` restores the stride on descent. `floor` smooths the visual body's height on steps without moving its collider. Set `jumpSpeed` in m/s, `stepHeight` and `snapDistance` in metres. The same walk and foot IK handle both directions on stairs.
+/// Controller example for `src/main.ts`. Install both packs with `og apply --ops '[{"op":"installPack","kind":"anim","pack":"everyday"},{"op":"installPack","kind":"anim","pack":"quaternius-ual"}]'`. WASD walks, Shift runs, Space jumps at rest or in motion. `og.anim.stride` makes the graph of the everyday clips, on any person: stand, set off, walk, run, stop on either foot and turn on the spot. `og.anim.travel` steers it and answers how to move and turn the body: pass `acceleration` for a heavier or a snappier character. The mannequin and its jump come from the other pack. The controller owns travel and gravity, and holds the feet to steps and slopes (CharacterController.footLock). The stride keeps its phase under the jump layer. `air` switches to landing during descent at rest or on contact while running. `blend` restores the stride on descent. `floor` smooths the visual body's height on steps without moving its collider. Set `jumpSpeed` in m/s, `stepHeight` and `snapDistance` in metres.
 #[doc = r#"```ts
 import { defineSystem, og } from '@origingame/engine';
 
@@ -312,30 +315,26 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   return r.value;
 }
 
-const stepHeight = 0.25;
-const feet = ['foot_l', 'foot_r'];
 const drive = defineSystem('Drive', {
-  reads: [og.Input], writes: [og.Transform, og.AnimationGraph, og.CharacterController, og.FootLock],
+  reads: [og.Input], writes: [og.Transform, og.AnimationGraph, og.Skeleton, og.CharacterController],
 }, (_, time, w) => {
   const actor = w.find('walker')!;
   const motor = w.find('motor')!;
   const tr = must(w.get(motor, og.Transform));
-  const down = (name: string) => og.input.action(w, name)?.down === true;
-  const turn = Number(down('left')) - Number(down('right'));
-  let yaw = og.transform.heading(tr.quaternion);
-  if (turn) {
-    yaw += turn * time.scaledDt * (down('walk') ? 0.4 : 2.4);
-    must(w.set(motor, og.Transform, { quaternion: og.transform.fromHeading(yaw) }));
-  }
-  const target = !down('walk') ? 0 : down('run') ? 4.9 : 1.35;
-  const [last = 0, , wasAir, weight = 0, previousY = tr.position.y] = must(w.get(actor, og.AnimationGraph)).params;
-  const step = (target === 0 ? 4.2 : 3) * time.scaledDt;
-  const speed = Math.max(last - step, Math.min(last + step, target));
+  const down = (name: string) => Number(og.input.action(w, name)?.down === true);
+  const x = down('left') - down('right'), z = down('forward') - down('back');
+  const pace = (down('run') ? 3.6 : 1.4) / (Math.hypot(x, z) || 1);
+  const { heading, velocity: move } = must(og.anim.travel(w, actor, {
+    heading: og.transform.heading(tr.quaternion), velocity: { x: x * pace, y: 0, z: z * pace }, dt: time.scaledDt,
+  }));
+  must(w.set(motor, og.Transform, { quaternion: og.transform.fromHeading(heading) }));
+  const speed = Math.hypot(move.x, move.z);
+  // The stride's own five parameters come first.
+  const [wasAir, weight = 0, previousY = tr.position.y] = must(w.get(actor, og.AnimationGraph)).params.slice(5);
   const body = must(w.get(motor, og.CharacterController));
-  const move = { x: speed * Math.sin(yaw), y: 0, z: speed * Math.cos(yaw) };
-  must(w.set(motor, og.CharacterController, { jump: down('jump'), move }));
+  must(w.set(motor, og.CharacterController, { jump: down('jump') > 0, move }));
   const flying = !body.grounded && (body.velocity.y !== 0 || wasAir === 1);
-  const run = Math.min(1, speed / 4.9);
+  const run = Math.min(1, speed / 3.6);
   const descent = Math.min(1, Math.max(0, -body.velocity.y / Math.max(0.01, body.jumpSpeed)));
   // At rest, unfold the legs before contact. Don't restart launch if input
   // changes during the landing fade. A running stride already reaches down.
@@ -346,11 +345,7 @@ const drive = defineSystem('Drive', {
   const y = tr.position.y;
   const floor = body.grounded && !wasAir ? previousY + (y - previousY) * Math.min(1, time.scaledDt * 10) : y;
   must(w.set(actor, og.Transform, { position: { x: 0, y: floor - y, z: 0 } }));
-  must(og.anim.setParams(w, actor, { speed, move: speed > 0, air, blend, floor }));
-  const support = speed > 0 ? Number(descent > 0) : Math.min(1, Math.max(0, (descent - 0.65) / 0.3));
-  for (const bone of feet) {
-    must(w.set(w.find(bone)!, og.FootLock, { weight: flying ? support : 1 }));
-  }
+  must(og.anim.setParams(w, actor, { air, blend, floor }));
 });
 
 const follow = defineSystem('Follow', {
@@ -359,7 +354,7 @@ const follow = defineSystem('Follow', {
   // Physics moved the capsule after IK. Keep the pose at the height IK used.
   const actor = w.find('walker')!;
   const { x, y, z } = must(w.get(w.find('motor')!, og.Transform)).position;
-  const floor = must(w.get(actor, og.AnimationGraph)).params[4];
+  const floor = must(w.get(actor, og.AnimationGraph)).params[7]!;
   must(w.set(actor, og.Transform, { position: { x: 0, y: floor - y, z: 0 } }));
   const camera = must(w.resource(og.Camera));
   camera.position = { x: x + 3, y: floor + 1.3, z: z + 3 };
@@ -369,7 +364,7 @@ const follow = defineSystem('Follow', {
 
 export default og.game({ tick: 60, seed: 1, systems: [drive, follow], start(w) {
   for (const [name, control] of Object.entries({
-    walk: 'KeyW', run: 'ShiftLeft', left: 'KeyA', right: 'KeyD', jump: 'Space',
+    forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', jump: 'Space',
   })) must(og.input.defineAction(w, { name, bindings: [{ control }] }));
   const ground = must(w.spawn({ position: { x: 0, y: -0.25, z: 0 } }));
   must(w.insert(ground, og.Collider, { shape: 'box', size: { x: 100, y: 0.5, z: 100 } }));
@@ -382,45 +377,32 @@ export default og.game({ tick: 60, seed: 1, systems: [drive, follow], start(w) {
   const anim = must(og.load.animation(w, id));
   must(w.insert(motor, og.Collider, { shape: 'capsule', radius: 0.34,
     height: 1.1, offset: { x: 0, y: 0.89, z: 0 } }));
-  must(w.insert(motor, og.CharacterController, { stepHeight, snapDistance: 0.3, jumpSpeed: 3.8 }));
-  must(w.insert(actor, og.Skeleton, { asset: anim.skeleton, rootJoint: 0, rootMotion: 'off' }));
+  must(w.insert(motor, og.CharacterController, { stepHeight: 0.25, snapDistance: 0.3, jumpSpeed: 3.8 }));
+  must(w.insert(actor, og.Skeleton, { asset: anim.skeleton }));
+  const clip = (id: string) => must(og.anim.libraryClip(w, { id: `base/anim/everyday/${id}`, target: anim.skeleton }));
+  const base = og.anim.stride({
+    still: clip('walk#still'), start: clip('walk#start'), walk: clip('walk#walk'), run: clip('run#run'),
+    stop: clip('walk#stop'), turnLeft: clip('walk#turnLeft'), turnRight: clip('walk#turnRight'),
+  });
   const graph = must(og.anim.graph(w, {
-    clips: anim.clips, params: ['speed', 'move', 'air', 'blend', 'floor'],
+    clips: [...base.clips!, ...anim.clips], params: [...base.params!, 'air', 'blend', 'floor'],
     motions: {
-      launch: { kind: 'clip', clip: 'Jump_Start', looping: false },
+      ...base.motions,
+      leap: { kind: 'clip', clip: 'Jump_Start', looping: false },
       float: { kind: 'clip', clip: 'Jump_Loop' },
       land: { kind: 'clip', clip: 'Jump_Land', looping: false },
-      idle: { kind: 'clip', clip: 'Idle_Loop' },
-      walk: { kind: 'clip', clip: 'Walk_Loop', speed: 1.35 / 0.975 },
-      run: { kind: 'clip', clip: 'Jog_Fwd_Loop', speed: 4.9 * 14 / 75 },
-      travel: { kind: 'blend1d', param: 'speed', children: [
-        { motion: 'idle', threshold: 0 }, { motion: 'walk', threshold: 1.35 },
-        { motion: 'run', threshold: 4.9 },
-      ] },
     },
-    layers: [{ name: 'body', entry: 'stand', states: [
-      { name: 'stand', motion: 'idle', speed: 0.775, sync: 'stride' },
-      { name: 'move', motion: 'travel', sync: 'stride', gait: true },
-    ], transitions: [
-      { from: 'stand', to: 'move', fade: 0.18, conditions: [{ param: 'move', op: 'eq', value: 1 }] },
-      { from: 'move', to: 'stand', fade: 0.22, conditions: [{ param: 'move', op: 'eq', value: 0 }] },
-    ] }, { name: 'jump', entry: 'land', weightParam: 'blend', states: [
-      { name: 'launch', motion: 'launch', duration: 0.44 },
+    layers: [...base.layers!, { name: 'jump', entry: 'land', weightParam: 'blend', states: [
+      { name: 'leap', motion: 'leap', duration: 0.44 },
       { name: 'float', motion: 'float' },
       { name: 'land', motion: 'land' },
     ], transitions: [
-      { from: 'land', to: 'launch', fade: 0, conditions: [{ param: 'air', op: 'eq', value: 1 }] },
+      { from: 'land', to: 'leap', fade: 0, conditions: [{ param: 'air', op: 'eq', value: 1 }] },
       { to: 'land', fade: 0.17, conditions: [{ param: 'air', op: 'eq', value: 0 }] },
-      { from: 'launch', to: 'float', fade: 0.1, exit: 0.65 },
+      { from: 'leap', to: 'float', fade: 0.1, exit: 0.65 },
     ] }],
   }));
   must(w.insert(actor, og.AnimationGraph, { asset: graph }));
-  for (const bone of feet) {
-    must(w.insert(must(w.spawn({ parent: actor, name: bone })), og.FootLock, {
-      skeleton: actor, bone, groundReach: 0.35, stepHeight, pelvisDrop: 0.06,
-      maxPlantSpeed: 1.4, maxDistance: 0.55, release: 0.2,
-    }));
-  }
 } });
 ```"#]
 #[og::aliases("character animation, animate a character, locomotion, blend idle walk and run, transition between animations, blend tree, animation state machine, Animator Controller, Mecanim, AnimationTree, Animation Blueprint")]
@@ -621,7 +603,7 @@ pub struct IkChain {
 )]
 #[og::component]
 pub struct LookAt {
-    /// Aim both LeftEye and RightEye at target with small shared eye movements. Ignores joint, bone and bones. Missing eyes are skipped; use separate bone constraints for other names.
+    /// Aim both leftEye and rightEye at target with small shared eye movements. Ignores joint, bone and bones. Missing eyes are skipped; use separate bone constraints for other names.
     pub eyes: bool,
     /// The entity with the og.Skeleton this constraint turns.
     pub skeleton: Entity,
@@ -717,7 +699,7 @@ pub struct JointLimit {
     pub twistMax: f32,
 }
 
-/// Hold a low sole point under the ankle or ball after blending and root motion. A named humanoid with a base `gait: true` blend1d automatically locks both feet. Use looping captured idle, walk and run clips at their speeds in m/s and set the speed parameter to actual travel speed. The inferred locks use `{groundReach: 0.35, pelvisDrop: 0.06, maxPlantSpeed: 1.4, maxDistance: 0.55, release: 0.2}`. An explicit `og.FootLock` replaces the inferred lock on that foot; set `{skeleton: actor, bone, weight: 0}` to free it. No per-step keys or masks. Gait blends detect landings from the blended sole; horizontal drift alone cannot release a reachable planted foot. On lift-off the correction fades over `release`. Saved in the `og.anim` state block.
+/// Hold a low sole point under the ankle or ball after blending and root motion: for a foot a game places itself, such as on a slope the clips do not know, or a creature's. A person walking on an og.anim.stride graph, or any humanoid whose base layer has a `gait: true` blend1d, needs none: its feet follow slopes and steps and keep their place while clips blend, at most 8 cm from where the clips put them, and the recorded clips do the rest. An og.FootLock on such a foot replaces that; `{skeleton: actor, bone, weight: 0}` leaves the foot to the clips. No per-step keys or masks. Horizontal drift alone cannot release a reachable planted foot. On lift-off the correction fades over `release`. Saved in the `og.anim` state block.
 #[og::component]
 pub struct FootLock {
     /// The entity with the og.Skeleton whose foot this holds.
@@ -784,7 +766,7 @@ pub struct FootLock {
     pub locked: bool,
 }
 
-/// A legged skeleton that steps as its entity moves. The game moves the entity (og.Transform or a controller); og.anim measures how fast it goes and turns, chooses walk, trot or gallop by that speed over the legs' length, plants each foot on the ground ahead (physics colliders, or the entity's own height without them), holds it there until its turn to step, leans the body along the slope and bends every leg down to its foot within its joints' og.JointLimit. No clip is played, so any length and number of legs steps as its size asks. Put it beside og.Skeleton, with one og.GaitLeg entity per leg; og.procgen.creature's `legs` and `bones` say what those and the limits need. After clips and og.Hang, before og.FootLock and og.IkChain.
+/// A legged skeleton that steps as its entity moves. For animals and creatures with many legs; a person walks by recorded clips, og.anim.stride and og.anim.travel. The game moves the entity (og.Transform or a controller); og.anim measures how fast it goes and turns, chooses walk, trot or gallop by that speed over the legs' length, plants each foot on the ground ahead (physics colliders, or the entity's own height without them), holds it there until its turn to step, leans the body along the slope and bends every leg down to its foot within its joints' og.JointLimit. No clip is played, so any length and number of legs steps as its size asks. Put it beside og.Skeleton, with one og.GaitLeg entity per leg; og.procgen.creature's `legs` and `bones` say what those and the limits need. After clips and og.Hang, before og.FootLock and og.IkChain.
 #[og::aliases("procedural locomotion, procedural walk, quadruped gait, footfall, legged creature, spider walk, animal walk cycle, foot placement")]
 #[og::component]
 pub struct Gait {
@@ -1438,7 +1420,7 @@ pub struct GraphState {
     /// Seconds per cycle before state and graph speed. Overrides clip lengths and clip speeds. Omit for natural timing. Exclusive with gait.
     #[og::optional]
     pub duration: f32,
-    /// Advance by the blended stride distance. Use a flat blend1d of distinct looping clip motions, strictly increasing nonnegative thresholds in m/s after clip speed, and actual horizontal travel speed as the parameter. Zero plays idle at its own rate.
+    /// Advance by the blended stride distance. Use a flat blend1d of distinct looping clip motions (a single one may play once), strictly increasing nonnegative thresholds in m/s after clip speed, and actual horizontal travel speed as the parameter. Zero plays idle at its own rate.
     #[og::optional]
     pub gait: bool,
     /// Phase synchronization group; omitted means independent.
@@ -1478,6 +1460,9 @@ pub struct GraphTransition {
     /// Use C1 cubic-Hermite inertialization instead of evaluating both states during `fade`; omitted is false.
     #[og::optional]
     pub inertialize: bool,
+    /// Begin a person's target where its feet stand nearest to where they are, not at its start; the target state plays one clip or a `gait`. Omitted is false.
+    #[og::optional]
+    pub matchFeet: bool,
 }
 
 /// A named state machine. The first layer supplies root motion and AnimationGraph.state.
@@ -1650,19 +1635,98 @@ pub fn setParams(
 ) -> Result<Void> {
 }
 
-/// Advance a locomotion blend parameter toward actual XZ speed in unscaled rig metres per second. Feed the previous graph parameter (initially zero) back each tick. Use CharacterController.velocity or NavAgent.velocity, not requested input. Set thresholds to each clip's planted foot speed. Does not move the actor.
+/// The clips og.anim.stride walks a character with, each adapted to it with og.anim.libraryClip.
+pub struct StrideClips {
+    /// Standing loop.
+    pub still: ClipInfo,
+    /// From standing into the walk, with recorded placement velocity.
+    pub start: ClipInfo,
+    /// Walk cycle with recorded placement velocity.
+    pub walk: ClipInfo,
+    /// Run cycle with recorded placement velocity.
+    pub run: ClipInfo,
+    /// From the right foot's landing in the walk to standing, its travel taken out.
+    pub stop: ClipInfo,
+    /// Turning left on the spot and setting off, its turn and travel kept.
+    pub turnLeft: ClipInfo,
+    /// The same to the right.
+    pub turnRight: ClipInfo,
+}
+
+/// The travel speeds at which the walk and the run play at their recorded rate, in rig metres per second.
+pub struct StridePace {
+    /// 1.4 when omitted.
+    #[og::optional]
+    pub walk: f32,
+    /// 3.6 when omitted.
+    #[og::optional]
+    pub run: f32,
+}
+
+/// Build the base of an og.anim.graph that stands, sets off, walks, runs, stops on whichever foot is in front and turns on the spot. Steer it with og.anim.travel, which sets its parameters. Append action layers and parameters before registering the graph. Does not move the actor. For animals and creatures with more than two legs use og.Gait.
+#[og::host(false)]
+pub fn stride(
+    /// The seven clips, such as the everyday pack's.
+    clips: StrideClips,
+    /// Speeds that suit the character; omitted suits an adult.
+    #[og::optional]
+    pace: StridePace,
+) -> GraphDesc {
+}
+
+/// Where a character is to go this tick.
+pub struct TravelInput {
+    /// The heading it has, in radians, zero along +Z.
+    pub heading: f32,
+    /// The world velocity it is to reach, in m/s; zero stops it.
+    pub velocity: Vector3,
+    /// Scaled seconds this tick.
+    pub dt: f32,
+    /// Its greatest speed change in m/s²: lower for a heavier character. 8 when omitted.
+    #[og::optional]
+    pub acceleration: f32,
+    /// Its uniform scale. 1 when omitted.
+    #[og::optional]
+    pub scale: f32,
+}
+
+/// What og.anim.travel answers: how the character moves this tick.
+pub struct Travel {
+    /// The heading to give it.
+    pub heading: f32,
+    /// The velocity to move it by, in m/s: og.CharacterController.move, or times dt on its Transform.
+    pub velocity: Vector3,
+}
+
+/// Steer a character on an og.anim.stride graph that faces the way it goes. Call it once a tick for the entity with the og.AnimationGraph, and move and turn the character, or the capsule it is a child of, by the answer. It speeds the body and its stride up together, brakes, picks the foot a stop ends on, and from standing plays the recorded turn when the way lies more than 45 degrees off. While that turn plays, the recording moves the body. For one that strafes or keeps facing a target, set the graph's `speed` with og.anim.gaitSpeed instead.
+#[og::aliases("walk a character, character locomotion, move a character with animation, turn in place, stop walking, player movement animation")]
+#[og::host(false)]
+#[og::returns("How to move the character. Refused without an og.Skeleton and an og.AnimationGraph of og.anim.stride, or for a skeleton that is no person's.")]
+pub fn travel(
+    /// The world of the character.
+    world: World,
+    /// The entity with og.Skeleton and og.AnimationGraph.
+    actor: Entity,
+    /// Its heading and where it is to go.
+    step: TravelInput,
+) -> Result<Travel> {
+}
+
+/// Advance horizontal speed in rig metres per second. Start at zero and feed the result back each tick. For og.anim.stride, use this speed for both travel along the requested direction (multiply by scale) and the graph's `speed`. If physics constrains travel, drive the graph with resolved XZ speed divided by scale. A large acceleration permits instant starts but can slide the feet. Does not move the actor.
 #[og::aliases("locomotion, foot sliding, walk run blend")]
 #[og::host(false)]
 pub fn gaitSpeed(
     /// Last blend speed.
     previous: f32,
-    /// Resolved world velocity in m/s.
+    /// Target world velocity in m/s.
     velocity: Vector3,
     /// Scaled seconds this tick.
     dt: f32,
-    /// Maximum blend speed change in world m/s².
+    /// Maximum speed change in world m/s². Defaults to 8 (0 to 3.6 m/s in 0.45 s).
+    #[og::optional]
     acceleration: f32,
     /// Positive uniform character scale, one for an unscaled actor.
+    #[og::optional]
     scale: f32,
 ) -> f32 {
 }
@@ -1703,14 +1767,6 @@ pub fn morphIndex(
 ) -> Option<u32> {
 }
 
-/// A humanoid map from og.load.rig (a checked file.rig TS declaration): the naming scheme a skeleton's node names follow, the standard bones it names outright and, with footHeight, how high its ankles stand above the ground.
-#[og::handle]
-pub struct Rig;
-
-/// A Rig handle field (0 is none): a humanoid map og.load.rig answered.
-#[og::column(array = Uint32Array, stride = 2, value = Rig)]
-pub struct Rig;
-
 /// One standard humanoid bone of a skeleton. The bones, by VRM 1.0 name: hips, spine, chest, upperChest, neck, head, then leftShoulder, leftUpperArm, leftLowerArm, leftHand, the right arm, leftUpperLeg, leftLowerLeg, leftFoot, leftToes and the right leg, then each hand's fingers: leftThumbMetacarpal, leftThumbProximal, leftThumbDistal, leftIndexProximal, leftIndexIntermediate, leftIndexDistal, the same for Middle, Ring and Little, and the right hand's.
 pub struct HumanBone {
     /// The standard bone, by its VRM 1.0 name (listed above).
@@ -1725,13 +1781,13 @@ pub struct HumanBone {
     pub source: String,
     /// Rest joint in model space (metres, Y up), including transforms above the hips.
     pub restPosition: Vector3,
-    /// Model-space rest rotation, including the imported bind axes.
+    /// Model-space rest rotation: none for an imported person, whose bones rest along the world's axes, unless its file constrains or shears them.
     pub restQuaternion: Quaternion,
     /// Rest vector to the next mapped role in metres. Its length is the segment length. Null at tips.
     pub segment: Option<Vector3>,
     /// Unit normal from wrist-to-middle crossed with little-to-index, mirrored on the right. Null without a reliable hand plane.
     pub palmNormal: Option<Vector3>,
-    /// For feet, ankle height above the sole used by retargeting (rig override or rest height), in metres.
+    /// For feet, ankle height above the ground at rest, in metres.
     pub footHeight: Option<f32>,
     /// Whether any vertex in the selected skin takes positive weight from this joint.
     pub weighted: bool,
@@ -1739,7 +1795,7 @@ pub struct HumanBone {
 
 /// Which node of a skeleton is each standard humanoid bone (what retargeting maps).
 pub struct Humanoid {
-    /// The primary source: vrm for embedded roles or VRM names, mixamo, unity, rigify, ue, blender, soma or tripo for other names, topology for rest-pose inference, custom for explicit roles, none when nothing matched.
+    /// The primary source: vrm for embedded roles or VRM names, mixamo, unity, rigify, ue, blender, soma or tripo for other names, topology for rest-pose inference, custom for explicit roles, none when nothing matched. An imported person's bones already have the standard names, so it is vrm.
     pub scheme: String,
     /// The bones found, in the standard order (hips first).
     pub bones: List<HumanBone>,
@@ -1753,25 +1809,23 @@ pub struct Humanoid {
     pub forward: Option<Vector3>,
 }
 
-/// A skeleton and, optionally, the rig that says how its bones are named.
+/// The skeleton to look at.
 #[og::desc]
 pub struct HumanoidDesc {
     /// The skeleton (og.load.animation's `skeleton`).
     pub skeleton: SkeletonAsset,
     /// Skin for joint indices, as on og.Skeleton. Zero also allows node-only rigs.
     pub skin: u32,
-    /// A humanoid map from og.load.rig. Defaults to the model's animation.rig, then automatic detection from embedded roles, names and Y-up rest chains. A forced scheme selects only its names. Explicit bones override either, null omits a role. `og cook --report rig.md` includes file.rig drafts for skinned models.
-    pub rig: Rig,
 }
 
-/// The standard humanoid bones of a skeleton, as retargeting sees them: to check a rig before retargeting onto it.
+/// The standard humanoid bones of a skeleton, as retargeting sees them. A person's file is converted as it imports: whatever it called its bones, they have the names above, stand with the world's axes at rest and play every library clip. When the import finds the wrong bones, or not enough, name them in a file.rig and set it as that import's animation.rig (`og cook --report rig.md` drafts one).
 #[og::returns(
-    "Refused for an unregistered skeleton or rig, ambiguous bones, or a rig naming a missing or duplicate node."
+    "Refused for an unregistered skeleton."
 )]
 pub fn humanoid(
     /// The world whose animation owns the skeleton.
     world: World,
-    /// The skeleton and its rig.
+    /// The skeleton and skin.
     desc: HumanoidDesc,
 ) -> Result<Humanoid> {
 }
@@ -1783,9 +1837,6 @@ pub struct LibraryClipDesc {
     pub id: String,
     /// The character's og.load.animation skeleton.
     pub target: SkeletonAsset,
-    /// Solve the legs for planted feet, as in og.anim.retarget.
-    #[og::default(true)]
-    pub footIk: bool,
 }
 
 /// For whole-body actions search the asset library first, then `og api find --kind animation` for the shipped pack. Use file.move for uncovered gestures, hands and props. Adapts a clip to target with og.anim.retarget's cache and rig detection. Set Skeleton.rootMotion to planar and rootJoint to the hips for travel.
@@ -1793,7 +1844,7 @@ pub struct LibraryClipDesc {
 pub fn libraryClip(
     /// The world that owns both models.
     world: World,
-    /// Library clip ID, target skeleton and foot IK choice.
+    /// Library clip ID and target skeleton.
     desc: LibraryClipDesc,
 ) -> Result<ClipInfo> {
 }
@@ -1814,8 +1865,6 @@ pub struct GroupAction {
     pub position: Vector3,
     /// Turn the entire recording about +Y in radians. Zero keeps its original heading.
     pub heading: f32,
-    /// True for standing and running, false for throws, flips and falls.
-    pub footIk: bool,
     /// Repeat all clips. Defaults to false.
     #[og::optional]
     pub r#loop: bool,
@@ -1827,12 +1876,12 @@ pub struct GroupAction {
 pub fn playGroup(
     /// World containing the actors.
     world: World,
-    /// Actors, placement and foot correction.
+    /// Actors and placement.
     action: GroupAction,
 ) -> Result<List<ClipInfo>> {
 }
 
-/// A clip made for one skeleton, to play on another (other proportions, rest pose or bone names).
+/// A clip made for one skeleton, to play on another (other proportions or rest pose).
 #[og::desc]
 pub struct RetargetDesc {
     /// The clip, made for `source`.
@@ -1841,27 +1890,18 @@ pub struct RetargetDesc {
     pub source: SkeletonAsset,
     /// The skeleton that will play it.
     pub target: SkeletonAsset,
-    /// Source rig override (og.load.rig); 0 uses animation.rig or automatic detection.
-    pub sourceRig: Rig,
-    /// Target rig override (og.load.rig); 0 uses animation.rig or automatic detection.
-    pub targetRig: Rig,
-    /// Solve the legs so a planted foot stays planted on the target's ground (and the hips lower when a leg cannot reach).
-    #[og::default(true)]
-    pub footIk: bool,
-    /// Align the pelvis-to-spine direction and collarbone elevation. With footIk, measure each step from below its hip instead of the bind ankle (for rigs bound with legs spread).
-    pub naturalStance: bool,
-    /// For quadrupeds and other non-human rigs, exact source=target joint pairs (e.g. FrontFoot.L=IKFrontLeg.L). Other joints match by name ignoring namespaces, case and punctuation. When neither skeleton has hips, this matching is automatic. Keep both rigs Y up facing +Z. Root travel and detached paws scale by rest root height; human footIk and naturalStance do not apply.
+    /// For quadrupeds and other non-human rigs, exact source=target joint pairs (e.g. FrontFoot.L=IKFrontLeg.L). Other joints match by name ignoring namespaces, case and punctuation. When neither skeleton has hips, this matching is automatic. Keep both rigs Y up facing +Z. Root travel and detached paws scale by rest root height.
     pub bones: List<String>,
 }
 
-/// A new clip for `target` from a clip of `source`: a source facing another way is first turned to face as the target does, then each animated humanoid bone turns as the source's does from its rest pose (after a rest correction, which leaves the collarbones their own slope; fingers from their hand), bone lengths stay the target's, the hips travel the source's distance scaled by the leg ratio (root motion kept, hip height scaled), and with footIk the feet land where the source's do, scaled, on the ground each rig's `footHeight` names (else its rest foot heights). Twist bones share a limb's twist. Same name, duration and markers.
+/// A new clip for `target` from a clip of `source`: a source facing another way is first turned to face as the target does, then each animated humanoid bone turns as the source's does from its rest pose (after a rest correction, which leaves the collarbones their own slope; fingers from their hand), bone lengths stay the target's, and the hips travel the source's distance scaled by the leg ratio (root motion kept, hip height scaled). No joint is solved, so legs bend as recorded; the og.FootLock every person has holds a planted shoe while clips blend. A hand the clip has no finger channels for plays relaxed, on any clip. Twist bones share a limb's twist. Same name, duration and markers.
 #[og::returns(
-    "The new clip (what AnimationPlayer.clip takes). Refused for an unregistered clip, skeleton or rig, unmatched root, incompatible humanoid maps or invalid joint pairs."
+    "The new clip (what AnimationPlayer.clip takes). Refused for an unregistered clip or skeleton, unmatched root, incompatible humanoid maps or invalid joint pairs."
 )]
 pub fn retarget(
     /// The world whose animation owns the skeletons and the clip.
     world: World,
-    /// The clip, the two skeletons and their rigs.
+    /// The clip and the two skeletons.
     desc: RetargetDesc,
 ) -> Result<ClipInfo> {
 }

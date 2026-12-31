@@ -508,7 +508,6 @@ fn animation_entries(root: &Path) -> Result<Vec<og_idl::search::Entry>, String> 
     use std::collections::BTreeMap;
     #[derive(Deserialize)]
     struct Catalogue {
-        rig: String,
         libraries: BTreeMap<String, Library>,
     }
     #[derive(Deserialize)]
@@ -527,10 +526,13 @@ fn animation_entries(root: &Path) -> Result<Vec<og_idl::search::Entry>, String> 
         let catalogue: Catalogue =
             serde_json::from_slice(&std::fs::read(&path).map_err(|e| e.to_string())?)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
-        let rig = format!("base/anim/{pack}/{}", catalogue.rig);
         for (library, data) in catalogue.libraries {
             for variant in data.variants.keys() {
-                let source = format!("base/anim/{pack}/{library}-{variant}");
+                let source = if data.variants.len() == 1 {
+                    format!("base/anim/{pack}/{library}")
+                } else {
+                    format!("base/anim/{pack}/{library}-{variant}")
+                };
                 for (category, clips) in &data.categories {
                     for clip in clips {
                         let name = format!("{source}#{clip}");
@@ -546,7 +548,7 @@ fn animation_entries(root: &Path) -> Result<Vec<og_idl::search::Entry>, String> 
                                  const r = og.anim.libraryClip(w, {{ id: {name:?}, target: target.skeleton }});\n\
                                  if (r.ok) w.insert(e, og.AnimationPlayer, {{ clip: r.value.clip }});\n\
                                  ```\n\n\
-                                 The full ID selects this variant even when names match. Source rig: `{rig}`. \
+                                 The full ID selects this variant even when names match. \
                                  For root travel set Skeleton.rootMotion to `planar` and rootJoint to the hips joint index. \
                                  For game-driven travel choose in-place and `off`. \
                                  To bake the whole library instead, add `ref('{source}')` to `animation.libraries` (first duplicate wins)."

@@ -351,7 +351,7 @@ pub fn og_physics_ragdoll_rig_from_skeleton(
         if skeleton.fract() != 0.0 || !(0.0..9_007_199_254_740_992.0).contains(&skeleton) {
             return Err(format!("{skeleton} is not a skeleton handle"));
         }
-        let (s, map) = crate::bind::anim::humanoid_of(&eng, &anim, skeleton as u64, 0, "skeleton")?;
+        let (s, map) = crate::bind::anim::humanoid_of(&anim, skeleton as u64, "skeleton")?;
         let selected: Vec<u32> = wire::decode(Some(bones), "bones")?;
         let selection: wire::RagdollSkinDesc = wire::decode(desc, "desc")?;
         let mut rig = rig_from_skeleton(&s, &map, &selected, selection.skin)?;

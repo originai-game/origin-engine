@@ -188,7 +188,7 @@ impl<'a> Layer<'a> {
             let side: f64 = (self.under.iter())
                 .map(|&u| under[u].distance(self.body.over[u]) * self.body.over[u].x.signum())
                 .sum();
-            let folded = ["LeftUpLeg", "RightUpLeg"].iter().any(|b| {
+            let folded = ["leftUpperLeg", "rightUpperLeg"].iter().any(|b| {
                 let (turn, _) = pose[usize::from(self.body.bone(b))];
                 turn.w.abs() < cos(FOLD / 2.0)
             });

@@ -301,6 +301,7 @@ impl Machine {
                 fade_duration: r.f32()?,
                 guard: guard_of(r.u8()?),
                 inertialize: false,
+                match_feet: false,
             });
         }
         Ok(Machine { asset, layers })

@@ -8,18 +8,28 @@
 //! inside `og_lanes`.
 
 use super::*;
-use crate::pose::sample;
 
 /// Cached pre-resolved `Arc`s for one `(skeleton, graph, mesh)` pair, built once
 /// and shared across all entities and ticks until an asset is invalidated.
 #[derive(Default)]
 pub(super) struct BoundGraph {
     pub clips: IdMap<u64, Arc<ClipAsset>>,
-    pub bindings: IdMap<u64, Arc<Vec<u32>>>,
+    pub bindings: IdMap<u64, Arc<Binding>>,
     pub mirrors: IdMap<u64, std::result::Result<Mirrored, String>>,
     pub masks: Vec<Option<Arc<Vec<f32>>>>,
     pub references: BTreeMap<(u64, bool), Arc<Pose>>,
     gait_offsets: BTreeMap<(usize, usize), f32>,
+    /// The hips and the feet, and by motion where a clip entered by its feet
+    /// has them from the hips, frame by frame.
+    legs: [u32; 3],
+    steps: BTreeMap<usize, (usize, Vec<[Vec3; 2]>)>,
+}
+
+/// Where both feet are from the hips.
+fn feet_from_hips(skel: &SkeletonAsset, pose: &[Trs], [hips, left, right]: [u32; 3]) -> [Vec3; 2] {
+    let model = skel.model_space(pose);
+    let from = model[hips as usize].translation;
+    [left, right].map(|n| model[n as usize].translation - from)
 }
 
 // The first harmonic of relative sole lift locates the left swing even
@@ -41,8 +51,10 @@ fn swing_phase(left: &FootPlants, right: &FootPlants) -> Option<f32> {
         y += lift * sin;
         energy += lift * lift;
     }
-    // Ignore stationary or multi-stride clips without a dominant cycle.
-    (energy > 1e-8 && x * x + y * y > 0.25 * count as f32 * energy).then(|| atan2(y, x) / TAU)
+    // Ignore stationary clips and ones without a dominant cycle: a pure one
+    // scores 0.5, captured strides over 0.42. A shuffle whose shoe skims
+    // the floor twice a swing scores half that, at an arbitrary phase.
+    (energy > 1e-8 && x * x + y * y > 0.375 * count as f32 * energy).then(|| atan2(y, x) / TAU)
 }
 
 impl BoundGraph {
@@ -92,8 +104,8 @@ impl BoundGraph {
                         out.mirrors.get(&clip).and_then(|res| {
                             let m = res.as_ref().ok()?;
                             Some(sh.reference(skeleton_handle, (clip, true), mesh, || {
-                                let mut pose = Pose::rest(asset);
-                                sample(asset, &m.0, &m.1, 0.0, mesh, &mut pose);
+                                let mut pose = Pose::empty();
+                                m.1.pose(asset, &m.0, 0.0, mesh, &mut pose);
                                 pose
                             }))
                         })
@@ -103,8 +115,8 @@ impl BoundGraph {
                             .zip(out.bindings.get(&clip))
                             .map(|(c, b)| {
                                 sh.reference(skeleton_handle, (clip, false), mesh, || {
-                                    let mut pose = Pose::rest(asset);
-                                    sample(asset, c, b, 0.0, mesh, &mut pose);
+                                    let mut pose = Pose::empty();
+                                    b.pose(asset, c, 0.0, mesh, &mut pose);
                                     pose
                                 })
                             })
@@ -114,6 +126,57 @@ impl BoundGraph {
                     }
                 }
             }
+        }
+        for (layer, t) in (ga.layers.iter()).flat_map(|l| l.transitions.iter().map(move |t| (l, t)))
+        {
+            let motion = layer.states[t.to].motion;
+            if !t.match_feet || out.steps.contains_key(&motion) {
+                continue;
+            }
+            // A gait is entered at the step of its slowest moving clip.
+            let node = match &ga.nodes[motion].motion {
+                Motion::Blend1D { children, .. } => {
+                    children.iter().find(|c| c.0 > 0.).map_or(motion, |c| c.1)
+                }
+                _ => motion,
+            };
+            let Motion::Clip { clip, mirror, .. } = ga.nodes[node].motion else {
+                continue;
+            };
+            let map = HumanoidMap::detect(asset);
+            let (Some(hips), Some(left), Some(right)) = (
+                map.node("hips"),
+                map.node("leftFoot"),
+                map.node("rightFoot"),
+            ) else {
+                continue;
+            };
+            let mirrored = out.mirrors.get(&clip).and_then(|m| m.as_ref().ok());
+            let (c, b) = match (
+                mirror,
+                mirrored,
+                out.clips.get(&clip),
+                out.bindings.get(&clip),
+            ) {
+                (true, Some(m), ..) => (&m.0, &m.1),
+                (false, _, Some(c), Some(b)) => (&**c, &**b),
+                _ => continue,
+            };
+            out.legs = [hips, left, right];
+            let mut pose = Pose::empty();
+            let steps = (0..c.frames)
+                .map(|i| {
+                    b.pose(
+                        asset,
+                        c,
+                        (i as f32 / c.rate).min(c.duration),
+                        mesh,
+                        &mut pose,
+                    );
+                    feet_from_hips(asset, &pose.nodes, out.legs)
+                })
+                .collect();
+            out.steps.insert(motion, (node, steps));
         }
         for state in ga.layers.iter().flat_map(|l| &l.states).filter(|s| s.gait) {
             let Motion::Blend1D { children, .. } = &ga.nodes[state.motion].motion else {
@@ -147,7 +210,7 @@ impl BoundGraph {
     }
 }
 
-type PlayerClipEntry = (u64, Option<Arc<ClipAsset>>, Option<Arc<Vec<u32>>>);
+type PlayerClipEntry = (u64, Option<Arc<ClipAsset>>, Option<Arc<Binding>>);
 
 /// Pre-resolved `Arc`s for one skeleton entity's tick evaluation (0 heap
 /// allocations per entity once the `(skeleton, graph, mesh)` pair is cached).
@@ -165,6 +228,27 @@ impl Prefetched {
             .and_then(|g| g.gait_offsets.get(&(motion, node)))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Where in the clip of `motion` the feet stand nearest to those of
+    /// `shown`, in cycles.
+    pub(super) fn nearest_step(
+        &self,
+        motion: usize,
+        skel: &SkeletonAsset,
+        shown: &[Trs],
+    ) -> Option<f32> {
+        let graph = self.graph.as_ref()?;
+        let (node, steps) = graph.steps.get(&motion)?;
+        if shown.len() != skel.nodes.len() || steps.len() < 2 {
+            return None;
+        }
+        let now = feet_from_hips(skel, shown, graph.legs);
+        let far = |s: &[Vec3; 2]| s[0].distance_squared(now[0]) + s[1].distance_squared(now[1]);
+        let (at, _) = (steps.iter().enumerate()).min_by(|a, b| far(a.1).total_cmp(&far(b.1)))?;
+        let at = at as f32 / (steps.len() - 1) as f32;
+        let offset = self.gait_offset(motion, *node);
+        Some(if offset == 0. { at } else { (at - offset).rem_euclid(1.) })
     }
 
     /// Pre-resolves every cache entry `player` and `graph_asset` may need for
@@ -220,15 +304,15 @@ impl Prefetched {
             .and_then(|bg| bg.clips.get(&h).map(Arc::as_ref))
     }
 
-    pub(super) fn binding(&self, h: u64) -> Option<&[u32]> {
+    pub(super) fn binding(&self, h: u64) -> Option<&Binding> {
         for (ch, _, b) in &self.player_clips[..self.player_len] {
             if *ch == h {
-                return b.as_deref().map(Vec::as_slice);
+                return b.as_deref();
             }
         }
         self.graph
             .as_ref()
-            .and_then(|bg| bg.bindings.get(&h).map(|b| b.as_slice()))
+            .and_then(|bg| bg.bindings.get(&h).map(Arc::as_ref))
     }
 
     pub(super) fn mirrored(&self, h: u64) -> Result<Option<&Mirrored>> {

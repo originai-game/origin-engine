@@ -276,33 +276,6 @@ impl BlobKind for Table {
 }
 
 row!(
-    /// A humanoid map; string ranges address the UTF-8 `strings` section.
-    RigMeta, "og.Rig" {
-        scheme_offset: u32, scheme_len: u32,
-        /// Whether the two explicit ankle heights are present.
-        foot_height: u32,
-        left_height: f32, right_height: f32,
-    }
-);
-
-row!(
-    /// One standard bone override; a zero `mapped` explicitly unmaps it.
-    RigBoneRow, "og.RigBone" {
-        bone: u32, mapped: u32,
-        node_offset: u32, node_len: u32,
-    }
-);
-
-/// Native humanoid naming scheme, optional ankle heights and bone overrides.
-pub struct Rig;
-impl BlobKind for Rig {
-    const NAME: &'static str = "og.Rig";
-    fn schemas() -> Vec<Schema> {
-        vec![RigMeta::schema(), RigBoneRow::schema()]
-    }
-}
-
-row!(
     /// The root of a checked, resolved native look blob.
     LookMeta, "og.Look" {
         /// Bytes of native look values in `data`.

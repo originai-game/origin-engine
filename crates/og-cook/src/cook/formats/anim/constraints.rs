@@ -3,7 +3,7 @@
 use super::{CookError, NONE, NodeConstraintRow, model, node_constraint::*};
 use serde_json::Value;
 
-pub(super) const EXTENSION: &str = "VRMC_node_constraint";
+pub(crate) const EXTENSION: &str = "VRMC_node_constraint";
 
 pub(super) fn parse(
     ext: &Value,

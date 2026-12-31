@@ -459,6 +459,13 @@ pub struct ClipAsset {
     pub events: Vec<ClipEvent>,
 }
 
+impl ClipAsset {
+    /// Whether the clip's travel was taken out and recorded as its velocity.
+    pub fn in_place(&self) -> bool {
+        self.placement.velocity_x != 0. || self.placement.velocity_z != 0.
+    }
+}
+
 /// The sample pair and blend factor for a time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FramePos {

@@ -115,19 +115,19 @@ impl<'a> Body<'a> {
         let both = |a: &str, b: &str| -> Result<[Vec<f64>; 2], String> {
             Ok([share(find(a)?), share(find(b)?)])
         };
-        let arms = both("LeftArm", "RightArm")?;
-        let legs = both("LeftUpLeg", "RightUpLeg")?;
-        let feet = both("LeftFoot", "RightFoot")?;
+        let arms = both("leftUpperArm", "rightUpperArm")?;
+        let legs = both("leftUpperLeg", "rightUpperLeg")?;
+        let feet = both("leftFoot", "rightFoot")?;
         let lowest = |test: &dyn Fn(usize) -> bool| {
             (0..n)
                 .filter(|&i| !near[i].is_empty() && test(i))
                 .map(|i| rest[i].y)
                 .fold(f64::INFINITY, f64::min)
         };
-        let hips = shaped.bones[find("LeftUpLeg")?].head.y;
+        let hips = shaped.bones[find("leftUpperLeg")?].head.y;
         let crotch = lowest(&|i| rest[i].x.abs() < 0.008 && rest[i].y > 0.6 * hips);
         let armpit = lowest(&|i| (0.4..0.6).contains(&arms[0][i]));
-        let (low, high) = (find("Spine")?, find("Spine1")?);
+        let (low, high) = (find("spine")?, find("chest")?);
         let waist = (shaped.bones[low].head.y + shaped.bones[high].head.y) / 2.0;
         Ok(Self {
             shaped,
@@ -181,7 +181,7 @@ impl<'a> Body<'a> {
             bridge: &|_| 1.0,
             hang: 0.0,
         };
-        for (k, side) in ["Left", "Right"].iter().enumerate() {
+        for (k, side) in ["left", "right"].iter().enumerate() {
             let shoe = self.shoe(k);
             if shoe.is_empty() {
                 continue;
@@ -243,7 +243,7 @@ impl<'a> Body<'a> {
             })
             .collect();
         let core: Vec<f64> = limbs.iter().map(|l| (1.0 - l).max(0.0)).collect();
-        let hips = self.head("Hips");
+        let hips = self.head("hips");
         let up = Tube::new(
             self,
             DVec3::new(0.0, 0.0, hips.z),
@@ -254,18 +254,18 @@ impl<'a> Body<'a> {
             true,
         );
         let mut tubes = vec![(up, core)];
-        for (k, side) in ["Left", "Right"].iter().enumerate() {
+        for (k, side) in ["left", "right"].iter().enumerate() {
             let line = |from: &str, to: &str| {
                 let a = self.head(&format!("{side}{from}"));
                 (a, (self.head(&format!("{side}{to}")) - a).normalize())
             };
             if let Some(h) = arm {
-                let (from, way) = line("Arm", "Hand");
+                let (from, way) = line("UpperArm", "Hand");
                 let of = &self.arms[k];
                 tubes.push((Tube::new(self, from, way, of, &[], h, false), of.clone()));
             }
             if let Some(h) = leg {
-                let (from, way) = line("UpLeg", "Foot");
+                let (from, way) = line("UpperLeg", "Foot");
                 let of = &self.legs[k];
                 let shoe = self.shoe(k);
                 tubes.push((Tube::new(self, from, way, of, &shoe, h, false), of.clone()));
@@ -351,13 +351,13 @@ impl<'a> Body<'a> {
         let mut joints = self.suit.joints[..n].to_vec();
         let mut weights = self.suit.weights[..n].to_vec();
         if let Some(at) = legs {
-            for (k, side) in ["Left", "Right"].iter().enumerate() {
-                let shin = self.bone(&format!("{side}LegTwist3"));
-                let foot: Vec<u16> = ["Foot", "ToeBase"]
+            for (k, side) in ["left", "right"].iter().enumerate() {
+                let shin = self.bone(&format!("{side}LowerLegTwist3"));
+                let foot: Vec<u16> = ["Foot", "Toes"]
                     .map(|b| self.bone(&format!("{side}{b}")))
                     .to_vec();
                 let ankle = self.head(&format!("{side}Foot"));
-                let ahead = self.head(&format!("{side}ToeBase")) - ankle;
+                let ahead = self.head(&format!("{side}Toes")) - ankle;
                 let ahead = DVec3::new(ahead.x, 0.0, ahead.z).normalize();
                 for i in (0..n).filter(|&i| self.legs[k][i] > 0.5) {
                     let o = at[i] - ankle;

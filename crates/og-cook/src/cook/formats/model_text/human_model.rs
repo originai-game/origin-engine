@@ -313,7 +313,7 @@ pub(super) fn coats(
     if styled.coats.is_empty() {
         return Ok(());
     }
-    let head = grown.bones.iter().position(|b| b.name == "Head");
+    let head = grown.bones.iter().position(|b| b.name == "head");
     let head = head.ok_or_else(|| format!("human '{name}' has no head"))?;
     // The body under it, in the head's space.
     let mut capsules = Vec::new();

@@ -18,15 +18,14 @@
 //! `path::VISIBILITY`, resampled like any STEP channel.
 
 use super::model::{self, GltfSource, Strings};
-use super::{
-    CookError, Cx, Exec, Job, KindDef, MeshOptions, Out, PlanState, Planned, Source, stamp,
-};
+use super::{CookError, KindDef, MeshOptions, Source};
 use crate::format::{self, *};
 use og_blob::BlobWriter;
 use std::path::Path;
 
 mod authored;
 mod constraints;
+pub(crate) use constraints::EXTENSION as CONSTRAINTS;
 mod moves;
 pub(crate) mod pose_shapes;
 pub use authored::AuthoredClip;
@@ -37,7 +36,7 @@ pub(crate) use moves::{Move, PreparedMove};
 type Deltas = Vec<[f32; 3]>;
 
 /// Captured before model preparation: retargeting and weight relaxation need
-/// the same checked map that the rig writer will pack later.
+/// the same checked map.
 pub(crate) struct PreparedRig {
     pub(crate) asset: og_anim::RigAsset,
     pub(crate) hash: u64,
@@ -76,48 +75,6 @@ fn library(
     Ok((model, lib.bytes.clone(), lib.settings.clone()))
 }
 
-/// Validates a rig and stores its native humanoid map, not author text.
-fn cook_rig(rig: &og_anim::RigAsset, stamp: u64) -> Result<(Vec<u8>, Vec<String>), CookError> {
-    rig.validate().map_err(|e| CookError(e.to_string()))?;
-    let mut strings = Strings(Vec::new());
-    let (scheme_offset, scheme_len) = strings.add(rig.scheme.as_deref().unwrap_or(""));
-    let bones: Vec<_> = rig
-        .bones
-        .iter()
-        .map(|(bone, node, _)| {
-            let (node_offset, node_len) = strings.add(node.as_deref().unwrap_or(""));
-            format::RigBoneRow {
-                bone: *bone as u32,
-                mapped: u32::from(node.is_some()),
-                node_offset,
-                node_len,
-            }
-        })
-        .collect();
-    let mut w = BlobWriter::new(format::Rig::type_hash(), stamp);
-    w.table(
-        "meta",
-        &[format::RigMeta {
-            scheme_offset,
-            scheme_len,
-            foot_height: u32::from(rig.foot_height.is_some()),
-            left_height: rig.foot_height.unwrap_or_default()[0],
-            right_height: rig.foot_height.unwrap_or_default()[1],
-        }],
-        format::row_hash::<format::RigMeta>(),
-    )
-    .table("bones", &bones, format::row_hash::<format::RigBoneRow>())
-    .raw("strings", strings.0, 1);
-    Ok((
-        w.finish(),
-        vec![format!(
-            "rig: scheme {}, {} bone(s) named",
-            rig.scheme.as_deref().unwrap_or("auto"),
-            rig.bones.len()
-        )],
-    ))
-}
-
 /// `animation { … }` import settings of a glTF.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnimSettings {
@@ -133,9 +90,6 @@ pub struct AnimSettings {
     /// after its own clips (a clip of its own wins over a library's of the
     /// same name).
     pub libraries: Vec<String>,
-    /// Retargeting solves the legs so planted feet stay on the ground.
-    pub foot_ik: bool,
-    pub foot_ik_by_clip: std::collections::BTreeMap<String, bool>,
     /// Clips written again mirrored (`og_anim::mirror`), after the
     /// library's: (the clip, the mirrored clip's name).
     pub mirrors: Vec<(String, String)>,
@@ -164,8 +118,6 @@ impl Default for AnimSettings {
             events: Vec::new(),
             rig: None,
             libraries: Vec::new(),
-            foot_ik: true,
-            foot_ik_by_clip: Default::default(),
             mirrors: Vec::new(),
             clips: Vec::new(),
             moves: Vec::new(),
@@ -184,14 +136,9 @@ impl AnimSettings {
         a.rate = d.rate;
         a.compress = d.compress.unwrap_or(a.compress);
         a.tolerance = d.tolerance.unwrap_or(a.tolerance);
-        a.foot_ik = d.foot_ik.unwrap_or(a.foot_ik);
-        a.foot_ik_by_clip.clone_from(&d.foot_ik_by_clip);
         a.rig = d.rig.as_ref().map(|r| r.id.clone());
         a.libraries = d.libraries.iter().map(|r| r.id.clone()).collect();
         a.moves = d.moves.iter().map(|r| r.id.clone()).collect();
-        if a.libraries.is_empty() && !a.foot_ik_by_clip.is_empty() {
-            return Err("footIkByClip requires animation libraries".into());
-        }
         a.events = d
             .events
             .iter()
@@ -243,10 +190,7 @@ impl AnimSettings {
             s.push_str(&format!(" rig {r:?}"));
         }
         for l in &self.libraries {
-            s.push_str(&format!(" library {l:?} retarget footIk {}", self.foot_ik));
-        }
-        for (clip, enabled) in &self.foot_ik_by_clip {
-            s.push_str(&format!(" footIkByClip {clip:?} {enabled}"));
+            s.push_str(&format!(" library {l:?} retarget rotations"));
         }
         for (c, n) in &self.mirrors {
             s.push_str(&format!(" mirror {c:?} {n:?} mirror"));
@@ -300,8 +244,19 @@ fn prepared_move<'a>(rigs: &'a Rigs, id: &str) -> Result<&'a PreparedMove, Strin
         .ok_or_else(|| format!("unknown move content ID '{id}'"))
 }
 
-/// Map a skeleton with a captured checked declaration, else detect its names.
+/// The humanoid map of an imported skeleton: the standard one, or what is
+/// known of one that is no whole person.
 pub(crate) fn humanoid(
+    rigs: &Rigs,
+    rig: Option<&str>,
+    skeleton: &og_anim::SkeletonAsset,
+) -> Result<og_anim::HumanoidMap, String> {
+    og_anim::HumanoidMap::standard(skeleton).map_or_else(|| declared(rigs, rig, skeleton), Ok)
+}
+
+/// The map of a skeleton as its file names it, by its captured checked
+/// declaration or detected.
+pub(crate) fn declared(
     rigs: &Rigs,
     rig: Option<&str>,
     skeleton: &og_anim::SkeletonAsset,
@@ -1194,7 +1149,6 @@ fn additional_clips(
     let own = og_anim::cooked::CookedAnimation::from_bytes("model#anim", &own_blob)
         .map_err(|e| CookError(e.to_string()))?;
     let mut extra: Vec<og_anim::ClipAsset> = Vec::new();
-    let mut solved = std::collections::BTreeSet::new();
     let mut notes = Vec::new();
     let target_map = if settings.libraries.is_empty() && settings.moves.is_empty() {
         None
@@ -1241,32 +1195,15 @@ fn additional_clips(
                 &own.skeleton,
                 target_map,
                 c,
-                &og_anim::RetargetOptions {
-                    foot_ik: settings
-                        .foot_ik_by_clip
-                        .get(&c.name)
-                        .copied()
-                        .unwrap_or(settings.foot_ik),
-                    ..Default::default()
-                },
+                &og_anim::RetargetOptions::default(),
             )
             .map_err(|e| fail(format!("clip '{}': {}", c.name, e.reason())))?;
             notes.push(format!(
-                "library '{lib}': clip '{}' retargeted ({} -> {} names, {} bones, {} legs solved, {} twist bones, travel x{:.3}{})",
-                c.name, source_map.scheme, target_map.scheme, r.bones, r.legs, r.twists, r.scale,
+                "library '{lib}': clip '{}' retargeted ({} -> {} names, {} bones, {} twist bones, travel x{:.3}{})",
+                c.name, source_map.scheme, target_map.scheme, r.bones, r.twists, r.scale,
                 if r.turn == 0 { String::new() } else { format!(", turned {}° to face as the model does", r.turn) }
             ));
-            if r.legs > 0 {
-                solved.insert(r.clip.name.clone());
-            }
             extra.push(r.clip);
-        }
-    }
-    for clip in settings.foot_ik_by_clip.keys() {
-        if !extra.iter().any(|c| c.name == *clip) {
-            return Err(CookError(format!(
-                "footIkByClip: '{clip}' is not a retargeted library clip"
-            )));
         }
     }
     for id in &settings.moves {
@@ -1306,11 +1243,13 @@ fn additional_clips(
         if own.clip(name).is_some() || extra.iter().any(|c| c.name == *name) {
             return Err(fail(format!("a clip is already called '{name}'")));
         }
-        let mut m = if let Some(map) = target_map.as_ref().filter(|_| solved.contains(from)) {
-            solved.insert(name.clone());
-            og_anim::mirror_with_foot_ik(&own.skeleton, clip, map)
-        } else {
-            og_anim::mirror(&own.skeleton, clip)
+        let mut m = match &target_map {
+            Some(map) => og_anim::mirror(&own.skeleton, clip, map),
+            None => og_anim::mirror(
+                &own.skeleton,
+                clip,
+                &og_anim::HumanoidMap::detect(&own.skeleton),
+            ),
         }
         .map_err(|e| fail(e.reason().to_string()))?;
         m.name = name.clone();
@@ -1820,10 +1759,7 @@ fn cook_with(
     ));
     notes.push(store.describe());
     let hidden = hidden_at_rest(json.as_ref(), new_index);
-    let (rig_offset, rig_len) = strings.add(settings.rig.as_deref().unwrap_or_default());
     let meta = AnimMeta {
-        rig_offset,
-        rig_len,
         hidden_count: hidden.len() as u32,
         node_count: order.rows.len() as u32,
         skin_count: skins.len() as u32,
@@ -1876,60 +1812,20 @@ fn cook_with(
     Ok((w.finish(), notes))
 }
 
-pub(crate) static RIG: KindDef = KindDef {
-    name: "rig",
-    extensions: &[],
-    by_content: true,
-    streams: false,
-    plan: plan_rig,
-};
-
-fn plan_rig<'a>(
-    cx: &Cx<'a>,
-    _state: &mut PlanState,
-    s: &'a Source,
-    hash: [u8; 8],
-    outs: &mut Vec<Out<'a>>,
-) {
-    let st = stamp(&[Area::Anim], &[b"rig", &hash]);
-    outs.push((
-        s.rel.clone(),
-        format::Rig::NAME,
-        st,
-        Box::new(RigJob(&cx.rigs.maps[&s.rel].asset)),
-    ));
-}
-
-/// A rig's one output.
-struct RigJob<'a>(&'a og_anim::RigAsset);
-
-impl Job for RigJob<'_> {
-    fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        cook_rig(self.0, p.stamp)
-    }
-
-    fn action(&self) -> crate::cook::ActionKey {
-        crate::cook::ActionKey::content(format!("{:?}", self.0).as_bytes(), false)
+/// Rigs and moves have no outputs of their own: a rig is read as its model
+/// imports, and each model that names a move cooks its clip.
+const fn declared_only(name: &'static str) -> KindDef {
+    KindDef {
+        name,
+        extensions: &[],
+        by_content: true,
+        streams: false,
+        plan: |_, _, _, _, _| {},
     }
 }
 
-/// A move has no output of its own: each model that names it cooks its clip.
-pub(crate) static MOVE: KindDef = KindDef {
-    name: "move",
-    extensions: &[],
-    by_content: true,
-    streams: false,
-    plan: plan_move,
-};
-
-fn plan_move<'a>(
-    _cx: &Cx<'a>,
-    _state: &mut PlanState,
-    _s: &'a Source,
-    _hash: [u8; 8],
-    _outs: &mut Vec<Out<'a>>,
-) {
-}
+pub(crate) static RIG: KindDef = declared_only("rig");
+pub(crate) static MOVE: KindDef = declared_only("move");
 
 /// The kinds this module cooks.
 pub(crate) static KINDS: &[&KindDef] = &[&RIG, &MOVE];
