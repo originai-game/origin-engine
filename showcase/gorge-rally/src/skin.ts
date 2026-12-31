@@ -84,6 +84,10 @@ export const SKIN: Skin = {
     },
 
     // The settings: a black sheet, the row in hand on white.
+    key: {
+      class: `${GROUND.white} data-pressed:bg-[#cdf000]`,
+      pieces: { label: `font-display ${TYPE.ink} text-shadow-none` },
+    },
     page: {
       class: `${GROUND.ink} ${TYPE.white}`,
       pieces: {

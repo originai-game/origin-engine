@@ -117,6 +117,7 @@ export const SKIN: Skin = {
     "tally-rule": { class: "w-0.5 h-10 bg-[#1b1916]/80" },
 
     // The settings, on dark steel.
+    scrim: { class: "bg-[#07090c]/60" },
     page: {
       class: "bg-[#101417]/92",
       pieces: {
