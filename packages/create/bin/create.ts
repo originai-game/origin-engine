@@ -235,6 +235,7 @@ export function createProject(options: CreateOptions): Created {
     }
   }
   for (const file of skeletonFiles()) {
+    if (file.startsWith("content/strings/")) continue; // One table per requested language, written below.
     const target = join(dir, RENAMED.get(file) ?? file);
     mkdirSync(dirname(target), { recursive: true });
     cpSync(join(template, file), target);
@@ -259,41 +260,22 @@ export function createProject(options: CreateOptions): Created {
       written.push(relative(dir, target));
     }
   }
-  const config = "src/game-config.ts";
-  writeFileSync(join(dir, config), `// Creation choices configure the project here; changing project.ts alone does not regenerate code.\nexport const gameConfig = ${JSON.stringify({ name, platform: choices.platform, input: choices.input, lang: choices.lang, genre: choices.genre, languageNames: Object.fromEntries(choices.lang.map((l) => [l, new Intl.DisplayNames([l], { type: "language" }).of(l) ?? l])) }, null, 2)};\n`);
-  const locales = [...new Set(["en", ...choices.lang])];
-  const english = readStringTables(template).find(t => t.id === "base/strings/game.en");
-  if (!english) throw new Error("scaffold has no base/strings/game.en table");
+  const locales = choices.lang;
   const builtinTables = readStringTables(template, true);
-  const chinese: Record<string, string> = {
-    "game.start": "开始游戏", "game.pause": "暂停", "game.paused": "已暂停", "game.resume": "继续游玩",
-    "game.settings": "设置", "game.defaults": "恢复默认", "game.back": "返回", "game.quit": "返回标题",
-    "game.general": "通用", "game.volume": "主音量", "game.volume.about": "整个游戏的音量。",
-    "game.music": "音乐音量", "game.music.about": "音乐的音量。",
-    "game.effects": "音效音量", "game.effects.about": "音效和菜单提示音的音量。",
-    "game.textScale": "文字大小", "game.textScale.about": "放大所有菜单和字幕文字。",
-    "game.reducedMotion": "减少动态效果", "game.reducedMotion.about": "缩短过渡并关闭游玩不需要的动态效果。",
-    "game.language": "语言", "game.language.about": "菜单和文本使用的语言。",
-  };
+  // The first language is the game's own: what a player whose language it lacks reads, and a run that asks for none.
   for (const locale of locales) {
-    // Seed every requested locale with the available built-in translation, otherwise English.
-    // These are ordinary authored tables: the author fills translations not shipped by the engine.
+    // The engine's controls bring their own words in the languages it ships; in any other
+    // their English stands in the game's table, for the author to translate.
     const messages = new Map<string, string>();
-    const read = (entries: Readonly<Record<string, string>>) => {
-      for (const [key,value] of Object.entries(entries)) messages.set(key, value);
-    };
-    read(english.entries);
     const isSimplifiedZh = /^zh(?:$|[-_])/i.test(locale) && !/(?:^|[-_])(hant|tw|hk|mo)(?:$|[-_])/i.test(locale);
-    // Every built-in control's table, so a control added to the engine is never missing from a new game's strings.
     for (const en of builtinTables.filter(t => /^controls\/[^/]+\.en\.strings\.ts$/.test(t.path))) {
-      read(en.entries);
-      const translated = builtinTables.find(t => t.path === en.path.replace(/\.en\.strings\.ts$/, `.${isSimplifiedZh ? "zh-CN" : locale}.strings.ts`));
-      if (translated) read(translated.entries);
+      const shipped = en.path.replace(/\.en\.strings\.ts$/, `.${isSimplifiedZh ? "zh-CN" : locale}.strings.ts`);
+      if (!builtinTables.some(t => t.path === shipped)) for (const [key, value] of Object.entries(en.entries)) messages.set(key, value);
     }
-    if (isSimplifiedZh) for (const [key, value] of Object.entries(chinese)) messages.set(key, value);
     const path = `content/strings/game.${locale}.ts`;
-    writeFileSync(join(dir, path), `import { file } from '@origingame/engine/author';\nexport default file.strings(${JSON.stringify({locale, entries: Object.fromEntries(messages)}, null, 2)});\n`);
-    if (locale !== "en") written.push(path);
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), `import { file } from '@origingame/engine/author';\nexport default file.strings(${JSON.stringify({locale, ...(locale === locales[0] ? { base: true } : {}), entries: Object.fromEntries(messages)}, null, 2)});\n`);
+    written.push(path);
   }
   writeFileSync(join(dir, "src/locales.ts"), locales.map(l => `import "../content/strings/game.${l}.ts";`).join("\n") + "\n");
   if (choices.look !== undefined) {
@@ -312,7 +294,6 @@ export function createProject(options: CreateOptions): Created {
   entry: "src/main.ts",
   tick: 60,
   seed: 1,
-  screens: ${JSON.stringify(Object.fromEntries(["title", "playing", "paused", "settings"].map(name => [name, `show:${name}`])), null, 2)},
 ${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${id}`)}),\n`}  publish: { probe: "player", out: "dist", gate: "none" },
   create: ${JSON.stringify(choices, null, 2)},
 });\n`);
@@ -343,10 +324,11 @@ export function resolveTargetDir(argv: readonly string[]): string {
 const USAGE = `usage: create [dir] [--name "Name"] [--id slug] [--premise "one line"] [--form 2d|2.5d|3d] [--look slug] [--force]
 
 Writes an Origin Engine project (default: ./origin-game).
-The create block configures the project's platform, input and languages.
+The create block records the platform, input and languages the game is for.
 Without a look, rendering uses the engine defaults, with no stylised art contract.
 Only --look or explicit style words select stylisation; genres never do. --look none clears it.
-The project has no gameplay: og api show <genre> --kind genre lists what a genre's games usually need.
+The project has no gameplay and no interface: it opens in the world src/main.ts builds.
+og api show <genre> --kind genre lists what a genre's games usually need, its HUD and menus among them.
   --form      2d, 2.5d or 3d: the world's form, the view one of the form's
   --genre --view --look --variant --platform --input --players --lang --music
               creation choices; --lang en,zh accepts comma-separated tags. A look must
@@ -413,7 +395,10 @@ function main(argv: string[]): number {
   }
   const made = createProject({ dir: dir ?? id ?? (name ? slug(name) : "origin-game"), ...(name === undefined ? {} : { name }), ...(id === undefined ? {} : { id }), ...(premise === undefined ? {} : { premise }), choices: parseCreationInput(choices), force });
   if (asJson) { console.log(JSON.stringify({ ok: true, ...made })); return 0; }
-  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look and creation choices are in project.ts. Build the game with the engine API (og api show ${made.choices.genre} --kind genre lists what its genre usually needs), then run og check and play it with og play.`);
+  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look and creation choices are in project.ts. The game opens in an empty world, with no interface.
+  the world:             og brief scene "<the place, the hour, who is there and what they do>"
+  the HUD and the menus: og brief uiScreen "<the idea of this game's interface>: <each element and its words>"
+Each prints the request for a picture, then what is built from it. og api show ${made.choices.genre} --kind genre lists what its genre usually needs. Then run og check and play it with og play.`);
   return 0;
 }
 
