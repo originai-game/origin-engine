@@ -1,0 +1,25 @@
+ms median/p95 | CPU = synchronous engine.frame wall time including waits; step and render reported separately. Serial profile frames excluded. Interval is start to next start.
+round version shot n interval CPU step render shore rebuild solve upload sum3
+# 1-B tick 360 hash 6e9a674c138708a6
+# engine 6s frame interval=112.21/140.87 frame work=111.66/137.67 cpu ticks=26.63/32.26 cpu render build=64.31/81.66 cpu wait for gpu=0.02/1.66 gpu frame=36.98/40.33
+1 B falls 287 112.525/134.996 112.369/134.794 27.007/32.708 85.487/104.463 4.934/6.228 32.901/44.262 24.186/29.879 4.950/7.238 62.175/75.568
+1 B road 30 87.764/98.761 87.612/98.580 26.042/30.050 61.951/75.094 4.495/5.779 12.928/17.772 23.620/27.885 1.623/2.657 39.023/44.065
+# 1-C tick 360 hash 6e9a674c138708a6
+# engine 6s frame interval=114.4/137.98 frame work=113.96/136.24 cpu ticks=28.27/33.36 cpu render build=65.15/81.93 cpu wait for gpu=0.02/1.41 gpu frame=37.05/40.4
+1 C falls 287 114.898/135.858 114.684/135.629 28.413/34.148 85.955/104.161 5.242/6.030 33.119/44.615 25.852/31.570 4.887/7.787 64.240/79.755
+1 C road 30 97.452/109.150 97.280/108.981 29.232/36.622 67.410/79.393 5.299/5.723 12.329/21.126 26.846/34.371 1.602/2.413 42.164/48.142
+# 2-C tick 360 hash 6e9a674c138708a6
+# engine 6s frame interval=118.46/140.9 frame work=117.91/137.42 cpu ticks=28.73/33.66 cpu render build=68.55/82.44 cpu wait for gpu=0.02/1.83 gpu frame=37.15/40.21
+2 C falls 287 118.539/134.547 118.348/134.336 28.985/33.813 89.146/102.634 5.413/6.176 34.637/42.627 26.399/31.219 4.866/7.732 66.408/78.460
+2 C road 30 98.764/114.078 98.572/113.885 29.471/37.362 68.296/84.498 5.434/5.884 13.091/21.108 27.007/34.913 1.700/2.381 41.605/48.387
+# 2-B tick 360 hash 6e9a674c138708a6
+# engine 6s frame interval=114.97/141.46 frame work=114.35/137.56 cpu ticks=28.2/34.62 cpu render build=65.85/84.32 cpu wait for gpu=0.02/1.61 gpu frame=37.11/40.37
+2 B falls 287 115.551/137.424 115.320/137.200 28.437/35.013 86.363/105.482 5.275/6.107 35.354/45.977 25.845/32.436 4.679/7.792 66.144/82.518
+2 B road 30 97.203/111.679 97.020/111.510 28.706/29.795 67.521/82.629 5.252/5.655 12.582/20.749 26.435/27.347 1.632/2.408 40.854/52.912
+B falls.png RGB MAE 0..255=0.905431 changed=40.547791%
+B road.png RGB MAE 0..255=0.000000 changed=0.000000%
+B close.png RGB MAE 0..255=3.060574 changed=41.090278%
+C falls.png RGB MAE 0..255=0.484878 changed=17.948544%
+C road.png RGB MAE 0..255=0.000000 changed=0.000000%
+C close.png RGB MAE 0..255=3.007755 changed=63.029514%
+OK

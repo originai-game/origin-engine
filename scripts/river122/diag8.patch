@@ -1,0 +1,260 @@
+diff --git a/crates/og-env/src/river/shallow.rs b/crates/og-env/src/river/shallow.rs
+index d44655bcb9..f71cdcf21a 100644
+--- a/crates/og-env/src/river/shallow.rs
++++ b/crates/og-env/src/river/shallow.rs
+@@ -345,6 +345,7 @@ impl Grid {
+     /// taking an unstable last step if the CFL budget runs out. Also whether
+     /// any water moved: where none did, none will until something else does.
+     pub fn step(&mut self, dt: f32, gravity: f32) -> (Transfer, bool) {
++        let start=std::time::Instant::now();
+         let mut out = Transfer::default();
+         self.escaped.fill(0.0);
+         if !(dt > 0.0 && dt.is_finite() && gravity.is_finite()) {
+@@ -373,7 +374,10 @@ impl Grid {
+             (&*self.whole.clone(), &Pace::default())
+         };
+         work.changes.resize(self.cells.len(), Change::default());
++        let a=start.elapsed().as_micros();
+         self.pass(slow, g, dt, &mut work, &mut out);
++        let b=start.elapsed().as_micros();
++        let mut steps=0;
+         let mut moved = false;
+         let mut remaining = dt;
+         for _ in 0..64 {
+@@ -389,6 +393,7 @@ impl Grid {
+             // Each of four sides exports at most speed * depth. Recompute
+             // the bound after each update, keeping even a wet front positive.
+             let sub_dt = remaining.min(CROSSED / most);
++            steps+=1;
+             self.pass(fast, g, sub_dt, &mut work, &mut out);
+             moved |= self.settle(fast, sub_dt, &mut work);
+             remaining -= sub_dt;
+@@ -396,8 +401,10 @@ impl Grid {
+                 break;
+             }
+         }
++        let c=start.elapsed().as_micros();
+         moved |= self.settle(slow, dt, &mut work);
+         self.share();
++        if c>500 {eprintln!("Rgrid {a} {} {} {} {} {} {steps}",b-a,c-b,start.elapsed().as_micros()-c,slow.cells.len(),fast.cells.len());}
+         (out, moved)
+     }
+ 
+diff --git a/crates/og-render/src/renderer/render/frame_stages.rs b/crates/og-render/src/renderer/render/frame_stages.rs
+index fc5286e180..c0b24a8afe 100644
+--- a/crates/og-render/src/renderer/render/frame_stages.rs
++++ b/crates/og-render/src/renderer/render/frame_stages.rs
+@@ -26,6 +26,7 @@ impl Stages {
+     pub fn end(&mut self, name: &str) {
+         if let Some(c) = self.clock {
+             let now = c();
++            eprintln!("Rstage {} {}", name.replace(' ',"_"),now-self.at);
+             self.done.push(PassTiming {
+                 name: name.to_string(),
+                 start: self.at,
+diff --git a/crates/og-render/src/systems/water/fields.rs b/crates/og-render/src/systems/water/fields.rs
+index 46d7941560..06479b77dc 100644
+--- a/crates/og-render/src/systems/water/fields.rs
++++ b/crates/og-render/src/systems/water/fields.rs
+@@ -25,6 +25,7 @@ impl WaterRenderer {
+         bodies: &[WaterBody],
+         (eye, near): (Vec3, f32),
+     ) {
++        let t = std::time::Instant::now();
+         let shores: Vec<&Arc<og_env::ocean::Shore>> = bodies
+             .iter()
+             .filter_map(|b| super::shore::sea_shore(b).map(|s| &s.field))
+@@ -57,15 +58,18 @@ impl WaterRenderer {
+                     .push(RiverMesh::new(device, queue, (*c).clone(), lips.clone()));
+             }
+         }
++        let a=t.elapsed().as_micros();
+         let mut layings: Vec<_> = self.rivers.iter_mut().map(|m| &mut m.laying).collect();
+         og_lanes::for_each_mut(og_lanes::Site::Water, &mut layings, 1, |laying| {
+             if let Some((course, _)) = courses.iter().find(|(c, _)| laying.fits(c)) {
+                 laying.follow(course, eye, near);
+             }
+         });
++        let b=t.elapsed().as_micros();
+         for mesh in &mut self.rivers {
+             mesh.upload(queue);
+         }
++        eprintln!("Rmaps {a} {} {} {}",b-a,t.elapsed().as_micros()-b,courses.len());
+     }
+ 
+     /// The foam field brought to the frame: the nearest sea's whitecaps and
+diff --git a/crates/og-render/src/systems/water/prepare.rs b/crates/og-render/src/systems/water/prepare.rs
+index 2424a7a7e1..8cf409bb86 100644
+--- a/crates/og-render/src/systems/water/prepare.rs
++++ b/crates/og-render/src/systems/water/prepare.rs
+@@ -276,6 +276,7 @@ impl WaterRenderer {
+     ) -> &[crate::particles::InternalSystem] {
+         let quality = WaterQuality::preset(scene.frame.quality.water);
+         let now = scene.frame.render_time_s();
++        let t = std::time::Instant::now();
+         self.falls_frame = self.falls.prepare(
+             device,
+             queue,
+@@ -284,11 +285,13 @@ impl WaterRenderer {
+             (eye, focal, now),
+             fluid,
+         );
++        let a=t.elapsed().as_micros();
+         self.waves
+             .spray(scene, eye, quality.spray, &mut self.falls_frame.spray);
+         self.splash(scene, quality.spray);
+         self.part(scene, eye, quality.spray);
+         self.plunge(scene, eye, quality.spray);
++        eprintln!("Rspray {a} {}",t.elapsed().as_micros()-a);
+         &self.falls_frame.spray
+     }
+ 
+@@ -331,7 +334,9 @@ impl WaterRenderer {
+         } else {
+             f32::INFINITY
+         };
++        let t = std::time::Instant::now();
+         self.maps(device, queue, bodies, (eye, near));
++        let a=t.elapsed().as_micros();
+         let seabeds: Vec<Option<&wgpu::TextureView>> =
+             bodies.iter().map(|b| shore_view(&self.shores, b)).collect();
+         let dt = if scene.frame.frame_dt_s > 0.0 {
+@@ -369,10 +374,12 @@ impl WaterRenderer {
+             },
+             &self.pipelines,
+         );
++        let b=t.elapsed().as_micros();
+         let foam = self.prepare_foam(device, queue, bodies, frame, &quality);
+         self.foam_steps = foam.steps as u32;
+         self.foam_view = Some(foam.view.clone());
+         self.prepare_caustics(device, queue, bodies, frame, &quality);
++        let c=t.elapsed().as_micros();
+         let look = BodyLook {
+             screen: frame.screen,
+             wind: scene.atmosphere.wind,
+@@ -492,6 +499,7 @@ impl WaterRenderer {
+             }
+             self.prepared.push(prepared);
+         }
++        eprintln!("Rdraw {a} {} {} {}",b-a,c-b,t.elapsed().as_micros()-c);
+         draws
+     }
+ 
+diff --git a/crates/og-render/src/systems/water/river.rs b/crates/og-render/src/systems/water/river.rs
+index 560575eba8..f755d21f05 100644
+--- a/crates/og-render/src/systems/water/river.rs
++++ b/crates/og-render/src/systems/water/river.rs
+@@ -1201,7 +1201,10 @@ impl Laying {
+             return;
+         }
+         self.course = course.clone();
+-        if self.surface.follow(course, eye, near) {
++        let start=std::time::Instant::now();
++        let changed=self.surface.follow(course, eye, near);
++        let a=start.elapsed().as_micros();
++        if changed {
+             self.laid = lay(
+                 course,
+                 &self.surface,
+@@ -1210,6 +1213,7 @@ impl Laying {
+                 &mut self.made,
+             );
+         }
++        if start.elapsed().as_micros()>500 {eprintln!("Rfollow {a} {} {} {}",start.elapsed().as_micros()-a,course.points().len(),self.laid.len());}
+     }
+ }
+ 
+diff --git a/crates/og-render/src/systems/water/shore.rs b/crates/og-render/src/systems/water/shore.rs
+index 77018b2636..3679b07b62 100644
+--- a/crates/og-render/src/systems/water/shore.rs
++++ b/crates/og-render/src/systems/water/shore.rs
+@@ -317,6 +317,7 @@ fn reaches(course: &Arc<River>) -> Arc<[Reach]> {
+ /// left out is (0: none is), before which the wet fades out. Zero rows past
+ /// them.
+ pub(crate) fn river_shores(bodies: &[WaterBody], eye: Vec3) -> [[f32; 4]; 3 * RIVER_SHORES] {
++    let t=std::time::Instant::now();
+     let mut found: Vec<(f32, Reach)> = Vec::new();
+     let courses: Vec<_> = bodies
+         .iter()
+@@ -341,6 +342,7 @@ pub(crate) fn river_shores(bodies: &[WaterBody], eye: Vec3) -> [[f32; 4]; 3 * RI
+         rows[3 * k..3 * k + 3].copy_from_slice(&e);
+         rows[3 * k + 2][3] = left_out;
+     }
++    eprintln!("Rshore {}",t.elapsed().as_micros());
+     rows
+ }
+ 
+diff --git a/crates/og-runtime/src/bind/physics_ext/environment.rs b/crates/og-runtime/src/bind/physics_ext/environment.rs
+index 509aea75c2..a799c392c7 100644
+--- a/crates/og-runtime/src/bind/physics_ext/environment.rs
++++ b/crates/og-runtime/src/bind/physics_ext/environment.rs
+@@ -572,12 +572,16 @@ pub(crate) fn schedule_env(
+             let ground = ground.unwrap_or_default().unwrap_or_default();
+             physics.set_snow(ground.snow_depth);
+             if ctx.id_by_name("og.Water").is_ok() {
++                let t = std::time::Instant::now();
+                 let mut bodies = waters(&eng, &r).unwrap_or_default();
+                 let dry_time = ground.dry_time;
+                 let dt = ctx.scaled_dt();
++                let a = t.elapsed().as_micros();
+                 eng.modules.water.advance(&mut bodies, dt, dry_time);
++                let b = t.elapsed().as_micros();
+                 physics.set_waters(bodies);
+                 physics.set_stirs(crate::bind::water::stirs(&eng, &r));
++                eprintln!("Rphys {a} {} {} {dt}",b-a,t.elapsed().as_micros()-b);
+             }
+             crate::bind::wind::sync_env(&eng, Some(&physics), &r);
+             crate::bind::forces::sync_env(&eng, Some(&physics), &r);
+diff --git a/crates/og-runtime/src/bind/water.rs b/crates/og-runtime/src/bind/water.rs
+index 5738298841..2efe905d5b 100644
+--- a/crates/og-runtime/src/bind/water.rs
++++ b/crates/og-runtime/src/bind/water.rs
+@@ -313,6 +313,7 @@ impl ModuleState {
+     /// Runs the rivers on by `dt`; the banks and shores the water has left dry
+     /// in `dry_time` seconds.
+     pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32, dry_time: f32) {
++        let t = std::time::Instant::now();
+         let levels: Vec<_> = (bodies.iter())
+             .filter(|body| !matches!(body.shape, og_physics::WaterShape::River(_)))
+             .map(|body| (body.key(), body.position.y))
+@@ -347,14 +348,20 @@ impl ModuleState {
+                 next.push((course.clone(), end));
+             }
+         }
++        let a = t.elapsed().as_micros();
+         og_lanes::for_each_mut(og_lanes::Site::Water, &mut next, 1, |(river, end)| {
++            let start = std::time::Instant::now();
+             let river = Arc::make_mut(river);
+             if let Some(level) = end {
+                 river.end_at(*level);
+             }
++            let x=start.elapsed().as_micros();
+             river.advance(dt);
++            let y=start.elapsed().as_micros();
+             river.soak(dt, dry_time);
++            if y>500 {eprintln!("Rsolve {x} {} {} {}",y-x,start.elapsed().as_micros()-y,river.points().len());}
+         });
++        eprintln!("Radvance {a} {} {} {}", t.elapsed().as_micros()-a,next.len(),bodies.len());
+         let next: Vec<_> = next.into_iter().map(|(river, _)| river).collect();
+         for body in bodies {
+             if let Some(&i) = targets.get(&body.key())
+diff --git a/crates/og-runtime/src/present/atmosphere/water.rs b/crates/og-runtime/src/present/atmosphere/water.rs
+index a1c8732a4e..816b3a7f5e 100644
+--- a/crates/og-runtime/src/present/atmosphere/water.rs
++++ b/crates/og-runtime/src/present/atmosphere/water.rs
+@@ -237,6 +237,7 @@ fn body(w: &record::Water, transform: Mat4, optics: WaterOptics, form: WaterForm
+ 
+ /// og.Water and og.Water2D into `rs.scene`.
+ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
++    let t=std::time::Instant::now();
+     let engine = rs.engine;
+     let RenderState {
+         scene,
+@@ -345,6 +346,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
+             ids.water_2d.push(e);
+         }
+     }
++    eprintln!("Rextract {} {}",t.elapsed().as_micros(),scene.world.water.len());
+ }
+ 
+ /// One og.Water's bodies into `scene.world.water`, its entity at `m`

@@ -1,0 +1,13 @@
+ms median/p95 | CPU = synchronous engine.frame wall time including waits; step and render reported separately. Serial profile frames excluded. Interval is start to next start.
+round version shot n interval CPU step render shore rebuild solve upload sum3
+# 1-B tick 360 hash 6e9a674c138708a6
+# 2-B tick 360 hash 6e9a674c138708a6
+# 1-C tick 360 hash 6e9a674c138708a6
+# 2-C tick 360 hash 6e9a674c138708a6
+B falls.png RGB MAE 0..255=0.809844 changed=28.683111%
+B road.png RGB MAE 0..255=0.000000 changed=0.000000%
+B close.png RGB MAE 0..255=3.169853 changed=88.554302%
+C falls.png RGB MAE 0..255=0.570814 changed=28.719570%
+C road.png RGB MAE 0..255=0.000000 changed=0.000000%
+C close.png RGB MAE 0..255=2.613747 changed=57.830247%
+OK
