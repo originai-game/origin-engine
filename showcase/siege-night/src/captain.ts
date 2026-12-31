@@ -144,8 +144,8 @@ const HOLDS: Record<Act, { pavise: Hold; torch: Hold; quick: number }> = {
 };
 /** How a closed fist holds each: the thing's turn in the hand's bone, and the wrist's place about the thing, the fingers' reach behind its grip. */
 const GRIPS = {
-  pavise: { hand: "leftHand", turn: { x: -0.09713, y: 0.57768, z: -0.70058, w: 0.40747 }, wrist: { x: 0, y: 0.145, z: -0.13 } },
-  torch: { hand: "rightHand", turn: { x: 0.37443, y: -0.42108, z: 0.19661, w: 0.80239 }, wrist: { x: -0.045, y: 0, z: -0.1 } },
+  pavise: { hand: "leftHand", turn: { x: -0.09713, y: 0.57768, z: -0.70058, w: 0.40747 }, wrist: { x: -0.004, y: 0.148, z: -0.16 } },
+  torch: { hand: "rightHand", turn: { x: 0.37443, y: -0.42108, z: 0.19661, w: 0.80239 }, wrist: { x: -0.048, y: 0.005, z: -0.129 } },
 } as const;
 /** His hands move what is in them to where `act` has it. */
 function hold(world: World, act: Act, age: number, dt: number): void {
