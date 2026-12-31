@@ -3671,6 +3671,7 @@ dependencies = [
  "gilrs-core",
  "libloading 0.8.9",
  "log",
+ "objc2-app-kit 0.3.2",
  "objc2-quartz-core 0.3.2",
  "og-api",
  "og-audio",
