@@ -96,6 +96,12 @@ pub(crate) struct Saves {
     kept: VecDeque<(u64, FrameSave)>,
 }
 
+/// The occlusion and the screen-space GI a frame draws in the AO passes.
+pub(crate) type AoShown = (
+    Option<AmbientOcclusion>,
+    Option<crate::ssgi::ScreenSpaceGlobalIllumination>,
+);
+
 /// Cross-frame temporal history, presentation checkpoints, and frame counters.
 pub(crate) struct TemporalState {
     pub(crate) persistent: crate::post::Persistent,
@@ -110,6 +116,9 @@ pub(crate) struct TemporalState {
     /// The last frame's stylisation primitives, on or off
     /// ([`Stylise::chain_bits`]): a change resets the TAA history.
     pub(crate) stylise_chain: Option<u16>,
+    /// What the AO passes last drew whole (`render/effects.rs`): drawn on
+    /// while the pipelines of what takes its place are made.
+    pub(crate) ao_shown: Option<AoShown>,
     /// Frames rendered so far.
     pub(crate) frame_index: u64,
     /// `frame_index` at the last [`crate::Renderer::render_capture`]: the

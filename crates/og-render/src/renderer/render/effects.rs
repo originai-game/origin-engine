@@ -64,12 +64,16 @@ pub(super) struct FrameEffects {
     pub froxel_light: bool,
 }
 
+fn gtao(ao: Option<AmbientOcclusion>) -> bool {
+    !matches!(
+        ao.map(|a| a.method),
+        Some(AoMethod::Ssao | AoMethod::Screen)
+    )
+}
+
 impl FrameEffects {
     pub(super) fn gtao(&self) -> bool {
-        !matches!(
-            self.ao.map(|a| a.method),
-            Some(AoMethod::Ssao | AoMethod::Screen)
-        )
+        gtao(self.ao)
     }
 
     pub(super) fn ao_resolution(&self) -> Option<AoResolution> {
@@ -80,6 +84,40 @@ impl FrameEffects {
 }
 
 impl Renderer {
+    /// Whether the AO passes draw bent normals for `ao` and `gi`.
+    fn bends(
+        &self,
+        ao: Option<AmbientOcclusion>,
+        gi: Option<crate::ssgi::ScreenSpaceGlobalIllumination>,
+    ) -> bool {
+        gi.is_none()
+            && ao.is_some_and(|a| matches!(a.method, AoMethod::Auto | AoMethod::Gtao))
+            && !self.info.without.contains(LitFeatures::GI)
+    }
+
+    /// `ao` and `gi` once every pipeline that draws them is made, until then
+    /// those of the frame before. All the light but the lamps' and the sun's
+    /// is multiplied by what these passes write, and a pass skipped leaves
+    /// its target black.
+    fn shown_ao(
+        &mut self,
+        ao: Option<AmbientOcclusion>,
+        gi: Option<crate::ssgi::ScreenSpaceGlobalIllumination>,
+    ) -> crate::renderer::history::AoShown {
+        let waits = crate::deferred::waits();
+        let resolution = gi.map(|g| g.resolution).or(ao.map(|a| a.resolution));
+        let made = match resolution {
+            Some(r) if self.awaiting_display || !waits => {
+                (self.post).ao_ahead(r, gi.is_some(), self.bends(ao, gi), gtao(ao))
+            }
+            _ => true,
+        };
+        if made || waits {
+            self.temporal.ao_shown = Some((ao, gi));
+        }
+        self.temporal.ao_shown.unwrap_or((ao, gi))
+    }
+
     /// The water of the falls' mist the wind drove at a glass that looks along
     /// `forward` in the last frame (m³ to each m² and second): none where it
     /// blows the mist away from it.
@@ -199,6 +237,7 @@ impl Renderer {
             resolution: gi.map_or(a.resolution, |g| g.resolution),
             ..a
         });
+        let (ao, gi) = self.shown_ao(ao, gi);
         // The AO passes run (for the AO, the GI or both).
         let ao_target = ao.is_some() || gi.is_some();
         // Screen-space contact shadows for the sun and the shadowed point
@@ -233,9 +272,7 @@ impl Renderer {
         // `fs_gtao_bent`): the AO layer holds them in gba, where screen
         // GI's bounce would be, so screen GI takes their place. Contact
         // shadows are separate.
-        let bent = gi.is_none()
-            && ao.is_some_and(|a| matches!(a.method, AoMethod::Auto | AoMethod::Gtao))
-            && !self.info.without.contains(LitFeatures::GI);
+        let bent = self.bends(ao, gi);
         // The style's outline also lines what no batch draws: the terrain
         // and scattered copies (lighting.wgsl outline_bytes).
         let summary = self.rw.phases.summary();
