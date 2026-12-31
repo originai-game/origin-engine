@@ -277,6 +277,7 @@ pub enum GraphBuffer {
     CoverField,
     GrassBlades,
     GrassLight,
+    CoatLight,
     ScatterDraw,
     SeamTiles,
     ParticleState,

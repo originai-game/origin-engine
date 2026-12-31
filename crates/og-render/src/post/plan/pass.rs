@@ -196,6 +196,8 @@ pub enum FramePass {
     /// The irradiance field gathered over the grass's ground
     /// (cover_blades_light.wgsl), which its blades are lit by.
     GrassLight,
+    /// The irradiance field gathered in the coats of hair (coat_light.wgsl).
+    CoatLight,
     /// The reflection probes' captures due this frame (`probes.rs`).
     Probes,
     /// The scene mirrored in a water surface (its planar reflection): slot 0 the one material shaders read, slot 1 a
@@ -409,6 +411,7 @@ impl FramePass {
                 | FramePass::LiveSky
                 | FramePass::GiProbes
                 | FramePass::GrassLight
+                | FramePass::CoatLight
                 | FramePass::Probes
                 | FramePass::View(_)
         )
@@ -494,6 +497,7 @@ impl FramePass {
             FramePass::Clouds => "clouds".into(),
             FramePass::GiProbes => "gi-probes".into(),
             FramePass::GrassLight => "grass light".into(),
+            FramePass::CoatLight => "coat light".into(),
             FramePass::Probes => "reflection-probes".into(),
             FramePass::Reflection(k) => GraphTarget::Reflection(k).label(),
             FramePass::View(i) => format!("view-{i}"),

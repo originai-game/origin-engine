@@ -50,6 +50,7 @@ fn buffers(g: &mut RenderGraph) {
         GraphBuffer::CoverField,
         GraphBuffer::GrassBlades,
         GraphBuffer::GrassLight,
+        GraphBuffer::CoatLight,
         GraphBuffer::SeamTiles,
         GraphBuffer::ScatterDraw,
         GraphBuffer::ParticleState,
