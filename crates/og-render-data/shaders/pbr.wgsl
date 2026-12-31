@@ -803,12 +803,29 @@ fn toon_light(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32)
 fn shadow_keep(sun: f32, mode: u32) -> f32 {
   let d = frame.outline_style.y;
   if (d <= 0.0 || (mode & 8u) != 0u) { return 1.0; }
-  var lit = smoothstep(0.0, 0.25, sun);
+  return 1.0 - d * (1.0 - ramp_share(sun));
+}
+
+// How much of the ramp's light `sun` has over its darkest band, 0 to 1.
+fn ramp_share(sun: f32) -> f32 {
   if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
     let dark = toon_ramp(0.0);
-    lit = clamp((toon_ramp(sun) - dark) / max(1.0 - dark, 1e-3), 0.0, 1.0);
+    return clamp((toon_ramp(sun) - dark) / max(1.0 - dark, 1e-3), 0.0, 1.0);
   }
-  return 1.0 - d * (1.0 - lit);
+  return smoothstep(0.0, 0.25, sun);
+}
+
+// The rim: light caught where a surface turns away from the eye along its
+// geometric normal `n`, by `turn`, how far that normal turns over the pixel.
+// A flat wall or floor turns nowhere and has none, however low it is seen.
+// It is a share of the light the surface reflects, `lit` off `reflects`, so
+// it dims with a room and takes its lamps' colour; towards the sun it is
+// brighter, as light from behind is.
+fn rim_light(lit: vec3<f32>, reflects: vec3<f32>, n: vec3<f32>, v: vec3<f32>, turn: f32) -> vec3<f32> {
+  let edge = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), material.toon.z) * smoothstep(0.0, 0.012, turn);
+  let behind = smoothstep(0.3, 0.95, dot(-v, normalize(frame.light_dir.xyz)));
+  let light = lit / max(reflects, vec3<f32>(0.04));
+  return material.rim.rgb * light * (material.toon.y * edge * (1.0 + behind));
 }
 
 // `receives`: the instance is darkened by the light's shadow map
@@ -822,10 +839,19 @@ fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: v
   let rect = light.color_kind.w < -0.5;
   // Rectangles use the range and angular response in area_shade.
   var r: LocalReach;
+  let toon = EFFECTS && OG_TOON && material.toon.x > 0.5;
   if (!rect) {
-    r = local_reach(light, s.translucency, p, n);
+    r = local_reach(light, select(s.translucency, 1.0, toon), p, n);
     r.radiance *= lamp_seen(s, r.radiance);
     if (!r.lit || all(r.radiance <= vec3<f32>(0.0))) { return vec3<f32>(0.0); }
+    if (toon && dot(n, r.l) <= 0.0) {
+      // The side turned away from a lamp keeps the ramp's darkest band, as
+      // the sun's does, unless more than a table's leg stands between them:
+      // a wall lets none of it out.
+      var through = 1.0;
+      if (receives) { through = light_visibility(ShadowLight(light, false), p + r.l * 0.16, r.l, ShadowReceiver(true, frag)); }
+      return mix(s.albedo, s.f0 * toon_metal_lit, s.metallic) / PI * toon_ramp(0.0) * r.radiance * through;
+    }
   }
   var shadow = 1.0;
   if (receives) { shadow = light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, light.position_range.xyz - p), ShadowReceiver(true, frag)); }
@@ -834,7 +860,7 @@ fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: v
     let coat = area_coat(light, s, p, geo, v);
     return ((a.diffuse + a.specular) * coat.keep + coat.specular) * shadow;
   }
-  if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
+  if (toon) {
     return toon_light(s, n, v, r.l, shadow) * r.radiance;
   }
   return source_brdf_ms(s, n, geo, v, r.l, light.position_range.xyz - p, light.source.x, ms) * r.radiance * shadow * micro_shadow(ao, dot(n, r.l));

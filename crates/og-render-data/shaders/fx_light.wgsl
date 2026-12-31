@@ -166,7 +166,7 @@ fn surface_look(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, look:
     var shadow = 1.0;
     if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, n, OFF_SURFACE); }
     let at = ShadeAt(p, n, n, v, frag, false, false, false);
-    let lit = surface_shade(s, at, StyleSun(brdf(s, n, v, l) * frame.light_color.rgb * shadow, 1.0), n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);
+    let lit = surface_shade(s, at, StyleSun(brdf(s, n, v, l) * frame.light_color.rgb * shadow, 1.0, 1.0), n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);
     var spec_s = s;
     spec_s.albedo = vec3<f32>(0.0);
     let spec = lit.specular + brdf(spec_s, n, v, l) * sun_radiance_at(p) * shadow;

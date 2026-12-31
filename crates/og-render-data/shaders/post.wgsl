@@ -20,6 +20,7 @@ struct Post {
   hdr: vec4<f32>,       // the HDR curves (post/display.rs `curve`): x headroom (0 SDR), y ACES's input scale
   flare: vec4<f32>,     // the lens flare (lens_flare.wgsl): x intensity (0 off), y 1 with the starburst, z its turn with the camera
   agx: vec4<f32>,       // AgX's look (post/display.rs `agx`): x contrast, y saturation, z input scale
+  night: vec4<f32>,     // rgb: the colour a night fades into, of luminance 1, w: how far its shade sinks (0: as lit)
 };
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
@@ -32,6 +33,15 @@ struct Post {
 fn exposure() -> f32 {
   return exposure_from(post.exposure, luminance);
 }
+
+// What moonlight shows on a pale surface, as the frame shows it, and how
+// bright a painted night's darkest shade is.
+const MOONLIT: f32 = 1.2;
+const NIGHT_FLOOR: f32 = 0.05;
+// The colour of a painted moonlight, of luminance 1, and how much of its own
+// colour a thing keeps in it.
+const MOON: vec3<f32> = vec3<f32>(1.1, 0.99, 0.83);
+const OWN_COLOR: f32 = 0.6;
 
 // The eye's night vision under auto exposure (Kirk and O'Brien,
 // "Perceptually Based Tone Mapping for Low-Light Conditions", 2011, in the
@@ -53,10 +63,22 @@ fn night_vision(c: vec3<f32>) -> vec3<f32> {
   // The pixel's luminance over the adapting one: `c` is it exposed by
   // the exposure the frame is shown with (ev.b).
   let over = log2(max(dot(c, LUMA), 1e-30)) - ev.b - adapting;
-  let rods_share = clamp(1.0 - over * 0.25, 0.0, 1.0);
-  let rods = dot(c, vec3<f32>(0.02, 0.55, 0.43));
-  let tint = vec3<f32>(0.78, 0.9, 1.15) / dot(vec3<f32>(0.78, 0.9, 1.15), LUMA);
-  return mix(c, rods * tint, night * rods_share);
+  let depth = post.night.w;
+  // (A painted night keeps its colour on what the moon lights too.)
+  let rods_share = clamp(1.0 - (over - 2.0 * depth) * 0.25, 0.0, 1.0);
+  // (Its reds stay as bright as they are, or a brick wall would go black.)
+  let rods = mix(dot(c, vec3<f32>(0.02, 0.55, 0.43)), dot(c, LUMA), 0.7 * depth);
+  // A painted night: shade falls away from the moonlight, which is pale and a
+  // little warm, the darkest of it stops at the night's own colour, and every
+  // thing keeps part of its own colour, so that walls, doors and leaves are
+  // told apart. (Between the two, not one times the other: shade is blue
+  // already.)
+  let lit = clamp(rods / MOONLIT, 1e-4, 1.0);
+  let sunk = rods * pow(lit, 0.8 * depth) + NIGHT_FLOOR * depth;
+  let own = min(c / max(dot(c, LUMA), 1e-30), vec3<f32>(3.0));
+  let light = mix(post.night.rgb, MOON, depth * smoothstep(0.25, 0.8, lit));
+  let hue = mix(light, own * mix(vec3<f32>(1.0), light, 0.35), OWN_COLOR * depth);
+  return mix(c, sunk * hue, night * rods_share);
 }
 
 fn tonemapped(uv: vec2<f32>) -> vec3<f32> {

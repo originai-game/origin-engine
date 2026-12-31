@@ -272,10 +272,12 @@ fn style_edge(t: f32) -> f32 {
 }
 
 // The sun on a surface under the style, and what the surface keeps of its
-// ambient light (the style's shadow darkness).
+// ambient light (the style's shadow darkness). `lit`: how far the sun reaches
+// it, 0 where `direct` is the style's shade alone.
 struct StyleSun {
   direct: vec3<f32>,
   keep: f32,
+  lit: f32,
 };
 
 // `shadow`: the sun's visibility; `aa`: style_edge of N·L. Lit: the BRDF,
@@ -310,6 +312,7 @@ fn style_sun_of(sunlit: vec3<f32>, s: Surface, n: vec3<f32>, l: vec3<f32>, shado
     lit = clamp((band - dark) / (1.0 - dark), 0.0, 1.0);
   }
   var o: StyleSun;
+  o.lit = lit;
   o.keep = 1.0 - frame.outline_style.y * (1.0 - lit);
   direct *= o.keep;
   if (frame.shadow_tint.w > 0.0) {

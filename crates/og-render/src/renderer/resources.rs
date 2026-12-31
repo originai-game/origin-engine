@@ -11,7 +11,7 @@ pub(crate) struct ShadowPassUniform {
     /// the scene's origin (`h.origin`, `origin.rs`).
     pub(crate) time: [f32; 4],
     /// y: the dither turn (`turn % 64` as f32), z: 1 where foliage stands at
-    /// rest (shadow_pass.wgsl).
+    /// rest, w: 1 under a toon style (shadow_pass.wgsl).
     pub(crate) params: [f32; 4],
     /// Shadows draw only the current deformation; motion history lives in Frame.
     pub(crate) foliage_wind: crate::foliage::FoliageWind,

@@ -151,6 +151,7 @@ impl PostPasses {
                 [f.intensity.max(0.0), f.starburst as u32 as f32, turn, 0.0]
             }),
             agx: super::super::display::agx(post.agx, hdr),
+            night: post.night.uniform(),
         };
         crate::traffic::write_buffer(queue, &self.post_buffer, 0, bytemuck::bytes_of(&uniform));
     }

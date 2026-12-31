@@ -16,7 +16,7 @@ struct ShadowPass {
   view_proj: mat4x4<f32>,
   light: vec4<f32>,       // xyz: the local light's position, w: its range (0: the sun or a map)
   time: vec4<f32>,        // x: the scene clock in seconds (the hooks' h.time), yzw: the scene's origin (h.origin)
-  params: vec4<f32>,      // x: caster slope bias, y: dither turn (turn % 64), z: 1 where foliage stands at rest (shadow_at_rest)
+  params: vec4<f32>,      // x: caster slope bias, y: dither turn (turn % 64), z: 1 where foliage stands at rest (shadow_at_rest), w: 1 under a toon style
   foliage_wind: array<vec4f, 8>, // current deformation only; FoliageWind
 };
 @group(0) @binding(0) var<uniform> shadow_pass: ShadowPass;
@@ -78,8 +78,10 @@ fn shadow_toward_light(world: vec3<f32>) -> vec3<f32> {
 // octaves round that pitch blended with the CDF of their sum kept
 // uniform. The threshold turns by the golden ratio with the frame's
 // dither turn, so under TAA the receivers' history averages the texels
-// into a shadow of that density, with no texture of its own. Derivatives
-// first: call it in uniform control flow.
+// into a shadow of that density, with no texture of its own. A toon style
+// draws a shadow or none, and its bands would make spots of the threshold:
+// there what lets most of the light through casts none. Derivatives first:
+// call it in uniform control flow.
 fn shadow_hashed(local: vec3<f32>, coverage: f32) -> bool {
   let pitch = max(length(dpdx(local)), length(dpdy(local)));
   let scale = log2(1.0 / max(pitch, 1e-9));
@@ -96,7 +98,8 @@ fn shadow_hashed(local: vec3<f32>, coverage: f32) -> bool {
   } else if (x > 1.0 - m) {
     h = 1.0 - (1.0 - x) * (1.0 - x) / (2.0 * m * (1.0 - m));
   }
-  let threshold = fract(clamp(h, 1e-6, 1.0) + 0.618034 * f32(shadow_dither_turn()));
+  let turned = fract(clamp(h, 1e-6, 1.0) + 0.618034 * f32(shadow_dither_turn()));
+  let threshold = select(turned, 0.5, shadow_pass.params.w > 0.5);
   return coverage < max(threshold, 1e-6);
 }
 
