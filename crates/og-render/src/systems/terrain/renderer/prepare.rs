@@ -158,7 +158,12 @@ impl TerrainRenderer {
             let mut albedo_key: KindKey = [None; MAX_TERRAIN_LAYERS];
             let mut normal_key: KindKey = [None; MAX_TERRAIN_LAYERS];
             let mut maps: MapsKey = [None; 2 * MAX_TERRAIN_LAYERS];
+            // Each layer's image's shape: its albedo's, else its normal map's.
+            let mut shapes = [[1; 2]; MAX_TERRAIN_LAYERS];
             for (i, l) in tlayers.iter().take(MAX_TERRAIN_LAYERS).enumerate() {
+                if let Some((view, ..)) = l.albedo.or(l.normal).and_then(&textures) {
+                    shapes[i] = lowest_terms([view.texture().width(), view.texture().height()]);
+                }
                 if let Some(h) = l.albedo {
                     let Some((_, revision, _)) = textures(h) else {
                         return Err(crate::RenderError::InvalidHandle(format!(
@@ -229,8 +234,8 @@ impl TerrainRenderer {
                         l.altitude_fade.max(0.0),
                         at(slices.normal),
                     ],
-                    offset: layer_offset(scene.frame.origin, l),
-                    ..layer_look(l, scene)
+                    offset: layer_offset(scene.frame.origin, l, shapes[i]),
+                    ..layer_look(l, shapes[i], scene)
                 };
             }
             let lay = data.layout;
@@ -834,8 +839,8 @@ pub(crate) fn world_box(model: Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
 
 /// A layer's `offset`: its uv at the scene's origin ([`uv_offset`]), w its
 /// displacement.
-pub(super) fn layer_offset(origin: Vec3, l: &crate::TerrainLayer) -> [f32; 4] {
-    let mut o = uv_offset(origin, l.tile);
+pub(super) fn layer_offset(origin: Vec3, l: &crate::TerrainLayer, [_, down]: [u32; 2]) -> [f32; 4] {
+    let mut o = uv_offset(origin, l.tile, f64::from(down));
     o[3] = if l.displacement.is_finite() {
         l.displacement
     } else {
@@ -844,13 +849,24 @@ pub(super) fn layer_offset(origin: Vec3, l: &crate::TerrainLayer) -> [f32; 4] {
     o
 }
 
-/// A layer's uv at the scene's origin, in f64 and without the whole
-/// repeats, so the layers sample the same texels wherever the origin is
-/// (`origin.rs`): zero at the world's zero.
-pub(in super::super) fn uv_offset(origin: Vec3, tile: f32) -> [f32; 4] {
+/// An image's width and height, divided by what divides both.
+fn lowest_terms([width, height]: [u32; 2]) -> [u32; 2] {
+    let (mut a, mut b) = (width.max(1), height.max(1));
+    while b > 0 {
+        (a, b) = (b, a % b);
+    }
+    [width.max(1) / a, height.max(1) / a]
+}
+
+/// A layer's uv (in `tile`s) at the scene's origin, in f64 and without the
+/// whole `repeat`s, so the layers sample the same texels wherever the origin
+/// is (`origin.rs`): zero at the world's zero. An image of `a` by `b` in
+/// lowest terms is `b / a` tiles long, so the fewest whole tiles in which it
+/// repeats both ways are `b`.
+pub(in super::super) fn uv_offset(origin: Vec3, tile: f32, repeat: f64) -> [f32; 4] {
     // The shader's own repeats per metre (`mapping.x`, f32).
     let k = f64::from(1.0 / tile.max(1e-3));
-    let at = |o: f32| (f64::from(o) * k).rem_euclid(1.0) as f32;
+    let at = |o: f32| (f64::from(o) * k).rem_euclid(repeat) as f32;
     [at(origin.x), at(origin.y), at(origin.z), 0.0]
 }
 
@@ -921,7 +937,7 @@ mod tests {
         let model1 =
             Mat4::from_translation(Vec3::new(128.0, 16.0, -64.0) - delta).to_cols_array_2d();
         let mut l1 = l0;
-        let uv = uv_offset(origin1, 4.0);
+        let uv = uv_offset(origin1, 4.0, 1.0);
         l1.offset = [uv[0], uv[1], uv[2], l0.offset[3]];
         l1.hex = [[0.1, 0.2, 0.3, 0.4]; 3];
         l1.hex_base = [[12, -34, 56, 78]; 2];
@@ -955,7 +971,7 @@ mod tests {
         };
         let mut beds = |toon| {
             scene.look.stylise.material.toon = toon;
-            [unsaid, said].map(|l| layer_look(&l, &scene).shape[2])
+            [unsaid, said].map(|l| layer_look(&l, [1, 1], &scene).shape[2])
         };
         assert_eq!(beds(false), [1.5, 2.0]);
         assert_eq!(beds(true), [0.0, 2.0]);

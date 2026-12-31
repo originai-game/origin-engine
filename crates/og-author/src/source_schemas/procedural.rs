@@ -184,7 +184,7 @@ pub struct SurfaceImages {
     /// glTF have it, when left out, or `down` as DirectX has it.
     pub normal_green: Option<NormalGreen>,
     /// The metres one repeat covers, across and up. A `file.model` part that wears the surface
-    /// needs it; a terrain layer has its own `tile`.
+    /// needs it; a terrain layer has its own `tile`, their width, and keeps the images' shape.
     pub size: Option<SurfaceSize>,
 }
 

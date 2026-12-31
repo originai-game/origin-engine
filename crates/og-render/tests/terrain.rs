@@ -952,3 +952,89 @@ fn a_layers_bumps_are_lit_from_the_side_a_materials_are() {
         .collect();
     assert!(wrong.is_empty(), "lit from the wrong side: {wrong:?}");
 }
+
+/// A layer's image that is not square lies on the ground in its own shape,
+/// and stays where it is when the scene's origin moves by whole tiles.
+#[test]
+#[ignore = "requires GPU"]
+fn a_layers_image_keeps_its_shape() {
+    use og_render::{Background, Camera, ColorSpace, Exposure, Mips, TerrainLayer, TextureData};
+    let mut renderer = og_render::Renderer::new_blocking(&og_render::RenderDesc {
+        width: SEEN,
+        height: SEEN,
+        ..Default::default()
+    })
+    .expect("renderer");
+    // The upper half of the image is white, the lower half black.
+    let mut seen = |[width, height]: [u32; 2], origin: Vec3| {
+        let mut scene = RenderScene::new();
+        let image = scene.add_texture(TextureData {
+            width,
+            height,
+            rgba: (0..width * height)
+                .flat_map(|at| {
+                    let v = if at / width < height / 2 { 255 } else { 0 };
+                    [v, v, v, 255]
+                })
+                .collect(),
+            color_space: ColorSpace::Srgb,
+            mips: Mips::Generate,
+        });
+        let handle = scene.add_terrain(TerrainData::flat(Vec2::splat(32.0), 33, 33));
+        scene.world.terrains.push(Terrain {
+            layers: vec![TerrainLayer {
+                albedo: Some(image),
+                roughness: 1.0,
+                tile: 4.0,
+                anti_tiling: 0.0,
+                macro_tint: 0.0,
+                macro_relief: 0.0,
+                ..Default::default()
+            }],
+            horizon_shadows: false,
+            transform: glam::Mat4::from_translation(-origin),
+            ..Terrain::new(handle)
+        });
+        scene.frame.origin = origin;
+        // 16 m of ground up the picture, -z at its top.
+        scene.frame.camera = Camera {
+            position: Vec3::Y * 8.0 - origin,
+            target: -origin,
+            up: Vec3::NEG_Z,
+            projection: og_render::Projection::Perspective {
+                fov_y_degrees: 90.0,
+            },
+            exposure: Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.atmosphere.fog = None;
+        scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+        scene.look.post.tonemap = og_render::Tonemap::None;
+        scene.look.post.bloom = None;
+        scene.look.post.gi = None;
+        scene.look.post.ao = None;
+        scene.lighting.light.direction_to_light = Vec3::Y;
+        for _ in 0..6 {
+            scene.frame.tick += 1;
+            renderer
+                .render_capture(&scene, &og_render::RenderTarget::Offscreen)
+                .expect("render");
+        }
+        let picture = renderer.read_offscreen().expect("capture");
+        // Whether the ground is white every metre, from z = -7.5 to 7.5.
+        (0..16)
+            .map(|m| {
+                let row = (m * 2 + 1) * SEEN / 32;
+                picture.pixels[((row * SEEN + SEEN / 2) * 4 + 1) as usize] > 60
+            })
+            .collect::<Vec<_>>()
+    };
+    // `tile` is 4 m, so the images are 4, 2 and 8 m long.
+    for (shape, half) in [([64, 64], 2.0), ([128, 64], 1.0), ([64, 128], 4.0)] {
+        let white = |m: i32| (f64::from(m) - 7.5).rem_euclid(2.0 * half) < half;
+        let expected: Vec<bool> = (0..16).map(white).collect();
+        for origin in [Vec3::ZERO, Vec3::new(4.0, 0.0, 4.0)] {
+            assert_eq!(seen(shape, origin), expected, "{shape:?} from {origin}");
+        }
+    }
+}

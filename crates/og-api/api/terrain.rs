@@ -450,7 +450,7 @@ pub struct TerrainLayerDesc {
     #[og::min(0.04)]
     #[og::max(1)]
     pub roughness: f32,
-    /// Metres per repeat of its textures.
+    /// Metres across one repeat of its textures, their width on the ground. An image that is not square keeps its shape: one of 2048 by 1024 texels is half as long as it is wide.
     #[og::default(4)]
     #[og::min(0.01)]
     #[og::max(1000)]
