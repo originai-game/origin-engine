@@ -389,14 +389,14 @@ export default og.game({ tick: 60, seed: 1, systems: [drive, follow], start(w) {
   })));
   const base = og.anim.stride(still!, first!, walk!, run!);
   const graph = must(og.anim.graph(w, {
-    clips: [...base.clips, ...anim.clips], params: [...base.params, 'air', 'blend', 'floor'],
+    clips: [...base.clips!, ...anim.clips], params: [...base.params!, 'air', 'blend', 'floor'],
     motions: {
       ...base.motions,
       leap: { kind: 'clip', clip: 'Jump_Start', looping: false },
       float: { kind: 'clip', clip: 'Jump_Loop' },
       land: { kind: 'clip', clip: 'Jump_Land', looping: false },
     },
-    layers: [...base.layers, { name: 'jump', entry: 'land', weightParam: 'blend', states: [
+    layers: [...base.layers!, { name: 'jump', entry: 'land', weightParam: 'blend', states: [
       { name: 'leap', motion: 'leap', duration: 0.44 },
       { name: 'float', motion: 'float' },
       { name: 'land', motion: 'land' },
