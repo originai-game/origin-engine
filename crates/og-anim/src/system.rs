@@ -30,7 +30,7 @@ use crate::graph::{GraphAsset, Interrupt, LayerMode, Motion};
 use crate::ik;
 use crate::machine::{LayerState, Phase};
 use crate::pose::{Binding, Blend, Dominance, Fired, Leaf, Pose, RootMotion, stepped};
-use crate::retarget::{FootPlants, HumanoidMap, TwistBone, share_twist, twist_bones};
+use crate::retarget::{FootPlants, Hand, HumanoidMap, TwistBone, share_twist, twist_bones};
 use crate::schema::*;
 use crate::scratch::AnimScratch;
 use crate::xform::{Trs, nlerp, rotation_arc, unit};
@@ -170,6 +170,15 @@ pub trait AnimationEnvironment: Send + Sync {
         _skeleton: &SkeletonAsset,
         _animated: &[Mat4],
     ) -> Option<Vec<Mat4>> {
+        None
+    }
+    /// What is drawn at and below `held`: the handle of each surface and its
+    /// place in the frame `held`'s own Transform is in.
+    fn held(&self, _ctx: &SystemContext<'_>, _held: Entity) -> Result<Vec<(u64, Mat4)>> {
+        Ok(Vec::new())
+    }
+    /// The triangles of a surface [`Self::held`] names.
+    fn surface(&self, _handle: u64) -> Option<Vec<[Vec3; 3]>> {
         None
     }
     /// A count that changes whenever [`Self::posed_nodes`] may answer
@@ -418,8 +427,9 @@ struct TwistRig {
     bones: Vec<TwistBone>,
     rest: Vec<Trs>,
     limits: BTreeMap<u32, JointLimit>,
+    hands: [Option<Hand>; 2],
     /// The fingers of each hand at ease.
-    hands: [Vec<(u32, Quat)>; 2],
+    ease: [Vec<(u32, Quat)>; 2],
 }
 
 /// Twist rigs by skeleton.
@@ -431,6 +441,10 @@ type TwistRoles = BTreeMap<(u64, u64, bool), Arc<Vec<u8>>>;
 
 /// Root motion setups by (skeleton, root node, mode).
 type RootMotions = BTreeMap<(u64, u32, u32), Arc<RootMotion>>;
+
+/// What a hand's grip is made from: its skeleton asset, and each thing with
+/// how far the hand closes on it and where its surfaces are.
+type GripKey = (u64, Vec<(f32, Vec<(u64, Mat4)>)>);
 
 /// Layer masks as node weights by (graph, layer, skeleton); `None` for a
 /// layer without a mask.
@@ -626,6 +640,8 @@ pub(crate) struct Shared {
     twist_roles: RwLock<TwistRoles>,
     roots: RwLock<RootMotions>,
     masks: RwLock<Masks>,
+    /// How each hand closes on what it holds, by skeleton entity and side.
+    grips: BTreeMap<(u64, usize), (GripKey, Vec<(u32, Quat)>)>,
     references: RwLock<References>,
     bound_graphs: RwLock<BTreeMap<(u64, u64, u32), Arc<prefetch::BoundGraph>>>,
     states: IdMap<u64, EntityState>,
@@ -671,7 +687,7 @@ impl Shared {
     fn bound(&self, skeleton: u64, asset: &SkeletonAsset, clip: &ClipAsset) -> Binding {
         let nodes = bind(asset, clip);
         let rig = self.twist_rig(skeleton, asset);
-        let hands = rig.hands.iter();
+        let hands = rig.ease.iter();
         Binding {
             hands: hands
                 .filter(|hand| !hand.iter().any(|(n, _)| nodes.contains(n)))
@@ -752,10 +768,14 @@ impl Shared {
         let rest = asset.model_space(&asset.rest_pose());
         let map = HumanoidMap::detect(asset);
         let bones = twist_bones(asset, &map, &rest);
+        let hands = map.hands(&rest);
+        let ease = (hands.each_ref())
+            .map(|h| h.as_ref().map_or(Vec::new(), |h| h.ease(asset, &rest)));
         let r = Arc::new(TwistRig {
             bones,
             limits: map.joint_limits(&rest),
-            hands: map.hands_at_ease(asset, &rest),
+            hands,
+            ease,
             rest,
         });
         write_cache(&self.twist_rigs)
@@ -1140,7 +1160,9 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .query(QueryDesc::new().read::<GaitLeg>())
         .query(QueryDesc::new().read::<PoseMorph>())
         .query(QueryDesc::new().read::<Stroke>())
-        .query(QueryDesc::new().read::<Fan>());
+        .query(QueryDesc::new().read::<Fan>())
+        .read::<BoneAttachment>()
+        .query(QueryDesc::new().read::<BoneAttachment>());
     let mut desc = desc;
     let step = match step {
         Some(st) => {
@@ -1943,6 +1965,83 @@ const GRAIN: usize = 64;
 /// legs of one takes some tens of microseconds.
 const HERD: usize = 4;
 
+/// The finger bones of every skeleton entity whose hands hold something.
+fn grips(
+    ctx: &SystemContext<'_>,
+    sh: &mut Shared,
+    attached: &[Entity],
+) -> Result<IdMap<u64, Arc<Vec<(u32, Quat)>>>> {
+    let mut out = IdMap::new();
+    let Some(env) = &sh.environment else {
+        return Ok(out);
+    };
+    let mut held: BTreeMap<(u64, usize), GripKey> = BTreeMap::new();
+    for &e in attached {
+        let a: BoneAttachment = ctx.get(e)?;
+        let Some(parent) = ctx.parent_of(e).filter(|_| a.grip > 0.) else {
+            continue;
+        };
+        let Some(s) = ctx.try_get::<Skeleton>(parent)? else {
+            continue;
+        };
+        let Some(asset) = sh.skeletons.get(&s.asset) else {
+            continue;
+        };
+        let Ok(node) = asset.resolve_bone(s.skin, &a.bone, a.node, true, "og.BoneAttachment")
+        else {
+            continue;
+        };
+        let rig = sh.twist_rig(s.asset, asset);
+        let Some(side) = (0..2).find(|&i| rig.hands[i].as_ref().is_some_and(|h| h.node == node))
+        else {
+            continue;
+        };
+        let things = env.held(ctx, e)?;
+        if !things.is_empty() {
+            let key = held.entry((parent.to_bits(), side));
+            let key = key.or_insert_with(|| (s.asset, Vec::new()));
+            key.1.push((a.grip.min(1.), things));
+        }
+    }
+    let mut last = std::mem::take(&mut sh.grips);
+    'hands: for ((e, side), key) in held {
+        let fingers = match last.remove(&(e, side)) {
+            Some((k, fingers)) if k == key => fingers,
+            _ => {
+                let asset = &sh.skeletons[&key.0];
+                let rig = sh.twist_rig(key.0, asset);
+                let hand = rig.hands[side].as_ref().expect("found above");
+                let at = rig.rest[hand.node as usize];
+                let at = Mat4::from_rotation_translation(at.rotation, at.translation);
+                // Of two things in a hand, it closes on the first it reaches.
+                let mut fingers = None;
+                for (grip, things) in &key.1 {
+                    let mut faces = Vec::new();
+                    for (handle, place) in things {
+                        // One still loading is asked for again.
+                        let Some(surface) = env.surface(*handle) else {
+                            continue 'hands;
+                        };
+                        let place = at * *place;
+                        faces.extend(
+                            (surface.iter()).map(|t| t.map(|p| place.transform_point3(p))),
+                        );
+                    }
+                    fingers = hand.closed_on(asset, &rig.rest, &faces, *grip);
+                    if fingers.is_some() {
+                        break;
+                    }
+                }
+                fingers.unwrap_or_default()
+            }
+        };
+        let all: &mut Arc<Vec<(u32, Quat)>> = out.entry(e).or_default();
+        Arc::make_mut(all).extend(&fingers);
+        sh.grips.insert((e, side), (key, fingers));
+    }
+    Ok(out)
+}
+
 fn run(
     ctx: &mut SystemContext<'_>,
     shared: &Mutex<Shared>,
@@ -1995,6 +2094,7 @@ fn run(
     let frames = ctx.parent_frames()?;
     let tick = ctx.time().tick;
     let mut sh = lock(shared);
+    let grips = grips(ctx, &mut sh, &entities(ctx, 18)?)?;
     let mut spare_states = std::mem::take(&mut sh.spare_states);
     let mut spare_outputs = std::mem::take(&mut sh.spare_outputs);
     let mut spare_scratches = std::mem::take(&mut sh.spare_scratches);
@@ -2022,6 +2122,9 @@ fn run(
                     ev.scratch = sc;
                 }
                 ev.step_default = step_default;
+                if let Some(g) = grips.get(&e.to_bits()) {
+                    ev.prefetched.grip = g.clone();
+                }
                 let dt = ctx.group_dt(groups.as_ref(), e, dt);
                 ev.work.dt = dt;
                 ev.work.step = match ev.work.state.skipped {

@@ -388,6 +388,11 @@ impl<'w> SystemContext<'w> {
         self.world.parent_of(child)
     }
 
+    /// `root` and all below it by og.Parent, like [`Self::parent_of`].
+    pub fn descendants_of(&self, root: Entity) -> Vec<Entity> {
+        self.world.descendants_of(root)
+    }
+
     /// The component types `e` has (archetype membership, not component
     /// data, so no declaration is needed). `DeadHandle` for a dead entity.
     pub fn components_of(&self, e: Entity) -> Result<Vec<SchemaId>> {

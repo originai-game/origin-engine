@@ -175,6 +175,11 @@ pub struct BoneAttachment {
     pub bone: str<64>,
     /// Whether to inherit the bone's scale; defaults to false (orthonormalizes the bone basis to strip Mixamo/FBX 0.01 cm rig scale).
     pub inheritScale: bool,
+    /// On a person's leftHand or rightHand: how far the fingers close on what hangs there, 0 at ease, 1 until each meets its mesh. The thing stays where og.Transform has it: only fingers move. One out of the fingers' reach (a watch, a tray on the palm) leaves them at ease; a clip that moves the fingers itself keeps them.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::default(1)]
+    pub grip: f32,
 }
 
 /// Plays a clip on a model on the GPU, for crowds: on an entity with og.Model and no og.Skeleton (which og.anim would pose on the CPU), the model is drawn skinned by `clip` baked into joint palettes, shared by every entity playing that clip on that skeleton. Nothing reads the pose (no markers, root motion, IK, blendshapes or joint attachments).
