@@ -1,5 +1,5 @@
-import { For, Show, Text, View, usePart } from "@origingame/engine/ui";
-import { InputGlyph } from "./input-glyph";
+import { For, Show, Text, View, usePart, useRead } from "@origingame/engine/ui";
+import { InputGlyph, hasKey } from "./input-glyph";
 
 /** One hint of a `KeyHints` row: an input and what it does. */
 export interface KeyHint {
@@ -29,7 +29,8 @@ export interface KeyHintsProps {
 /**
  * A row of input hints, each a key cap and what it does. The caps follow the
  * device last used and the player's rebinding, so a hint never names a key
- * in its text. On touch a hint of an action is its words alone.
+ * in its text. On touch it leaves out the actions no key is pressed for: `Hud`
+ * puts those under the thumbs (`move`, `look`, `actions`).
  *
  * ```tsx
  * <KeyHints class="absolute bottom-6 end-6" hints={[
@@ -42,22 +43,26 @@ export interface KeyHintsProps {
  */
 export function KeyHints(props: KeyHintsProps) {
   const look = usePart("key-hints", () => props.part);
+  const keyed = useRead((world) => props.hints.map((h) => !h.action || hasKey(world, h.action)));
+  const hints = () => props.hints.filter((_, i) => keyed()?.[i]);
   return (
-    <View
-      frame={look().frame}
-      feedback={look().feedback}
-      class={`pointer-events-none max-w-full ${props.direction === "column" ? "flex-col items-start gap-y-1.5" : "flex-row flex-wrap items-center gap-x-5 gap-y-1.5"} ${look().class} ${props.class ?? ""}`}
-    >
-      <For each={props.hints} key={(h) => `${h.action ?? ""}/${h.keyLabel ?? ""}/${h.label}`}>
-        {(h) => (
-          <View class="flex-row items-center gap-x-1.5">
-            <Show when={!!h().keyLabel || !!h().action}>
-              <InputGlyph action={h().action} keyLabel={h().keyLabel} size={props.size ?? "sm"} part={props.keyPart} />
-            </Show>
-            <Text class={look().piece("label")}>{h().label}</Text>
-          </View>
-        )}
-      </For>
-    </View>
+    <Show when={hints().length > 0}>
+      <View
+        frame={look().frame}
+        feedback={look().feedback}
+        class={`pointer-events-none max-w-full ${props.direction === "column" ? "flex-col items-start gap-y-1.5" : "flex-row flex-wrap items-center gap-x-5 gap-y-1.5"} ${look().class} ${props.class ?? ""}`}
+      >
+        <For each={hints()} key={(h) => `${h.action ?? ""}/${h.keyLabel ?? ""}/${h.label}`}>
+          {(h) => (
+            <View class="flex-row items-center gap-x-1.5">
+              <Show when={!!h().keyLabel || !!h().action}>
+                <InputGlyph action={h().action} keyLabel={h().keyLabel} size={props.size ?? "sm"} part={props.keyPart} />
+              </Show>
+              <Text class={look().piece("label")}>{h().label}</Text>
+            </View>
+          )}
+        </For>
+      </View>
+    </Show>
   );
 }

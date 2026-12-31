@@ -144,7 +144,7 @@ pub fn attach(
 ) -> Result<Void> {
 }
 
-/// Define a view's actions (og.input.defineAction): `rig.move`, two axes over WASD, the left stick and the d-pad (side-2d: the arrows too); and except for side-2d `rig.look`, two axes that aim (top-down-2d, isometric-2.5d: the arrows and the right stick) or turn the camera (third-person-3d, first-person-3d: the mouse's movement, the right stick ×12 and the arrows ×10, up-positive). Define the game's own actions after it.
+/// Define a view's actions (og.input.defineAction): `rig.move`, two axes over WASD, the left stick and the d-pad (side-2d: the arrows too); and except for side-2d `rig.look`, two axes that aim (top-down-2d, isometric-2.5d: the arrows and the right stick) or turn the camera (third-person-3d, first-person-3d: the mouse's movement, the right stick ×12 and the arrows ×10, up-positive). Define the game's own actions after it. None of them is bound on touch: `<Hud move="rig.move" look="rig.look" />` puts the stick and the camera's drag under the thumbs there and draws nothing elsewhere. `<KeyHints hints={[{ action: "rig.move", label: t("hint.move") }]} />` tells the player the keys, those of the device in hand; a string that names them is wrong on every other one.
 #[og::aliases("rig input, movement bindings, WASD, move action, look action")]
 #[og::host(false)]
 #[og::returns("Refused as og.input.defineAction refuses.")]

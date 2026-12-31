@@ -35,8 +35,8 @@ export interface HudAction {
 }
 
 export interface HudProps {
-  /** The game's screen stack: the HUD is up while its top screen's rule says `hud`, and takes touches only while the world runs. */
-  stack: ScreenStack<string>;
+  /** The game's screen stack: the HUD is up while its top screen's rule says `hud`, and takes touches only while the world runs. A game with no other screen leaves it out: the HUD is always up. */
+  stack?: ScreenStack<string> | undefined;
   /** The top start corner. Everything given to a place shares one flow and never covers its neighbour. */
   topStart?: (() => UiChild) | undefined;
   /** The middle of the top edge: a boss, a timer, a compass. */
@@ -89,12 +89,14 @@ const FADE = "transition-opacity duration-200 starting:opacity-0 exit:opacity-0"
  * Also known as: HUD layout, HUD zones, HUD regions, heads-up display, safe area layout, touch controls layout, skill bar, action bar, ultrawide HUD
  */
 export function Hud(props: HudProps): UiChild {
-  const names = useStore(props.stack.stores(useWorld()).stack);
+  const stack = props.stack;
+  const names = stack && useStore(stack.stores(useWorld()).stack);
+  const state = () => (stack ? stack.hud(names!()) : "live");
   const touch = useRead((world) => og.input.device(world) === "touch");
   const viewport = useViewport();
   const narrow = () => viewport().width < 600;
   const small = () => narrow() || viewport().height < 480;
-  const live = () => props.stack.hud(names()) === "live";
+  const live = () => state() === "live";
   const actions = () => {
     const all = typeof props.actions === "function" ? props.actions() : (props.actions ?? []);
     return all.filter((a) => a.only === undefined || (a.only === "touch") === touch());
@@ -121,7 +123,7 @@ export function Hud(props: HudProps): UiChild {
   const side = "flex-1 flex-col gap-y-2";
   const place = `flex-col gap-y-2 ${FADE}`;
   return (
-    <Show when={props.stack.hud(names()) !== "hidden"}>
+    <Show when={state() !== "hidden"}>
       <View class={`absolute inset-0 pointer-events-none ${FADE} ${props.class ?? ""}`}>
         <SafeFrame>
           {props.children}
