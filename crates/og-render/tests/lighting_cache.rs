@@ -1414,3 +1414,96 @@ fn a_turned_rooms_reflection_stays_in_its_walls() {
         "{inside:?} inside, {beside:?} beside"
     );
 }
+
+/// Facing away from a low sun, the first band alone can exceed the mean.
+/// An open field limits that band, but must not tint the reflected sky.
+/// Where brown walls hide the same sky, the reflection takes their colour.
+#[test]
+#[ignore = "requires GPU"]
+fn a_mirror_opposite_a_bright_sun_takes_the_colour_of_sky_or_shelter() {
+    let mut sky = og_render::EquirectIrradiance::new(64, 32);
+    let mut texels = Vec::new();
+    for y in 0..32 {
+        let mut row = [[0.2, 0.3, 0.4]; 64];
+        if (15..=16).contains(&y) {
+            row[15..17].fill([400.0, 200.0, 50.0]); // -Z
+        }
+        sky.add_row(y, row.as_flattened());
+        texels.extend(row.map(og_render::rgb9e5));
+    }
+    let sh = sky.finish();
+    let mut scene = RenderScene::new();
+    let map = scene
+        .add_environment_equirect(
+            og_render::EnvironmentEquirect {
+                width: 64,
+                height: 32,
+                size: 64,
+                texels,
+            },
+            sh,
+        )
+        .unwrap();
+    scene.lighting.environment_map = Some(og_render::EnvironmentMap {
+        map,
+        rotation: 0.0,
+        background_intensity: 1.0,
+        blend: None,
+    });
+    scene.lighting.environment.intensity = 1.0;
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    scene.look.post.bloom = None;
+    scene.look.post.tonemap = Tonemap::None;
+    scene.frame.camera = Camera {
+        position: Vec3::Z * 3.0,
+        target: Vec3::ZERO,
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::new(4.0, 4.0, 0.1)));
+    let metal = scene.add_material(Material {
+        metallic: 1.0,
+        roughness: 0.08,
+        ..Default::default()
+    });
+    scene.add_instance(slab, metal, Mat4::IDENTITY);
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut reflected = |scene: &RenderScene| {
+        renderer
+            .render_capture(scene, &RenderTarget::Offscreen)
+            .unwrap();
+        renderer.read_offscreen().unwrap().pixels.as_chunks::<4>().0[32 * 64 + 32]
+    };
+    let sky = reflected(&scene);
+    let probe = std::array::from_fn(|i| {
+        let mean = sh[0][i] * 0.282_095;
+        [0.0, 0.0, (sh[2][i] * 0.488_603).max(-mean), mean]
+    });
+    scene.lighting.baked.volumes.push(og_render::ProbeVolume {
+        min: Vec3::splat(-4.0),
+        max: Vec3::splat(4.0),
+        counts: [5; 3],
+        probes: vec![probe; 125].into(),
+    });
+    let open = reflected(&scene);
+    assert!(
+        sky[0] > 20 && (0..3).all(|i| sky[i].abs_diff(open[i]) < 4),
+        "sky {sky:?}, field {open:?}"
+    );
+
+    // Dim warm light from every direction, well below the sky's mean.
+    let walls = [0.16, 0.04, 0.01].map(|v| [0.0, 0.0, 0.0, v]);
+    scene.lighting.baked.volumes[0].probes = vec![walls; 125].into();
+    let [red, green, blue, _] = reflected(&scene);
+    assert!(
+        red > green && green > blue && red > blue.saturating_mul(2),
+        "brown room under blue sky {sky:?} reflected [{red}, {green}, {blue}]"
+    );
+}

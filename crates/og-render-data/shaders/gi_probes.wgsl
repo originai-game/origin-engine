@@ -64,11 +64,9 @@ fn gi_ambient_from(env: vec3<f32>, s: GiSample, n: vec3<f32>) -> vec3<f32> {
 
 // What a surface reflects along r of the light the reflection probes leave
 // to the sky (`sky`, prefiltered to its roughness, at the environment's
-// intensity, `left` of it), where the field's `s` reaches: the field's own light along r
-// (its irradiance over π, the scene and the sky it sees there, as blurred
-// as a cosine lobe), sharpened by the sky's own detail at this roughness
-// (the prefiltered sky over the sky's light along r, per channel; 1 where
-// the sky is dark beside the field). So a mirror in the open reflects the
+// intensity, `left` of it), where the field's `s` reaches: the sky through
+// the field's occlusion, plus the light the field sees beyond what the
+// sky can supply. So a mirror in the open reflects the
 // sky, one under a roof the dim underside, and one in a lamp-lit room the
 // room's light, not the black of the night outside. A reflection probe's
 // capture already holds what stands around it: this replaces the sky's
@@ -94,9 +92,19 @@ fn gi_reflected_sky(sky: vec3<f32>, left: f32, r: vec3<f32>, s: GiSample) -> vec
   let ground = max(gi_eval(s, -up) - over, vec3<f32>(0.0));
   // A half space of radiance L sends (1 - cos) / 2 of it to a cosine lobe turned from its middle.
   let darker = max(sky_below(r.y) * frame.params.x - ground * (0.5 - 0.5 * r.y), vec3<f32>(0.0));
-  let sky_e = max(mean + sky_linear(r) * frame.params.x - darker * gi_open_sky(s), vec3<f32>(0.0));
-  // (A share of the field's light the sky does not send: none in the open, or its reflection dims.)
-  let floor = vec3<f32>(0.05 * max(dot(field - sky_e, LUMA), 0.0) + 1e-20);
-  let detail = min((sky / left + floor) / (sky_e + floor), vec3<f32>(4.0));
-  return mix(sky, field * detail * left, s.w);
+  let open = gi_open_sky(s);
+  // Opposite a bright sun the sky's first band can cancel its mean at a
+  // different angle in each channel. The probes limit that band (gi_blend),
+  // the sky doesn't. Estimate one visibility for all colours and fall back
+  // to overhead visibility as the directional estimate loses its signal.
+  let expected = max(dot(mean + sky_linear(r) * frame.params.x - darker * open, LUMA), 0.0);
+  let light = dot(field, LUMA);
+  let reference = max(max(expected, dot(mean, LUMA)), 1e-20);
+  let visibility = (min(light, expected) + (reference - expected) * open) / reference;
+  // In shelter even a dim field carries the walls' colour. Give it the
+  // sky's luminance (already scaled by left) before blending the two hues.
+  let inv_light = 1.0 / max(light, 1e-20);
+  let sheltered = field * (dot(sky, LUMA) * inv_light);
+  let local = field * (1.0 - saturate(reference * inv_light));
+  return mix(sky, mix(sheltered, sky, visibility) * visibility + local * left, s.w);
 }
