@@ -5,6 +5,11 @@
 // - useRecord, useResource and useRead: the world as a component reads it for each frame drawn
 // - og.platform.submitBest's improvement rule, and that it never replaces a better stored best
 import { beforeAll, expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { testTempDir } from "./support/temp.ts";
+import { cookProject } from "./support/og-bin.ts";
 import { defineResource, defineSystem, f64, og } from "@origingame/engine";
 import type { Entity, RigView, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
@@ -38,6 +43,53 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
 function start(game: unknown): Engine {
   return must(createEngine(game as GameToken));
 }
+
+test("a library pair turns in the lead's frame and uses the lead's legs for spacing", () => {
+  const root = testTempDir("pair-");
+  const assets = fileURLToPath(new URL("../../../tests/fixtures/motion/assets/", import.meta.url));
+  try {
+    mkdirSync(join(root, "assets"));
+    mkdirSync(join(root, "content"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/main.ts"), "export {};");
+    writeFileSync(join(root, "og-project.json"), '{"engine":"0.1.1"}');
+    writeFileSync(join(root, "project.ts"), `import { defineProject } from "@origingame/engine/author"; export default defineProject({ name: "Pair", id: "pair", entry: "src/main.ts" });`);
+    for (const file of ["strider.glb", "stout.glb", "pair.gltf"]) {
+      if (file.endsWith(".glb")) copyFileSync(join(assets, "models", file), join(root, "assets", file));
+      writeFileSync(join(root, "content", file.split(".")[0] + ".ts"), `import { file } from "@origingame/engine/author"; export default file.import({kind:"model",source:"assets/${file}"});`);
+    }
+    const bytes = new Uint8Array(readFileSync(join(assets, "anims/humanoid-clips.glb")));
+    const end = 20 + new DataView(bytes.buffer).getUint32(12, true);
+    const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, end)));
+    gltf.buffers[0].uri = "pair.bin";
+    writeFileSync(join(root, "assets/pair.bin"), bytes.subarray(end + 8));
+    gltf.animations[0].extras = { placement: { startYawDegrees: 30, relativeYawDegrees: 0, offsetXMeters: 0, offsetZMeters: 0 } };
+    const placement = { startYawDegrees: -15, relativeYawDegrees: -45, offsetXMeters: 3, offsetZMeters: -2 };
+    gltf.animations[1].extras = { placement: { ...placement, offsetXMeters: "bad" } };
+    writeFileSync(join(root, "assets/pair.gltf"), JSON.stringify(gltf));
+    expect(() => cookProject(root, root)).toThrow(/run.*placement.offsetXMeters/);
+    gltf.animations[1].extras = { placement };
+    writeFileSync(join(root, "assets/pair.gltf"), JSON.stringify(gltf));
+    cookProject(root, root);
+    const engine = must(createEngine(og.game({}) as unknown as GameToken, { root }));
+    try {
+      const w = engine.world;
+      const actors = ["strider", "stout"].map((model, i) => {
+        const actor = must(w.spawn({ name: model }));
+        must(w.insert(actor, og.Skeleton, { asset: must(og.load.animation(w, `base/${model}`)).skeleton }));
+        return { actor, id: i ? "base/pair#run" : "base/pair#walk" };
+      });
+      must(og.anim.playGroup(w, { actors, position: { x: 4, y: 0, z: 7 }, heading: Math.PI / 3, footIk: false }));
+      const partner = must(w.get(actors[1]!.actor, og.Transform));
+      // Lead faces +X. Leg lengths: source 0.90, lead 1.14, partner 0.62 metres.
+      expect(partner.position.x).toBeCloseTo(4 - 2 * 1.14 / 0.9, 5);
+      expect(partner.position.z).toBeCloseTo(7 - 3 * 1.14 / 0.9, 5);
+      expect(og.transform.heading(partner.quaternion)).toBeCloseTo(Math.PI / 4, 5);
+      must(engine.advance(1));
+      for (const { actor } of actors) expect(must(w.get(actor, og.AnimationPlayer)).time).toBeCloseTo(1 / 60, 6);
+    } finally { engine.destroy(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 function played(view: RigView): Engine {
   return start(og.game({

@@ -661,11 +661,19 @@ pub(crate) fn validate_attachment_edit(
 
 /// A clip as og.load.animation, og.anim.retarget and og.anim.mirror answer it.
 fn clip_info(h: u64, c: &ClipAsset) -> ClipInfo {
+    let p = c.placement;
     ClipInfo {
         clip: h,
         name: c.name.clone(),
         duration: c.duration,
         markers: c.events.iter().map(|e| e.name.clone()).collect(),
+        placement: (p.scale > 0.).then_some(wire::ClipPlacement {
+            start_yaw: p.start_yaw,
+            relative_yaw: p.relative_yaw,
+            offset: glam::Vec3::new(p.offset_x, 0., p.offset_z),
+            velocity: glam::Vec3::new(p.velocity_x, 0., p.velocity_z),
+            scale: p.scale,
+        }),
     }
 }
 

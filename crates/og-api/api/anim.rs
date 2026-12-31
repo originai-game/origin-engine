@@ -23,6 +23,7 @@
         stateName,
         clip,
         libraryClip,
+        playGroup,
         ClipInfo,
         Animation,
         GraphDesc,
@@ -133,7 +134,7 @@ pub struct Skeleton {
     /// Which of the asset's skins the joint palette is for (glTF skin index).
     #[og::min(0)]
     pub skin: u32,
-    /// Root motion extraction: off (the root's xz travel is held in place and the entity stays), planar (xz travel and yaw move og.Transform) or full.
+    /// Off holds XZ in place for controller-owned travel. Planar extracts XZ and yaw, including an in-place clip's recorded velocity. Full extracts the animated 3D motion.
     pub rootMotion: RootMotion,
     /// Apply extracted motion to Transform or to the CharacterController sweep. Controller mode requires that component.
     pub rootMotionMode: RootMotionMode,
@@ -1270,6 +1271,20 @@ pub struct AnimationEvent {
     pub dominant: bool,
 }
 
+/// Recorded horizontal motion, scaled to this rig.
+pub struct ClipPlacement {
+    /// First hip heading in radians about +Y.
+    pub startYaw: f32,
+    /// Turn from the lead in radians.
+    pub relativeYaw: f32,
+    /// Hip offset in the lead's frame in metres.
+    pub offset: Vector3,
+    /// In-place travel in recording axes, metres per second at playback rate one.
+    pub velocity: Vector3,
+    /// Target to recording leg length ratio, one on the source.
+    pub scale: f32,
+}
+
 /// One clip of a loaded animation.
 pub struct ClipInfo {
     /// Its handle, what AnimationPlayer.clip takes.
@@ -1281,6 +1296,8 @@ pub struct ClipInfo {
     pub duration: f32,
     /// Its markers' names, in time order.
     pub markers: List<String>,
+    /// Null without recorded placement. Use placement.velocity to match a controller to an in-place loop.
+    pub placement: Option<ClipPlacement>,
 }
 
 /// What og.load.animation registered from a model's `#anim` blob.
@@ -1762,7 +1779,7 @@ pub fn humanoid(
 /// A single animation from a cooked library, adapted to a loaded character.
 #[og::desc]
 pub struct LibraryClipDesc {
-    /// Exact `<model>#<clip>` from `og api find --kind animation`. The model ID selects the library and variant, even when names match.
+    /// Exact `<model>#<clip>` from an imported model or the shipped pack.
     pub id: String,
     /// The character's og.load.animation skeleton.
     pub target: SkeletonAsset,
@@ -1771,7 +1788,7 @@ pub struct LibraryClipDesc {
     pub footIk: bool,
 }
 
-/// Load one library clip by ID and adapt it to target, using each model's animation.rig or automatic humanoid detection. Shares og.anim.retarget's cache. No animation.libraries import needed. An arm or leg joint not recognised in the library's skeleton stays still, and the log names it: name it in a file.rig. A travelling clip still needs Skeleton.rootMotion and rootJoint set for extraction.
+/// For whole-body actions search the asset library first, then `og api find --kind animation` for the shipped pack. Use file.move for uncovered gestures, hands and props. Adapts a clip to target with og.anim.retarget's cache and rig detection. Set Skeleton.rootMotion to planar and rootJoint to the hips for travel.
 #[og::returns("A ClipInfo for AnimationPlayer or a graph. Refused for missing assets, absent or ambiguous clip names, or incompatible skeletons.")]
 pub fn libraryClip(
     /// The world that owns both models.
@@ -1779,6 +1796,40 @@ pub fn libraryClip(
     /// Library clip ID, target skeleton and foot IK choice.
     desc: LibraryClipDesc,
 ) -> Result<ClipInfo> {
+}
+
+/// One actor with a Skeleton and Transform in the group's space.
+pub struct ActionActor {
+    /// The actor entity.
+    pub actor: Entity,
+    /// Library `<model>#<clip>` for this part of the recording.
+    pub id: String,
+}
+
+/// One recording played by one or more actors.
+pub struct GroupAction {
+    /// Lead first, then partners from the same recording.
+    pub actors: List<ActionActor>,
+    /// Ground point under the lead's hips in the actors' shared parent space.
+    pub position: Vector3,
+    /// Turn the entire recording about +Y in radians. Zero keeps its original heading.
+    pub heading: f32,
+    /// True for standing and running, false for throws, flips and falls.
+    pub footIk: bool,
+    /// Repeat all clips. Defaults to false.
+    #[og::optional]
+    pub r#loop: bool,
+}
+
+/// Place actors hip to hip at the lead's scale, enable planar root motion and start their AnimationPlayers together. Keeps each Skeleton's rootMotionMode. Call before ticking, with library clips that carry placement.
+#[og::host(false)]
+#[og::returns("Clips in actor order. Refused for duplicate actors, missing placement or missing hip joints.")]
+pub fn playGroup(
+    /// World containing the actors.
+    world: World,
+    /// Actors, placement and foot correction.
+    action: GroupAction,
+) -> Result<List<ClipInfo>> {
 }
 
 /// A clip made for one skeleton, to play on another (other proportions, rest pose or bone names).
