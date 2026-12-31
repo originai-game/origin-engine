@@ -862,6 +862,135 @@ fn a_surface_cooks_to_the_maps_the_runtime_makes() {
     }
 }
 
+/// `file.surface` composes its three textures from image files: their shape kept, square or not,
+/// each channel from the map it is said to hold, smaller maps brought to the largest, and a normal
+/// map whose green points down turned up.
+#[test]
+fn a_surface_cooks_from_the_images_of_its_maps() {
+    let temp = crate::temp::TempDir::new("og-cook-scan");
+    let root = temp.as_path();
+    crate::init_project(root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "project.ts",
+        "import {defineProject} from '@origingame/engine/author';\n\
+         export default defineProject({id:'scan',name:'scan',entry:'src/main.ts'});\n",
+    );
+    write("src/main.ts", "export {};\n");
+    std::fs::create_dir_all(root.join("assets/rock")).unwrap();
+    // The left half of each map differs from the right one.
+    let save = |name: &str, (w, h): (u32, u32), left: [u8; 3], right: [u8; 3]| {
+        image::RgbImage::from_fn(w, h, |x, _| {
+            image::Rgb(if x < w / 2 { left } else { right })
+        })
+        .save(root.join("assets/rock").join(name))
+        .unwrap();
+    };
+    save("color.png", (128, 64), [200, 40, 40], [40, 40, 200]);
+    save("normal.png", (128, 64), [128, 200, 230], [128, 60, 230]);
+    save("packed.png", (128, 64), [250, 60, 10], [100, 180, 220]);
+    save("small.png", (64, 32), [90; 3], [220; 3]);
+    save("square.png", (64, 64), [90; 3], [220; 3]);
+    // Displacement as it is usually saved: an EXR of one channel.
+    {
+        use exr::prelude::*;
+        let depth = SpecificChannels::build()
+            .with_channel("Y")
+            .with_pixel_fn(|p: Vec2<usize>| {
+                (if p.x() < 32 {
+                    90f32 / 255.0
+                } else {
+                    220.0 / 255.0
+                },)
+            });
+        (Image::from_channels((64, 32), depth).write())
+            .to_file(root.join("assets/rock/depth.exr"))
+            .unwrap();
+    }
+    let surface = |fields: &str| {
+        write(
+            "content/rock.ts",
+            &format!(
+                "import {{file}} from '@origingame/engine/author';\nexport default file.surface({{{fields}}});\n"
+            ),
+        );
+        match og_cook::cook_project(root, &og_cook::CookOptions::default()) {
+            Ok(report) if report.ok() => Ok(()),
+            Ok(report) => Err(format!("{:?}", report.errors())),
+            Err(e) => Err(e.to_string()),
+        }
+    };
+    // The texels a quarter in from the left and from the right.
+    let texels = |id: &str| {
+        let bundle = og_bundle::runtime::Bundle::open(&root.join("cooked")).unwrap();
+        let t = bundle.load_texture(id).unwrap().to_texture_data().unwrap();
+        assert_eq!((t.width, t.height), (128, 64), "{id}");
+        [32, 96].map(|x| {
+            let at = (32 * t.width as usize + x) * 4;
+            [0, 1, 2, 3].map(|c| i32::from(t.rgba[at + c]))
+        })
+    };
+    let near = |id: &str, got: [[i32; 4]; 2], want: [[i32; 4]; 2], channels: usize| {
+        for (got, want) in got.iter().zip(&want) {
+            for c in 0..channels {
+                assert!(
+                    (got[c] - want[c]).abs() <= 12,
+                    "{id}: {got:?}, not {want:?}"
+                );
+            }
+        }
+    };
+
+    surface(
+        "maps:{color:'assets/rock/color.png',normal:'assets/rock/normal.png',\
+         roughness:'assets/rock/packed.png',metalness:'assets/rock/packed.png',\
+         occlusion:'assets/rock/small.png',height:'assets/rock/depth.exr'},normalGreen:'down'",
+    )
+    .unwrap();
+    let color = texels("base/rock");
+    near("color", color, [[200, 40, 40, 90], [40, 40, 200, 220]], 4);
+    let normal = texels("base/rock#normal");
+    near("normal", normal, [[128, 55, 0, 0], [128, 195, 0, 0]], 2);
+    let orm = texels("base/rock#orm");
+    near("orm", orm, [[90, 60, 10, 0], [220, 180, 220, 0]], 3);
+
+    // An image changed is cooked again. Green is up, and no metal, when nothing says otherwise.
+    save("normal.png", (128, 64), [128, 60, 230], [128, 200, 230]);
+    surface(
+        "maps:{color:'assets/rock/color.png',normal:'assets/rock/normal.png',\
+         roughness:'assets/rock/packed.png'}",
+    )
+    .unwrap();
+    let normal = texels("base/rock#normal");
+    near("normal", normal, [[128, 60, 0, 0], [128, 200, 0, 0]], 2);
+    let orm = texels("base/rock#orm");
+    near("orm", orm, [[255, 60, 0, 0], [255, 180, 0, 0]], 3);
+
+    for (fields, said) in [
+        (
+            "maps:{color:'assets/rock/color.png',height:'assets/rock/square.png'}",
+            ["assets/rock/square.png", "one shape"],
+        ),
+        (
+            "maps:{color:'assets/rock/color.png'},pattern:'stone',relief:0.01",
+            ["maps", "pattern"],
+        ),
+        (
+            "maps:{normal:'assets/rock/normal.png'}",
+            ["/maps", "color is missing"],
+        ),
+    ] {
+        let refused = surface(fields).unwrap_err();
+        for said in said {
+            assert!(refused.contains(said), "{said}: {refused}");
+        }
+    }
+}
+
 /// A model's material wears a `file.surface` at its real size: a repeat every `size` metres on a
 /// box whose uvs are 0 to 1 a face, and its own images one every `tile`. A rock of no named
 /// material is stone, with maps.
@@ -915,6 +1044,18 @@ fn a_model_wears_a_surface_in_metres_and_a_bare_rock_is_stone() {
             "{{name:'wall',input:{{kind:'material',desc:{{map:'assets/scan.png',tile:[0.5,0.25]}}}}}},{block}"
         ),
     );
+    write(
+        "content/photo.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.surface({maps:{color:'assets/scan.png'},size:{x:0.5,y:0.25}});\n",
+    );
+    model(
+        "content/photographed.ts",
+        wall,
+        &format!(
+            "{{name:'wall',input:{{kind:'material',desc:{{surface:ref('base/photo')}}}}}},{block}"
+        ),
+    );
     model(
         "content/rock.ts",
         "",
@@ -933,7 +1074,10 @@ fn a_model_wears_a_surface_in_metres_and_a_bare_rock_is_stone() {
     let id = |t: Option<usize>| m.textures[t.expect("a map")].id.as_str();
     assert_eq!(id(m.materials[0].base_color_texture), "base/wall");
     assert_eq!(id(m.materials[0].normal_texture), "base/wall#normal");
-    for m in [&m, &bundle.load_model("base/scan").unwrap()] {
+    let photographed = bundle.load_model("base/photographed").unwrap();
+    let color = photographed.materials[0].base_color_texture.expect("a map");
+    assert_eq!(photographed.textures[color].id, "base/photo");
+    for m in [&m, &photographed, &bundle.load_model("base/scan").unwrap()] {
         let uvs: Vec<_> = (m.primitives[0].vertices.iter())
             .map(|v| glam::Vec2::from(v.uv))
             .collect();
@@ -972,6 +1116,23 @@ fn a_model_wears_a_surface_in_metres_and_a_bare_rock_is_stone() {
         Err(e) => e.to_string(),
     };
     assert!(refused.contains("brings every map"), "{refused}");
+    model(
+        "content/block.ts",
+        wall,
+        &format!(
+            "{{name:'wall',input:{{kind:'material',desc:{{surface:ref('base/wall')}}}}}},{block}"
+        ),
+    );
+    write(
+        "content/photo.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.surface({maps:{color:'assets/scan.png'}});\n",
+    );
+    let refused = match og_cook::cook_project(root, &og_cook::CookOptions::default()) {
+        Ok(report) => format!("{:?}", report.errors()),
+        Err(e) => e.to_string(),
+    };
+    assert!(refused.contains("'base/photo' has no `size`"), "{refused}");
 
     // A cooked vertex cannot hold a colour past 1: said, not cut off.
     model(
