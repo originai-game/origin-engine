@@ -303,8 +303,13 @@ impl MeshletGpu {
         };
 
         if let Some(p) = &self.pools
-            && eligible_count == p.entries.len()
+            && eligible_count == p.entries.len() + p.refused.len()
             && p.entries.iter().all(|(&i, e)| entry_valid(p, meshes, i, e))
+            && p.refused.iter().all(|(&i, (c, revision))| {
+                let now = clusters_all.get(i).and_then(Option::as_ref);
+                now.is_some_and(|now| Arc::ptr_eq(now, c) && is_eligible(meshes, i, now))
+                    && meshes[i].revision == *revision
+            })
         {
             return 0;
         }
@@ -315,6 +320,7 @@ impl MeshletGpu {
         let max_binding = self.max_binding;
         let pools = self.pools.get_or_insert_with(|| Pools {
             entries: FxHashMap::default(),
+            refused: FxHashMap::default(),
             slots: FxHashMap::default(),
             meshes: crate::gpu::ranges::GrowableSlab::new(
                 device,
@@ -402,11 +408,14 @@ impl MeshletGpu {
         let mut any_grew = false;
         let mut uploaded: u64 = 0;
 
+        pools.refused.clear();
         for (i, c_opt) in clusters_all.iter().enumerate() {
             let Some(c) = c_opt.as_ref() else { continue };
             if pools.entries.contains_key(&i) || !is_eligible(meshes, i, c) {
                 continue;
             }
+            // Until it has its place.
+            pools.refused.insert(i, (c.clone(), meshes[i].revision));
             let source = &scene_meshes[i];
             let f = foliage_all.get(i).cloned().flatten();
             let f_rows = f.as_ref().map(|f| f.pool_rows());
@@ -589,6 +598,7 @@ impl MeshletGpu {
             });
             foliage_changed |= foliage_bounds.is_some();
             let revision = gpu.revision;
+            pools.refused.remove(&i);
             pools.slots.insert(i, (m_base as u32, most, chunks));
             pools.entries.insert(
                 i,
