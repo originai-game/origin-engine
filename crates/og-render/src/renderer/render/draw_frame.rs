@@ -13,8 +13,11 @@ impl Renderer {
         if let Some(reason) = self.lost() {
             return Err(RenderError::DeviceLost(reason));
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if matches!(target, RenderTarget::Surface) {
+        // Drawn to be shown, not behind a loading screen.
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        if matches!(target, RenderTarget::Surface)
+            || (self.surface.is_none() && self.loading_link.is_none())
+        {
             self.loading_shown = None;
         }
         let kept = scene.objects.kept;

@@ -656,10 +656,14 @@ pub struct Renderer {
     /// The loading screen, once one was drawn.
     #[cfg(not(target_arch = "wasm32"))]
     splash: Option<gpu::splash::Splash>,
-    /// The loading screen on the surface (its `done` and scale, and when it
-    /// was presented), until a frame takes its place.
+    /// The loading screen on show (its `done` and scale, and when it was
+    /// presented), until a frame takes its place.
     #[cfg(not(target_arch = "wasm32"))]
     loading_shown: Option<(f32, f32, std::time::Instant)>,
+    /// The window of another process the loading screen is shown in, while
+    /// the renderer works behind it ([`Renderer::loading_on`]).
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    loading_link: Option<shared_frames::FrameLink>,
     /// Takes the window's events ([`Renderer::retry_first`]).
     #[cfg(not(target_arch = "wasm32"))]
     loading_events: Option<fn()>,
