@@ -312,6 +312,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
           {(h) => (
             <Button
               part={h().active ? "button-primary" : "button"}
+              selected={h().active}
               size="sm"
               class="absolute -translate-x-1/2 -translate-y-1/2 min-h-0 px-2 py-0.5 gap-1"
               style={{

@@ -36,9 +36,8 @@
   --color-fg-strong: #fafafa;
   --color-fg-soft: #e4e4e7;
   --color-fg-inverse: #121014;
-  /* The accent: what the player acts on or has chosen (a primary button,
-     a bar's fill, a switch that is on), its ink, and it as an ink on a
-     surface. */
+  /* The accent, for a skin to draw with: what the player acts on or has
+     chosen, its ink, and it as an ink on a surface. The plain look has none. */
   --color-accent: #f2c24f;
   --color-accent-hi: #ffe08a;
   --color-accent-lo: #e09a1f;

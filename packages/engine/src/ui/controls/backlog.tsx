@@ -34,7 +34,7 @@ export interface BacklogProps {
 /**
  * What has been said so far, as a game's log screen sets it: each speaker's
  * name in a column of its own beside what they said, the replies the player
- * gave marked with an arrow in the accent, the oldest lines fading out at
+ * gave marked with an arrow, the oldest lines fading out at
  * the top. It opens at the newest line and follows the conversation as it
  * grows. It has no surface: stand it on a `Screen` with a scrim, or in a
  * drawer; in a narrow place (under 672 px) it sets closer and the names move

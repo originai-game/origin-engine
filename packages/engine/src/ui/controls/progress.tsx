@@ -25,7 +25,7 @@ export interface ProgressProps {
   trailValue?: number | undefined;
   /** Divides the track into this many equal cells by notches (2 to 20): pips of health, charges. */
   segments?: number | undefined;
-  /** The percentage of `max` at or under which the channel is `data-critical`, which the plain look turns `danger` and pulses (25: the last quarter); never, without it. */
+  /** The percentage of `max` at or under which the channel is `data-critical`, which the plain look turns `danger` (25: the last quarter); never, without it. */
   critical?: number | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
@@ -43,8 +43,8 @@ const percentOf = (value: number, max: number | undefined) => clampPct(max !== u
 
 /**
  * The bar of a HUD: health, stamina, mana, a boss's life, experience, loading.
- * It cuts itself into segments, pulses when little is left and trails what was
- * just lost. A painted frame goes round it as a `Plate`, the bar in its opening.
+ * It cuts itself into segments, tells its part when little is left and trails
+ * what was just lost. A painted frame goes round it as a `Plate`, the bar in its opening.
  *
  * ```tsx
  * <Plate part="frame" width={width}>

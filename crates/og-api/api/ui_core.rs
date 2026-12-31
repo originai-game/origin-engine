@@ -133,7 +133,7 @@ pub struct UiDesc {
     pub theme: Option<UiThemeDesc>,
 }
 
-/// A game's values for names of the theme (`og api list --kind class`): a skin. The built-in controls draw with the theme's roles, so `colors: { accent: "#3ce6d8" }` recolours every primary button, bar, slider and switch, with the accent's other shades (`accent-hover`, `accent-fg`, `accent-ink`) made from it unless given, and `radius: { control: 0 }` squares every control. A name the theme lacks is refused: a colour of the game's own is an arbitrary class (`bg-[#3ce6d8]`).
+/// A game's values for names of the theme (`og api list --kind class`): a skin. The skin's parts draw with them (`bg-accent`, `rounded-control`), so one value changes every part that names it: of `colors: { accent: "#3ce6d8" }` the accent's other shades (`accent-hover`, `accent-fg`, `accent-ink`) are made too, unless given. The controls the skin has no part for draw with `layer-1`, `fg` and `focus` alone. A name the theme lacks is refused: a colour of the game's own is an arbitrary class (`bg-[#3ce6d8]`).
 #[og::desc]
 pub struct UiThemeDesc {
     /// Colours by name (`og api show class:color`), each a CSS colour: `#rrggbb`, `#rrggbbaa`, `rgb(60 230 216 / 0.8)`.

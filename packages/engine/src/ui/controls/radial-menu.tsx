@@ -65,7 +65,7 @@ const SEAM = 0.004;
 
 /**
  * A wheel of choices: a band cut into one sector per item, the sector the
- * pointer or the stick points at lit with the accent and named at the
+ * pointer or the stick points at lit and named at the
  * centre. A sector shows its icon over its label, wrapped to the band. Built on `createRadial`: pointer angle, stick hysteresis and
  * keyboard cycling pick the sector.
  *

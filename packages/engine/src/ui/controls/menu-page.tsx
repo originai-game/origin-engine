@@ -337,7 +337,7 @@ export interface SettingRowProps {
 
 /**
  * One row of a settings list: its name at the start, its control at the end,
- * lit with an accent bar while the focus is in it. On a `MenuPage` its
+ * lit while the focus is in it. On a `MenuPage` its
  * description shows in the side column while it has the focus or the pointer.
  *
  * ```tsx
