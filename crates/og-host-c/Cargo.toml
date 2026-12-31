@@ -37,3 +37,6 @@ og-input = { path = "../og-input", optional = true }
 sys-locale = { version = "0.3", optional = true }
 # The OS clipboard a text field copies to and pastes from (MIT OR Apache-2.0).
 arboard = { version = "3.7", default-features = false, optional = true }
+
+[dev-dependencies]
+og-gpu = { path = "../og-gpu" }

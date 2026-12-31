@@ -60,6 +60,8 @@ pub struct PipelinedRenderer {
     tx: Option<mpsc::SyncSender<Job>>,
     rx: Option<mpsc::Receiver<Done>>,
     thread: Option<JoinHandle<()>>,
+    /// The frame in flight, once [`Self::drawn_within`] saw it drawn.
+    drawn: Option<Done>,
 }
 
 fn hold_glyphs(scene: &RenderScene, drawing: bool) {
@@ -76,6 +78,7 @@ impl PipelinedRenderer {
             tx: None,
             rx: None,
             thread: None,
+            drawn: None,
         }
     }
 
@@ -198,6 +201,24 @@ impl PipelinedRenderer {
         .expect("og-render worker thread terminated unexpectedly");
     }
 
+    /// Waits up to `limit` for an in-flight render, which [`Self::finish_render`]
+    /// then answers at once. False when it is still drawn.
+    pub fn drawn_within(&mut self, limit: std::time::Duration) -> bool {
+        if self.is_in_flight() && self.drawn.is_none() {
+            let rx = self.rx.as_ref().expect("worker running");
+            self.drawn = rx.recv_timeout(limit).ok();
+            return self.drawn.is_some();
+        }
+        true
+    }
+
+    fn receive(&mut self) -> Result<Done, mpsc::RecvError> {
+        match self.drawn.take() {
+            Some(done) => Ok(done),
+            None => self.rx.as_ref().expect("worker running").recv(),
+        }
+    }
+
     /// Waits for an in-flight render to finish, restores the renderer to `Idle`,
     /// and returns `(scene, result)`. Returns `None` if no frame is in flight.
     pub fn finish_render(&mut self) -> Option<(RenderScene, Result<FrameStats, RenderError>)> {
@@ -205,10 +226,7 @@ impl PipelinedRenderer {
             return None;
         }
         let done = self
-            .rx
-            .as_ref()
-            .expect("worker running")
-            .recv()
+            .receive()
             .expect("og-render worker thread terminated unexpectedly");
         let State::Running { scene, .. } =
             std::mem::replace(&mut self.state, State::Idle(done.renderer))
@@ -243,8 +261,7 @@ impl PipelinedRenderer {
 impl Drop for PipelinedRenderer {
     fn drop(&mut self) {
         if self.is_in_flight()
-            && let Some(rx) = &self.rx
-            && let Ok(done) = rx.recv()
+            && let Ok(done) = self.receive()
         {
             self.state = State::Idle(done.renderer);
         }

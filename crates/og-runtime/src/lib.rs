@@ -83,9 +83,9 @@ pub use bind::exports::*;
 pub use engine::invariants::og_assert_record;
 pub use engine::{
     ColumnPtr, Dispatch, Hooks, RenderBackend, VideoDecoder, advance, answer_call, antialias_name,
-    begin_bundle, call_rpc, command, create, destroy, frame, render_desc, render_options,
-    set_render_backend, take_log, take_outputs, transparency_name, view_add_scaled, view_columns,
-    view_entities, view_release, warm_renderer, write_resource,
+    begin_bundle, call_rpc, command, create, destroy, finish_frame, frame, render_desc,
+    render_options, set_render_backend, take_log, take_outputs, transparency_name, view_add_scaled,
+    view_columns, view_entities, view_release, warm_renderer, write_resource,
 };
 pub use host::api::*;
 pub use host::codec::{Kind, Layout, RecordKind};

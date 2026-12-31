@@ -74,3 +74,37 @@ fn pipelined_renderer_overlaps_and_matches_sync_output() {
     assert_eq!(actual.height, expected.height);
     assert_eq!(actual.pixels, expected.pixels);
 }
+
+/// A frame that waits for its pipelines is told from one that is drawn, and
+/// is neither lost nor waited for again once seen drawn.
+#[test]
+#[ignore = "requires GPU"]
+fn a_frame_seen_drawn_is_still_handed_back() {
+    use og_gpu::pipeline_pool::{Priority, global_pool};
+    use std::time::Duration;
+    let desc = RenderDesc {
+        width: 96,
+        height: 64,
+        ..Default::default()
+    };
+    let mut pipelined = PipelinedRenderer::new(Renderer::new_blocking(&desc).expect("GPU adapter"));
+    assert!(pipelined.drawn_within(Duration::ZERO), "none in flight");
+    let driver = std::sync::Arc::new(std::sync::RwLock::new(()));
+    let busy = driver.write().unwrap();
+    let _others: Vec<_> = (0..32)
+        .map(|_| {
+            let driver = driver.clone();
+            global_pool().submit_fn(Priority::Frame, move || drop(driver.read()))
+        })
+        .collect();
+    pipelined.start_render(make_scene(), PipelinedTarget::Offscreen);
+    assert!(!pipelined.drawn_within(Duration::from_millis(200)));
+    drop(busy);
+    assert!(pipelined.drawn_within(Duration::from_secs(120)));
+    assert!(pipelined.drawn_within(Duration::ZERO), "asked again");
+    let (scene, drawn) = pipelined.finish_render().expect("the frame");
+    drawn.expect("pipelined render");
+    // Dropped with a frame seen drawn and not taken.
+    pipelined.start_render(scene, PipelinedTarget::Offscreen);
+    assert!(pipelined.drawn_within(Duration::from_secs(120)));
+}

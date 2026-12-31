@@ -3674,6 +3674,7 @@ dependencies = [
  "og-audio",
  "og-build-id",
  "og-bundle",
+ "og-gpu",
  "og-input",
  "og-physics",
  "og-render",

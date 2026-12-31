@@ -10,6 +10,22 @@ pub fn set_render_backend(id: u32, backend: Option<Box<dyn RenderBackend>>) -> R
     Ok(())
 }
 
+/// Waits up to `limit` for the frame the engine's renderer draws on its
+/// thread, and takes it back. False when it is still drawn: nothing it may
+/// wait for is then to be taken away.
+pub fn finish_frame(id: u32, limit: std::time::Duration) -> bool {
+    let Ok(eng) = engine(id) else { return true };
+    let drawn = !eng.render.is_in_flight()
+        || eng.render.try_borrow_mut_detached().is_ok_and(|mut rs| {
+            let backend = rs.backend.as_mut();
+            backend.is_none_or(|b| b.drawn_within(limit))
+        });
+    if drawn {
+        eng.render.flush();
+    }
+    drawn
+}
+
 /// Make one pipeline of the engine's renderer that no frame has used yet
 /// (og-render's `Renderer::warm`), when the host has idle time: the web
 /// page behind its play gate or its own loading screen (while the game

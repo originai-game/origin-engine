@@ -57,7 +57,7 @@ uint8_t *og_c_column(double address, uint32_t length);
  * `loading` moves the loading screen the window opens with (0 to 1) or, negative, lifts it;
  * `fullscreen` puts the window fullscreen or takes it out; `locale` answers
  * the OS's locale tag (NULL for none), valid until the next call;
- * `leave` is false while a pipeline compiles that cannot be stopped: the shell then ends
+ * `leave` is false while a frame is drawn or a pipeline compiles that cannot be stopped: the shell then ends
  * the process, else it destroys the engine and `close` drops the renderer and the window. */
 OgValue og_c_window_open(uint32_t engine, uint32_t width, uint32_t height,
                          const char *title, bool keep);

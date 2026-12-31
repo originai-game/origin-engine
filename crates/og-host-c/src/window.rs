@@ -29,7 +29,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::ffi::{CStr, CString, c_char};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
@@ -682,6 +682,10 @@ impl RenderBackend for WindowBackend {
         };
         (scene, outcome)
     }
+    #[cfg(not(target_os = "macos"))]
+    fn drawn_within(&mut self, limit: Duration) -> bool {
+        self.renderer.0.drawn_within(limit)
+    }
     fn cursor(&mut self, shape: &og_runtime::ui_cursor::CursorShape) {
         if self.cursor != Some(shape.id()) {
             self.cursor = Some(shape.id());
@@ -1087,12 +1091,18 @@ pub extern "C" fn og_c_locale() -> *const c_char {
 }
 
 /// The window was closed: whether the engine may be torn down. False while a
-/// thread still compiles a pipeline after two seconds: nothing stops it, a
-/// driver takes ten for one, and the device under it cannot go, so the shell
-/// ends the process instead. What the game saved is on the disk by then.
+/// thread still draws a frame or compiles a pipeline after two seconds:
+/// nothing stops it, a driver takes ten for one, and the device under it
+/// cannot go, so the shell ends the process instead. What the game saved is on
+/// the disk by then.
+///
+/// The frame goes first: it dies of a pipeline it asks for being cancelled.
 #[unsafe(no_mangle)]
 pub extern "C" fn og_c_window_leave() -> bool {
-    og_render::shutdown_pipelines(Duration::from_secs(2))
+    const LIMIT: Duration = Duration::from_secs(2);
+    let closed = Instant::now();
+    og_runtime::finish_frame(ENGINE.get(), LIMIT)
+        && og_render::shutdown_pipelines(LIMIT.saturating_sub(closed.elapsed()))
 }
 
 /// Closes the window: the engine's renderer goes first (its surface is the
@@ -1125,6 +1135,87 @@ mod tests {
             held: BTreeSet::new(),
             composing: false,
         }
+    }
+
+    /// Draws on a thread, with a pipeline made by the pool.
+    #[derive(Default)]
+    struct Compiling(Option<(RenderScene, std::thread::JoinHandle<()>)>);
+    impl RenderBackend for Compiling {
+        fn tier(&self) -> String {
+            "none".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (320, 180)
+        }
+        fn render(&mut self, _: &RenderScene) -> Result<(), String> {
+            Ok(())
+        }
+        fn supports_pipelined(&self) -> bool {
+            true
+        }
+        fn start_render(
+            &mut self,
+            scene: RenderScene,
+        ) -> Result<Option<RenderScene>, Box<(RenderScene, String)>> {
+            use og_gpu::pipeline_pool::{Priority, global_pool};
+            let pipeline = global_pool().submit_fn(Priority::Frame, || ());
+            let frame = std::thread::spawn(move || *pipeline.wait());
+            self.0 = Some((scene, frame));
+            Ok(None)
+        }
+        fn finish_render(&mut self) -> (RenderScene, Result<(), String>) {
+            let (scene, frame) = self.0.take().expect("a frame in flight");
+            frame.join().expect("the frame was drawn");
+            (scene, Ok(()))
+        }
+        fn drawn_within(&mut self, limit: Duration) -> bool {
+            let asked = Instant::now();
+            let (_, frame) = self.0.as_ref().expect("a frame in flight");
+            while !frame.is_finished() && asked.elapsed() < limit {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            frame.is_finished()
+        }
+        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+            None
+        }
+    }
+
+    /// A window closed while its frame waits for a pipeline behind others
+    /// leaves in time, and never takes that pipeline from the frame.
+    #[test]
+    fn a_close_leaves_the_frame_being_drawn_its_pipelines() {
+        use og_gpu::pipeline_pool::{Priority, global_pool};
+        struct Idle;
+        impl og_runtime::Hooks for Idle {
+            fn dispatch(&self, _: &og_runtime::Dispatch) -> Result<Value, String> {
+                Ok(Value::Null)
+            }
+        }
+        og_runtime::set_hooks(std::rc::Rc::new(Idle));
+        og_runtime::og_host_begin_bundle();
+        let empty = og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(json!({})));
+        let game = og_runtime::og_game_game(Some(&empty));
+        let engine = og_runtime::og_engine_create(game, &empty).unwrap();
+        og_runtime::set_render_backend(engine, Some(Box::<Compiling>::default())).unwrap();
+        ENGINE.set(engine);
+
+        // More than the pool has threads, all at a pipeline until `driver` goes.
+        let driver = Arc::new(std::sync::RwLock::new(()));
+        let busy = driver.write().unwrap();
+        let _others: Vec<_> = (0..32)
+            .map(|_| {
+                let driver = driver.clone();
+                global_pool().submit_fn(Priority::Frame, move || drop(driver.read()))
+            })
+            .collect();
+        assert!(og_runtime::og_present_frame(engine, 1000.0).ok);
+        let closed = Instant::now();
+        assert!(!og_c_window_leave(), "a frame is being drawn");
+        assert!(closed.elapsed() < Duration::from_secs(4));
+        drop(busy);
+        assert!(og_c_window_leave());
+        assert!(og_runtime::og_engine_destroy(engine));
     }
 
     /// The window's input reaches the engine as the web shell's does: W3C

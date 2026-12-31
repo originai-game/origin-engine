@@ -97,6 +97,12 @@ pub trait RenderBackend {
     fn finish_render(&mut self) -> (RenderScene, Result<(), String>) {
         unreachable!("finish_render called on a backend without an in-flight pipelined render")
     }
+    /// Waits up to `limit` for an in-flight `start_render`, which
+    /// `finish_render` then answers at once. False when it is still drawn.
+    /// A host asks before it closes ([`crate::finish_frame`]).
+    fn drawn_within(&mut self, _limit: std::time::Duration) -> bool {
+        true
+    }
     /// Acknowledges the current texture revision reached the GPU (not an
     /// upload-budget stand-in). Only then may its recoverable CPU copy go.
     fn texture_uploaded(&self, _scene: &RenderScene, _texture: og_render::TextureHandle) -> bool {
