@@ -1,4 +1,4 @@
-import { og } from "@origingame/engine";
+import { og, type World } from "@origingame/engine";
 import { Show, Text, View, usePart, useRead } from "@origingame/engine/ui";
 
 export interface InputGlyphProps {
@@ -27,6 +27,9 @@ const CAP = {
 };
 const PAD = { sm: "min-w-5 aspect-square px-0", md: "min-w-6 aspect-square px-0", lg: "min-w-8 aspect-square px-0" };
 
+/** Whether the device in hand has a key for the action: on touch only a binding of `touch` is one. The touch control says what it does itself. */
+export const hasKey = (world: World, action: string) => og.input.device(world) !== "touch" || og.input.glyph(world, action) !== null;
+
 /**
  * Renders the active input device glyph for an action or a styled key cap fallback. On touch an action
  * without a touch binding draws nothing: there is no key to name.
@@ -34,8 +37,7 @@ const PAD = { sm: "min-w-5 aspect-square px-0", md: "min-w-6 aspect-square px-0"
  * Also known as: key hint, key cap, button prompt, button icon, controller glyph, input hint, key icon
  */
 export function InputGlyph(props: InputGlyphProps) {
-  // A thumb presses no key: the touch control says what it does itself.
-  const pressable = useRead((world) => !props.action || og.input.device(world) !== "touch" || og.input.glyph(world, props.action) !== null);
+  const pressable = useRead((world) => !props.action || hasKey(world, props.action));
   const size = () => props.size ?? "md";
   const look = usePart("key", () => props.part);
   const wide = () => (props.keyLabel?.trim().length ?? 0) > 2;
