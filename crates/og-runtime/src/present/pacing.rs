@@ -191,11 +191,11 @@ pub fn frame(id: u32, now_ms: f64) -> EngineFrameAnswer {
 
 /// `og_present_resume`.
 pub fn resume(id: u32) {
-    if let Ok(eng) = engine(id)
-        && let Ok(mut rs) = eng.render.try_borrow_mut()
-    {
+    let Ok(eng) = engine(id) else { return };
+    if let Ok(mut rs) = eng.render.try_borrow_mut() {
         rs.display.pacer.resume();
     }
+    super::opening::resume(&eng);
 }
 
 /// `og_present_refresh`.

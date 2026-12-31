@@ -128,3 +128,64 @@ fn the_loading_screen_waits_for_the_opening_and_for_nothing_else() {
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A streamed world's first ground comes at the same tick however long the
+/// screen stood over it, and what the player does meanwhile after it.
+#[test]
+fn the_opening_goes_on_until_the_ground_asked_for_is_mounted() {
+    set_hooks(Rc::new(Files::default()));
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let open = |pause: u64| {
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+        let engine = og_engine_create(game, &encode(json!({}))).unwrap();
+        let drawn = Rc::new(Cell::new(0));
+        set_render_backend(engine, Some(Box::new(Drawn(drawn)))).unwrap();
+        let stream = og_terrain_stream(engine, Some(&encode(json!({
+            "terrain": {"columns": 17, "rows": 17, "size": {"x": 64, "y": 48},
+                "noise": {"minHeight": -5, "maxHeight": 8},
+                "detail": {"tilesX": 4, "tilesZ": 3, "firstX": -1, "firstZ": -1, "samples": 33}},
+            "halo": 3, "radius": 1, "delayTicks": 4,
+        }))))
+        .unwrap();
+        // The game's own system: two of the nine tiles a tick.
+        let mut mounted: Vec<Value> = Vec::new();
+        let mut tick = || {
+            let answer = og_engine_advance(engine, 1);
+            assert!(answer.ok, "{answer:?}");
+            let centre = encode(json!([{"x": 0, "z": 0}]));
+            let resident = encode(json!(mounted));
+            let got = og_terrain_stream_tiles(engine, stream as f64, &resident, &centre, 2);
+            for t in got.unwrap().loaded {
+                mounted.push(json!({"x": t.x, "z": t.z}));
+            }
+            mounted.len()
+        };
+        tick();
+        let key = encode(json!({"kind": "key", "key": "KeyW", "action": "down"}));
+        let (mut before, mut last) = (0, 0);
+        for frame in 0..4000 {
+            assert!(og_engine_frame(engine, 0.0).ok);
+            let now = og_present_opening(engine);
+            if frame == 0 {
+                before = og_runtime_probe_accepted(engine);
+                assert!(og_runtime_probe_input(engine, &key));
+            }
+            if now.whole {
+                let tick = og_engine_frame(engine, 0.0).tick;
+                assert_eq!(og_runtime_probe_accepted(engine), before + 1);
+                assert!(og_engine_destroy(engine));
+                return (last, tick);
+            }
+            assert_eq!(og_runtime_probe_accepted(engine), before, "a tick took it");
+            if now.tick {
+                last = tick();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(pause));
+        }
+        panic!("the screen never lifted");
+    };
+    let quick = open(0);
+    assert_eq!(quick.0, 9, "the ground was not all there");
+    assert_eq!(quick, open(20));
+}

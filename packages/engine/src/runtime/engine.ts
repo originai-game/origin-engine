@@ -518,7 +518,7 @@ export class Engine {
     return answer;
   }
 
-  /** The clock stopped, held or went on (play paused or resumed, a capture's wait): the next `present` draws, handed no time from before. */
+  /** The clock stopped, held or went on (play paused or resumed, a capture's wait): the next `present` draws, handed no time from before, and an opening not whole yet ends. */
   presentResume(): void {
     abi().og_present_resume(this.id);
   }

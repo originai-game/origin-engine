@@ -56,7 +56,7 @@ struct Stream {
 
 #[derive(Default)]
 pub(crate) struct ModuleState {
-    desk: making::Desk<Tiles>,
+    pub(crate) desk: making::Desk<Tiles>,
     streams: RefCell<Vec<Stream>>,
 }
 
@@ -198,6 +198,15 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
     making::before_tick(eng, world, &state.desk, most as usize, |key| {
         (streams.iter().find(|s| s.key == key.0)).map(|s| s.source.clone())
     });
+}
+
+/// [`making::ahead`] for the tiles asked for.
+pub(crate) fn ahead(eng: &Engine, before: u32) -> (usize, bool) {
+    let state = &eng.modules.tiles;
+    let streams = state.streams.borrow();
+    making::ahead(&state.desk, before, |key| {
+        (streams.iter().find(|s| s.key == key.0)).map(|s| s.source.clone())
+    })
 }
 
 /// Whether a tile asked for is not ready.

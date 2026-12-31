@@ -172,8 +172,9 @@ export class FrameLoop {
   play(on: boolean): void {
     this.#run.playing = on;
     this.#run.last = 0;
+    if (!on) return;
     this.#run.engine?.presentResume();
-    if (on) this.schedule();
+    this.schedule();
   }
 
   /** Requests are answered between frames, whether the clock plays or not. */
