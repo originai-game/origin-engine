@@ -915,23 +915,54 @@ pub(super) fn plan_gpu_system(
     Ok((spawned, counted))
 }
 
-fn push_wave(
+/// A wave's list and its tiles, which later ticks of the same systems run
+/// too: a prewarm steps hundreds of ticks in one frame.
+#[derive(Clone, Copy)]
+struct Tiled<'a> {
+    list: &'a [(u32, u32)],
+    offset: u32,
+    count: u32,
+}
+
+impl Tiled<'_> {
+    /// How far on in the entries `list` lies, where these tiles fit it.
+    fn entries_on(&self, list: &[(u32, u32)]) -> Option<u32> {
+        let on = list.first()?.0.checked_sub(self.list.first()?.0)?;
+        let fits = self.list.len() == list.len()
+            && (self.list.iter().zip(list)).all(|(was, is)| (was.0 + on, was.1) == *is);
+        fits.then_some(on)
+    }
+}
+
+/// Plans one dispatch over the slots of `list`, with the tiles of `before`
+/// where they fit, and answers the tiles it runs.
+fn push_wave<'a>(
     waves: &mut Vec<SimWave>,
     kind: SimWaveKind,
-    list: &[(u32, u32)],
+    list: &'a [(u32, u32)],
+    before: Option<Tiled<'a>>,
     tiles: &mut Vec<[u32; 4]>,
     dispatch_bytes: &mut Vec<u8>,
-) {
-    if list.is_empty() {
-        return;
-    }
-    let tile_offset = tiles.len() as u32;
-    for &(ei, max) in list {
-        push_sim_tiles(tiles, ei, max);
-    }
-    let tile_count = tiles.len() as u32 - tile_offset;
+) -> Option<Tiled<'a>> {
+    let shared = before.and_then(|b| Some((b, b.entries_on(list)?)));
+    let (tiled, entries_on) = shared.unwrap_or_else(|| {
+        let offset = tiles.len() as u32;
+        for &(ei, max) in list {
+            push_sim_tiles(tiles, ei, max);
+        }
+        let count = tiles.len() as u32 - offset;
+        (
+            Tiled {
+                list,
+                offset,
+                count,
+            },
+            0,
+        )
+    });
+    let (tile_offset, tile_count) = (tiled.offset, tiled.count);
     if tile_count == 0 {
-        return;
+        return before;
     }
     let dispatch_slot = waves.len() as u32;
     let at = dispatch_bytes.len();
@@ -940,7 +971,7 @@ fn push_wave(
         tile_offset,
         tile_count,
         dispatch_x: dispatch_2d(tile_count).0,
-        _pad1: 0,
+        entries_on,
     };
     dispatch_bytes[at..at + std::mem::size_of::<SimDispatchGpu>()]
         .copy_from_slice(bytemuck::bytes_of(&d));
@@ -949,6 +980,7 @@ fn push_wave(
         dispatch_slot,
         tile_count,
     });
+    Some(tiled)
 }
 
 /// Assembles merged compute waves (`Shift -> Clear -> [Children -> Parents ->
@@ -961,6 +993,7 @@ pub(super) fn assemble_waves(pool: &mut ParticlePool, work: &GpuWork) -> (Vec<Si
         &mut waves,
         SimWaveKind::Shift,
         &work.shift_list,
+        None,
         &mut pool.sim_tiles_cpu,
         &mut pool.sim_dispatch_bytes,
     );
@@ -968,6 +1001,7 @@ pub(super) fn assemble_waves(pool: &mut ParticlePool, work: &GpuWork) -> (Vec<Si
         &mut waves,
         SimWaveKind::Clear,
         &work.clear_list,
+        None,
         &mut pool.sim_tiles_cpu,
         &mut pool.sim_dispatch_bytes,
     );
@@ -977,11 +1011,13 @@ pub(super) fn assemble_waves(pool: &mut ParticlePool, work: &GpuWork) -> (Vec<Si
     let mut sub_scan_jobs: Vec<[u32; 4]> = Vec::new();
     let mut sub_emit_list: Vec<(u32, u32)> = Vec::new();
 
+    let mut tiled = None;
     for (wc, wp) in work.wave_children.iter().zip(&work.wave_parents) {
         push_wave(
             &mut waves,
             SimWaveKind::Simulate,
             wc,
+            None,
             &mut pool.sim_tiles_cpu,
             &mut pool.sim_dispatch_bytes,
         );
@@ -1010,10 +1046,11 @@ pub(super) fn assemble_waves(pool: &mut ParticlePool, work: &GpuWork) -> (Vec<Si
         }
         max_sub_counters = max_sub_counters.max(scratch_cursor);
 
-        push_wave(
+        tiled = push_wave(
             &mut waves,
             SimWaveKind::Simulate,
             wp,
+            tiled,
             &mut pool.sim_tiles_cpu,
             &mut pool.sim_dispatch_bytes,
         );
@@ -1030,7 +1067,7 @@ pub(super) fn assemble_waves(pool: &mut ParticlePool, work: &GpuWork) -> (Vec<Si
                 tile_offset,
                 tile_count,
                 dispatch_x: dispatch_2d(tile_count).0,
-                _pad1: 0,
+                entries_on: 0,
             };
             pool.sim_dispatch_bytes[at..at + std::mem::size_of::<SimDispatchGpu>()]
                 .copy_from_slice(bytemuck::bytes_of(&d));
@@ -1043,6 +1080,7 @@ pub(super) fn assemble_waves(pool: &mut ParticlePool, work: &GpuWork) -> (Vec<Si
                 &mut waves,
                 SimWaveKind::SubEmit,
                 &sub_emit_list,
+                None,
                 &mut pool.sim_tiles_cpu,
                 &mut pool.sim_dispatch_bytes,
             );

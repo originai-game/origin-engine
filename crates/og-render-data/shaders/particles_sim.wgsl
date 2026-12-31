@@ -10,7 +10,7 @@ struct SimDispatch {
   tile_offset: u32,
   tile_count: u32,
   dispatch_x: u32,
-  _pad1: u32,
+  entries_on: u32,               // from the entries its tiles name to its own (`simulate`)
 };
 
 struct EmitterSim {
@@ -677,7 +677,7 @@ fn simulate(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id)
   let tile_idx = wid.x + wid.y * dispatch.dispatch_x;
   if (tile_idx >= dispatch.tile_count) { return; }
   let tile = sim_tiles[dispatch.tile_offset + tile_idx];
-  let ei = tile.x;
+  let ei = tile.x + dispatch.entries_on;
   let slot = tile.y + lid.x;
   let max_particles = sim_entries[ei].info.x;
   let sub_count = sim_entries[ei].sub_info.y;

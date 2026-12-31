@@ -40,7 +40,8 @@ pub(super) struct SimDispatchGpu {
     pub tile_offset: u32,
     pub tile_count: u32,
     pub dispatch_x: u32,
-    pub _pad1: u32,
+    /// How far on in the entries the wave's lie from those its tiles name.
+    pub entries_on: u32,
 }
 
 /// `struct CompactTile` in particles_compact.wgsl.
