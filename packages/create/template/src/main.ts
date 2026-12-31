@@ -1,16 +1,11 @@
 import { og } from "@origingame/engine";
-import { NewGame, mountUi, screens, startUi } from "./ui.tsx";
+import "./locales.ts";
 
 export default og.game({
-  states: screens.states,
-  systems: [screens.router, NewGame],
-  commands: screens.commands,
-  commandHelp: screens.commandHelp,
   // Who `og play "go:<where>"` moves, and with which action: name the player so. A car is { entity, steer, throttle, brake }.
   go: { entity: "hero", move: "move" },
   start(world) {
-    // Initialize the game's world here, before startUi captures the reset point.
-    startUi(world);
+    // Build the game's world here: the game opens in it.
   },
-  ui: mountUi,
+  // The HUD and the menus go up with `ui: mountUi`. They start here: og brief uiScreen "<the idea of this game's interface>: <each element and its words>"
 });

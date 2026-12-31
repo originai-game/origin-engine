@@ -99,7 +99,6 @@ test("quits", async () => { expect((await runPlaytest({ commands: "wait:0.1;quit
   writeFileSync(join(game, "tests/a.og.ts"), playtest(true));
   writeFileSync(join(game, "tests/b.og.ts"), playtest(false));
   rmSync(join(game, "tests/smoke.og.ts"), { force: true });
-  rmSync(join(game, "tests/front.og.ts"), { force: true });
   const r = og("test", game, "--json");
   const events = lines(r.stdout);
   expect(events.map((e) => [e.event, e.playtest])).toEqual([["check", undefined], ["playtest", "a"], ["playtest", "b"], ["test", undefined]]);
@@ -254,7 +253,6 @@ export default og.game({
 test("a playtest's timings are absent with the reason without a renderer, and a budget on them is unchecked; a restart check names the first difference", () => {
   const original = join(game, "src/main.ts");
   rmSync(join(game, "tests/smoke.og.ts"), { force: true });
-  rmSync(join(game, "tests/front.og.ts"), { force: true });
   rmSync(join(game, "tests/a.og.ts"), { force: true });
   writeFileSync(join(game, "tests/budget.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
@@ -533,17 +531,20 @@ gpuTest("og render keeps the exposure history when a clip starts mid-shot", () =
   expect(history(1)).toBe(full);
 }, 180_000);
 
-gpuTest("og render records its whole frame grid through New game's snapshot rewind", () => {
+gpuTest("og render records its whole frame grid through a restore of the start", () => {
   const project = join(root, "render-rewind");
   const made = og("create", project, "--form", "2d", "--no-prompt");
   expect(made.code, made.stderr).toBe(0);
   // What the game prints stays out of the frames' stream.
   const main = join(project, "src", "main.ts");
-  writeFileSync(main, `${readFileSync(main, "utf8")}\nconsole.log("printed by the game");\nconsole.table([1]);\n`);
+  writeFileSync(main, `import { og } from "@origingame/engine";
+    export default og.game({ start(w) { w.saveCheckpoint("start"); }, commands: { again(w) { w.restoreCheckpoint("start"); } } });
+    console.log("printed by the game");
+    console.table([1]);`);
   const out = join(root, "render-frames");
   const script = join(root, "render-commands.txt");
   writeFileSync(script, ['# Restore during the recording', '',
-    'wait:1;intent:GameCommand:{"action":"start","value":""}', '  # The restore moves the clock, not what is left of a wait',
+    'wait:1;again', '  # The restore moves the clock, not what is left of a wait',
     'wait:1;dump_world:after#\\;new.json', 'wait:1;quit'].join("\n"));
   const r = Bun.spawnSync([ogBin(), "render", project, "--commands-file", script,
     "--to", "2.5", "--fps", "30", "--size", "160x90", "--frames", "png", "--out", out, "--json", "--no-check"],
@@ -556,5 +557,5 @@ gpuTest("og render records its whole frame grid through New game's snapshot rewi
     Array.from({ length: 75 }, (_, i) => [i, i / 30]),
   );
   expect(existsSync(join(out, frames.frames[74].file))).toBe(true);
-  expect(JSON.parse(readFileSync(join(out, "outputs", "after#;new.json"), "utf8"))).toMatchObject({ tick: 59 });
+  expect(JSON.parse(readFileSync(join(out, "outputs", "after#;new.json"), "utf8"))).toMatchObject({ tick: 60 });
 }, 180_000);
