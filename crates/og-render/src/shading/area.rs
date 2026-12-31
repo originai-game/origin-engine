@@ -89,7 +89,8 @@ struct Placed {
     point: bool,
     /// Its first layer.
     offset: u32,
-    /// The scene's revision of the texture when it was written.
+    /// The uploaded revision its layers were written from: another than the
+    /// scene's while the texture waits for its upload.
     revision: u64,
 }
 
@@ -345,20 +346,22 @@ impl Cookies {
     }
 
     /// Places this frame's cookies in the array ([`Self::fit`] made it)
-    /// and writes those not already there; `view` is the uploaded view of
-    /// a scene texture.
+    /// and writes those not already there; `uploaded` is a scene texture as
+    /// it is on the GPU, its view and the revision that shows. A texture the
+    /// upload budget puts off is written from its stand-in and again once it
+    /// is up.
     pub fn prepare<'a>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &RenderScene,
-        view: impl Fn(TextureHandle) -> Option<&'a wgpu::TextureView>,
+        uploaded: impl Fn(TextureHandle) -> Option<(&'a wgpu::TextureView, u64)>,
     ) {
         if scene.lighting.light_cookies.is_empty() || self.layers.len() < MAX_COOKIE_LAYERS {
             return;
         }
         let mut placed: Vec<Placed> = Vec::new();
-        let mut writes: Vec<(TextureHandle, u32, u32)> = Vec::new();
+        let mut writes: Vec<(&wgpu::TextureView, u32, u32)> = Vec::new();
         let mut next = 0u32;
         for c in &scene.lighting.light_cookies {
             let Some(need) = faces(scene, c) else {
@@ -371,7 +374,7 @@ impl Cookies {
             {
                 continue;
             }
-            let Some(&revision) = scene.texture_revisions().get(c.texture.index()) else {
+            let Some((view, revision)) = uploaded(c.texture) else {
                 continue;
             };
             if next + need > MAX_COOKIE_LAYERS as u32 {
@@ -385,7 +388,7 @@ impl Cookies {
             };
             next += need;
             if !self.placed.contains(&p) {
-                writes.push((c.texture, p.offset, need));
+                writes.push((view, p.offset, need));
             }
             placed.push(p);
         }
@@ -398,10 +401,7 @@ impl Cookies {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("cookies"),
         });
-        for (handle, first, faces) in writes {
-            let Some(source) = view(handle) else {
-                continue;
-            };
+        for (source, first, faces) in writes {
             for face in 0..faces {
                 let Some(target) = self.layers.get((first + face) as usize) else {
                     continue;

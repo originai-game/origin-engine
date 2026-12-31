@@ -73,3 +73,94 @@ fn every_spot_shines_through_its_own_cookie() {
     }
     assert!(lit.is_sorted(), "a cookie out of its place: {lit:?}");
 }
+
+/// A cookie past the frame's upload budget is drawn from its stand-in, and
+/// from its own picture once that is up.
+#[test]
+#[ignore = "requires GPU"]
+fn a_cookie_put_off_by_the_upload_budget_shines_through_its_picture_once_it_is_up() {
+    const SIZE: u32 = 64;
+    let mut scene = RenderScene::new();
+    scene.frame.display = true;
+    scene.frame.camera = og_render::Camera {
+        position: Vec3::new(0.0, 6.0, 0.01),
+        target: Vec3::ZERO,
+        exposure: og_render::Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = og_render::Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    scene.lighting.light.intensity = 0.0;
+    scene.lighting.light.cast_shadows = false;
+    scene.look.post.bloom = None;
+    scene.look.post.gi = None;
+    let mut renderer = og_render::Renderer::new_blocking(&og_render::RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    let mut middle = |scene: &RenderScene| {
+        renderer
+            .render(scene, &og_render::RenderTarget::Offscreen)
+            .expect("frame");
+        let pixels = renderer.read_offscreen().expect("readback").pixels;
+        let at = ((SIZE * SIZE / 2 + SIZE / 2) * 4) as usize;
+        [pixels[at], pixels[at + 1]]
+    };
+    let picture = |scene: &mut RenderScene, side: u32, texel: [u8; 4]| {
+        scene.add_texture(og_render::TextureData {
+            width: side,
+            height: side,
+            rgba: texel.repeat((side * side) as usize),
+            color_space: og_render::ColorSpace::Linear,
+            mips: og_render::Mips::None,
+        })
+    };
+    let painted = |texture| og_render::Material {
+        base_color_texture: Some(texture),
+        ..Default::default()
+    };
+    let white = picture(&mut scene, 4, [255; 4]);
+    let floor = scene.add_mesh(og_render::shapes::cuboid(Vec3::new(8.0, 0.1, 8.0)));
+    let material = scene.add_material(painted(white));
+    scene.add_instance(floor, material, glam::Mat4::IDENTITY);
+    scene.lighting.lights.push(og_render::LightDesc {
+        kind: og_render::LightKind::Spot {
+            direction: -Vec3::Y,
+            angle_degrees: 20.0,
+            penumbra: 0.1,
+        },
+        position: Vec3::new(0.0, 2.0, 0.0),
+        intensity: 4.0,
+        range: 6.0,
+        cast_shadows: false,
+        ..Default::default()
+    });
+    scene.lighting.light_cookies.push(og_render::LightCookie {
+        light: 0,
+        texture: white,
+    });
+    // The first frame waits for its pipelines. Another picture for the
+    // floor then takes a frame's whole budget, ahead of the light's: what
+    // is near the camera is uploaded first.
+    middle(&scene);
+    let side = 2 * (og_render::DEFAULT_UPLOAD_BUDGET as f64 / 4.0).sqrt() as u32;
+    let large = picture(&mut scene, side, [255; 4]);
+    scene.set_material(material, painted(large));
+    scene.lighting.light_cookies[0].texture = picture(&mut scene, 4, [255, 0, 0, 255]);
+    let [red, green] = middle(&scene);
+    assert!(
+        red > 40 && green > 40,
+        "the stand-in shows first: {red} {green}"
+    );
+    for _ in 0..8 {
+        middle(&scene);
+    }
+    let [red, green] = middle(&scene);
+    assert!(
+        red > green.saturating_add(40),
+        "the cookie's own red: {red} {green}"
+    );
+}

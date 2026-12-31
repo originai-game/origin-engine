@@ -124,11 +124,12 @@ impl Renderer {
             );
         }
         // Cookies in their array (area.rs; fit_shadow_atlas made it).
-        let textures = &self.rw.cache.textures;
+        let cache = &self.rw.cache;
         self.shadows
             .cookies
             .prepare(&self.device, &self.queue, scene, |h| {
-                textures.get(h.index()).map(|t| &t.view)
+                let revision = *cache.texture_revisions.get(h.index())?;
+                Some((&cache.textures.get(h.index())?.view, revision))
             });
         self.shadows
             .cookies
