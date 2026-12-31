@@ -476,7 +476,9 @@ impl Channel {
         inlet.retain(|&(i, _)| leads[body[i]]);
         // The most that gets over an edge of a metre by a head `h` is what
         // falls free over it, √g (2h/3)^1.5 (Chow 1959, §3-3).
-        let fits = !(known && resolved) || {
+        let fits = if !(known && resolved) {
+            !resolved || !inlet.is_empty()
+        } else {
             let gives: Vec<_> = (faces.iter())
                 .map(|face| {
                     let (i, j) = (face.low as usize, face.high as usize);
@@ -1412,13 +1414,19 @@ fn no_water_rises_for_ever_where_it_has_no_way_out() {
         depth: 1.,
         speed: 1.5,
         white: 0.,
-        flow: Some(4.),
+        flow: None,
     });
     let hollow = |p: Vec3| (21.0..27.).contains(&p.x) && p.z > 1.5 && (p.z < 2.3 || p.x > 26.2);
     let shut = |p: Vec3| (34.0..36.).contains(&p.x);
     let spring = |p: Vec3| (9.0..11.).contains(&p.x);
-    let rocks: [&dyn Fn(Vec3) -> bool; 3] = [&hollow, &shut, &spring];
-    for (rock, runs_on) in rocks.into_iter().zip([true, false, true]) {
+    let cases: [(&dyn Fn(Vec3) -> bool, _, _); 4] = [
+        (&hollow, Some(4.), true),
+        (&shut, Some(4.), false),
+        (&shut, None, false),
+        (&spring, Some(4.), true),
+    ];
+    for (rock, flow, runs_on) in cases {
+        let stations = stations.map(|s| Station { flow, ..s });
         let bed = |p: Vec3| p.y + if rock(p) { 1. } else { -1. };
         let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
         let mut stood = [f32::NEG_INFINITY; 2];
@@ -1438,6 +1446,9 @@ fn no_water_rises_for_ever_where_it_has_no_way_out() {
             "{before} then {after}"
         );
         assert_eq!(river.resolves(1), runs_on);
+        // Nor does what lies past the rock run out over the next fall.
+        let past = river.on_reach(Vec2::new(45., 0.), 2..3).unwrap();
+        assert!(past.level > -0.5, "{past:?}");
         if runs_on {
             let (now, _) = river.outflow(3).unwrap();
             assert!((now / 4. - 1.).abs() < 0.1, "{now}");
