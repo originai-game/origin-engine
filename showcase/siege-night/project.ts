@@ -8,7 +8,7 @@ export default defineProject({
   seed: 1,
   scene: "siege",
   scenes: { siege: ref("base/scenes/siege") },
-  screens: { title: "0:show:title", playing: "0:show:playing", paused: "0:show:paused" },
+  screens: { title: "show:title", playing: "0:show:playing", paused: "0:show:paused" },
   look: ref("base/looks/siege"),
   publish: { probe: "player", out: "dist", gate: "none" },
   create: {
