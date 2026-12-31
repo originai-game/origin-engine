@@ -8,6 +8,7 @@
 //!   moves. A crate that draws makes its buffers, uploads and pipelines
 //!   through it (its clippy.toml bans the wgpu calls).
 //! - [`pipeline_cache`]: compiled pipelines kept across runs.
+//! - `engine_log`: the native hosts' logger.
 //! - [`data_texture`]: rows a vertex stage reads from a texture.
 //! - Shader modules as the device compiles them ([`shader_module`]),
 //!   buffers with contents ([`buffer_init`]), target textures and the
@@ -16,6 +17,8 @@
 
 pub mod data_texture;
 pub mod deferred;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod engine_log;
 pub mod pipeline_cache;
 pub mod pipeline_pool;
 pub mod shader_composer;

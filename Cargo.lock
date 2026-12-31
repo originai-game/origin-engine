@@ -3668,6 +3668,7 @@ dependencies = [
  "arboard",
  "gilrs-core",
  "libloading 0.8.9",
+ "log",
  "og-api",
  "og-audio",
  "og-build-id",

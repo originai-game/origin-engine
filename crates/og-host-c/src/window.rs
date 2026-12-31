@@ -820,6 +820,7 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
         })
         .map(|h| std::path::PathBuf::from(h).join(".cache/origin-engine/pipelines")),
     });
+    og_render::log_to_stderr(log::LevelFilter::Error);
     let instance = desc.backend.instance();
     let surface = instance
         .create_surface(window.clone())
