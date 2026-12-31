@@ -4,8 +4,8 @@
 //   bun src/node/web-build.ts --project <dir> --entry <src/main.ts> --out <dist>
 //       [--publish] [--json] [--settings <json>]
 //
-// `--settings` is project.ts as og read and checked it (name, id, engine
-// and the `publish` block); without it the defaults apply. The profile is
+// `--settings` is project.ts as og read and checked it (name, id, engine,
+// module roots and the `publish` block); without it the defaults apply. The profile is
 // the cooked manifest's (`profile` in cooked/bundle.ogb). Writes
 // into <dist>:
 //
@@ -32,8 +32,8 @@
 //                              group holds, the proxies included) and each streaming group's pack,
 //                              cooked/stream/<name>.ogb; a grouped output's own file is left out
 //   icons/                     the project's icon, or the brand tile at 192 and 512 px
-//   licences/                  the project's NOTICE and the licence texts under its assets/ (a font
-//                              pack's OFL), each at its path in the project
+//   licences/                  the project's NOTICE and the licence texts under its and its modules'
+//                              assets/ (a font pack's OFL, an import's credit), each at its path in the project
 //   og-build.json              the build manifest (the Player's contract; shape in web-build.ts)
 //   _headers                   COOP/COEP/CORP and caching for static hosts (Netlify/Cloudflare Pages format)
 //   origingame.runtime.json    the platform's isolation declaration, when the project wants isolation
@@ -548,8 +548,8 @@ export async function webBuild(project: string, entry: string, out: string, publ
   }
 
   // What the game carries of others' work goes out with its licences.
-  const assetsDir = join(project, "assets");
-  for (const file of [join(project, "NOTICE"), ...(existsSync(assetsDir) ? walk(assetsDir).filter((f) => LICENCE_TEXT.test(basename(f))) : [])]) {
+  const assetDirs = ["", ...settings.moduleRoots].map((module) => join(project, module, "assets")).filter((d) => existsSync(d));
+  for (const file of [join(project, "NOTICE"), ...assetDirs.flatMap((d) => walk(d)).filter((f) => LICENCE_TEXT.test(basename(f)))]) {
     if (existsSync(file)) cpSync(file, join(out, "licences", relative(project, file)));
   }
 
