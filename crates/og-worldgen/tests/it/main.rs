@@ -2085,6 +2085,73 @@ fn a_scarp_cut_off_by_a_mask_digs_no_pit() {
     }
 }
 
+/// Where a river comes down a scarp, the cliff stands at its full height to
+/// either side of the water, and the hill behind it stays: brought down there,
+/// it would leave the river alone on a pillar.
+#[test]
+fn a_cliff_stands_whole_beside_a_waterfall() {
+    use og_worldgen::cliffs::{Cliffs, Share, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [81, 161],
+        halo: 0,
+    };
+    // 30 m at 56 degrees, all along; a river 11 m wide comes down its middle.
+    let before =
+        og_worldgen::Field::from_fn(region, |c, _| (1.5 * (c as f32 - 30.0)).clamp(0.0, 30.0));
+    let (w, river) = (region.columns(), 75..86);
+    let owned: Vec<bool> = (0..region.len())
+        .map(|i| river.contains(&(i / w)))
+        .collect();
+    for seed in 0..4 {
+        let mut after = before.clone();
+        let built = cliffs(
+            &Lattice { spacing: [1.0; 2] },
+            &mut after,
+            &owned,
+            Share::default(),
+            &Cliffs {
+                strata: Default::default(),
+                slope: 45.0,
+                height: 9.0,
+                step: 1.0,
+                relief: 0.8,
+                bed: 2.0,
+                hard: 0.5,
+                joint: 5.0,
+                batter: 12.0,
+                ledges: None,
+                talus: 0.25,
+                layer: None,
+                apron: None,
+                rock: Default::default(),
+                seed,
+            },
+        )
+        .unwrap();
+        // The rock beside the water, on either bank.
+        for bank in [70.0..75.0f32, 86.0..91.0] {
+            let top = (built.faces.iter().filter(|m| !m.ground))
+                .flat_map(|m| &m.positions)
+                .filter(|q| bank.contains(&q[2]))
+                .map(|q| q[1])
+                .fold(f32::MIN, f32::max);
+            assert!(top > 26.0, "rock {top} m high at {bank:?}, seed {seed}");
+        }
+        for r in 45..116 {
+            let down = |c: usize| before.data[r * w + c] - after.data[r * w + c];
+            if river.contains(&r) {
+                assert!((0..w).all(|c| down(c) == 0.0), "the river's ground at {r}");
+            }
+            let most = (56..w).map(down).fold(0.0, f32::max);
+            assert!(
+                most < 1.0,
+                "the hill lies {most} m lower at {r}, seed {seed}"
+            );
+        }
+    }
+}
+
 /// A scarp is built whatever length its mask leaves it: where its last station
 /// rounds to past its end, that has no rock, not less than none.
 #[test]
