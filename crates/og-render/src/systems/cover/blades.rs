@@ -31,8 +31,8 @@
 //! boundary): an indexed indirect draw per chunk and level, of the blades
 //! it shows and no other. The vertex stage reads a blade through the list
 //! and bends it in og.Wind's simulated field (foliage_sway.wgsl
-//! `sway_stem`) and the trample map. A fourth pass
-//! (cover_blades_light.wgsl) gathers the irradiance field's light over the
+//! `sway_stem`) and the trample map. A fourth pass, once the field is relit
+//! (cover_blades_light.wgsl), gathers the irradiance field's light over the
 //! ground round the camera into the field's light grid, which the blades'
 //! fragments read in place of a gather each. Past the blades the terrain takes
 //! the cover field's colour (cover/field.rs, terrain_cover.wgsl), so the
@@ -402,9 +402,9 @@ pub(crate) struct GrassField {
     draws: Vec<u32>,
     /// Its light grid's group (cover_blades_light.wgsl).
     light: wgpu::BindGroup,
-    /// Fingerprint of inputs to `cover_blades_light.wgsl` and whether it needs dispatch.
+    /// Fingerprint of what the grid is gathered with, less the irradiance
+    /// field.
     light_key: u64,
-    light_dirty: bool,
     /// The chunks it draws, and the slices of the pool their blades reach
     /// (cover_blades_show.wgsl).
     shown_chunks: u32,
@@ -490,7 +490,6 @@ pub(crate) struct GrassView<'a> {
     /// the fields' light grids are gathered from.
     pub probes: &'a wgpu::Buffer,
     pub moments: &'a wgpu::TextureView,
-    pub field_revision: u64,
     pub has_probes: bool,
 }
 
