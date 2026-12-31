@@ -469,6 +469,10 @@ struct Grips {
     /// The ones from before `known` last filled up.
     older: BTreeMap<GripKey, Fingers>,
     surfaces: BTreeMap<Surface, Arc<Vec<[Vec3; 3]>>>,
+    /// What hangs on skeletons as [`held`] last read it, and when its
+    /// attachments and parents were last written, by archetype.
+    held: Vec<(u64, Entity, BoneAttachment)>,
+    written: Option<Vec<[Option<Option<u64>>; 2]>>,
 }
 
 /// Grips known before the older ones are dropped.
@@ -2022,13 +2026,23 @@ fn settled(place: &Mat4, step: f32) -> ([i32; 12], Mat4) {
     (cells, to)
 }
 
-/// What hangs on skeleton entities to be gripped, by the entity it hangs on.
-fn held(
-    ctx: &SystemContext<'_>,
-    attached: &[Entity],
-) -> Result<Vec<(u64, Entity, BoneAttachment)>> {
+/// What hangs on skeleton entities to be gripped, by the entity it hangs on:
+/// read again when an attachment or a parent was written.
+fn held(ctx: &SystemContext<'_>, kept: &mut Grips) -> Result<()> {
+    let ids = [
+        ctx.id::<BoneAttachment>()?,
+        ctx.id::<og_ecs::transform::Parent>()?,
+    ];
+    let written: Vec<_> = (ctx.query(18)?)
+        .map(|a| ids.map(|id| a.has(id).then(|| a.written(id))))
+        .collect();
+    // One that cannot be told is `Some(None)`.
+    let told = !written.iter().flatten().any(|w| *w == Some(None));
+    if told && kept.written.as_ref() == Some(&written) {
+        return Ok(());
+    }
     let mut held = Vec::new();
-    for &e in attached {
+    for e in entities(ctx, 18)? {
         let a: BoneAttachment = ctx.get(e)?;
         if a.grip > 0.
             && let Some(parent) = ctx.parent_of(e)
@@ -2037,7 +2051,9 @@ fn held(
         }
     }
     held.sort_by_key(|h| h.0);
-    Ok(held)
+    kept.held = held;
+    kept.written = told.then_some(written);
+    Ok(())
 }
 
 /// The hands of the skeleton entity `w`, on which `held` hangs.
@@ -2207,9 +2223,10 @@ fn run(
             }
         }
     }
-    let held = held(ctx, &entities(ctx, 18)?)?;
+    let mut grips = std::mem::take(&mut sh.grips);
+    held(ctx, &mut grips)?;
+    let held = std::mem::take(&mut grips.held);
     if !held.is_empty() {
-        let mut grips = std::mem::take(&mut sh.grips);
         for ev in &mut evals {
             let e = ev.work.entity.to_bits();
             let from = held.partition_point(|h| h.0 < e);
@@ -2218,8 +2235,9 @@ fn run(
                 ev.grip = grip(ctx, &sh, &mut grips, &ev.work, &held[from..to])?;
             }
         }
-        sh.grips = grips;
     }
+    grips.held = held;
+    sh.grips = grips;
     og_lanes::for_each_mut(og_lanes::Site::Anim, &mut evals, GRAIN, |ev| {
         let dt = ev.work.dt;
         ev.out = evaluate(ev, dt)
