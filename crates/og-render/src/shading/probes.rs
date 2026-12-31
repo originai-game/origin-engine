@@ -219,22 +219,34 @@ impl ReflectionProbe {
     }
 }
 
+/// How much of a room the irradiance field lights
+/// ([`crate::gi_probes::GiProbes::lights`]). What it does not light holds the
+/// open sky's light indoors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd, Eq, Ord)]
+pub(crate) enum RoomLight {
+    #[default]
+    Dark,
+    /// Round its capture point: a hall may be longer than the field reaches
+    /// from one end.
+    Point,
+    Whole,
+}
+
 /// When a probe's faces were drawn, and under what.
 #[derive(Clone, Copy)]
 pub(crate) struct Captured {
     pub tick: u64,
     pub sky: Option<f32>,
     pub view: CaptureView,
-    /// Whether the irradiance field lit the room ([`crate::gi_probes::GiProbes::lights`]).
-    /// Where it did not reach, the faces hold the open sky's light indoors.
-    pub lit: bool,
+    /// How much of the room the irradiance field lit.
+    pub lit: RoomLight,
 }
 
 impl Captured {
     /// Whether `p`'s faces are to be drawn again: the sky's light changed, or
-    /// the field, which did not light its room then, does (`lit`).
-    fn stale(&self, p: &ReflectionProbe, sky: Option<f32>, lit: Option<bool>) -> bool {
-        p.stale(self.sky, sky) || (p.mode == ProbeMode::Baked && !self.lit && lit == Some(true))
+    /// the field lights more of its room than then (`lit`).
+    fn stale(&self, p: &ReflectionProbe, sky: Option<f32>, lit: Option<RoomLight>) -> bool {
+        p.stale(self.sky, sky) || (p.mode == ProbeMode::Baked && lit > Some(self.lit))
     }
 }
 
@@ -266,10 +278,10 @@ pub(crate) struct ProbeSlot {
 pub(crate) struct Refresh {
     view: Option<(Vec3, Vec3, f32, u32)>,
     pub drawn: usize,
-    /// The sky's light, and whether the irradiance field lit the room, as the
+    /// The sky's light, and how much of the room the field lit, as the
     /// next cube's first face was drawn: what changes before its last leaves
     /// the cube stale.
-    pub begun: (Option<f32>, bool),
+    pub begun: (Option<f32>, RoomLight),
 }
 
 impl Refresh {
@@ -585,7 +597,7 @@ impl Probes {
         &self,
         p: &ReflectionProbe,
         scene: &crate::RenderScene,
-        lit: Option<bool>,
+        lit: Option<RoomLight>,
     ) -> Option<Captured> {
         let view = p.capture_view(scene);
         let sky = ReflectionProbe::sky_light(scene);
@@ -656,8 +668,8 @@ impl Probes {
     /// `probe_table`): the probes whose layer holds their light (a baked
     /// map, or a capture), so one not captured yet (or never, on a device
     /// without the probes' pass) leaves its box to the sky and the
-    /// irradiance field rather than reflecting a black layer. `lit`: whether
-    /// the field lights a probe's room. `paced`: a frame of play, which draws
+    /// irradiance field rather than reflecting a black layer. `lit`: how much
+    /// of a probe's room the field lights. `paced`: a frame of play, which draws
     /// one face of one room: a whole cube is several frames' work.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare<'m>(
@@ -669,7 +681,7 @@ impl Probes {
         scene: &crate::RenderScene,
         samples: u32,
         baked: impl Fn(EnvironmentMapHandle) -> Option<&'m wgpu::TextureView>,
-        lit: impl Fn(&ReflectionProbe) -> Option<bool>,
+        lit: impl Fn(&ReflectionProbe) -> Option<RoomLight>,
         paced: bool,
     ) -> ProbeFrame {
         let mut frame = ProbeFrame::default();
@@ -828,10 +840,14 @@ impl Probes {
             }
             // A daylight cube overwhelms night-adapted materials. Let the live
             // environment stand in while refreshing the nearest stale room first.
+            // A hall lit in part shows as it is until the whole is drawn.
             let stale = s
                 .captured
                 .is_some_and(|c| c.stale(p, frame.sky_light, lit(p)));
-            if !stale && s.captured.is_some() && s.layer == Some(layer) {
+            let shows = (s.captured).is_some_and(|c| {
+                !stale || c.lit > RoomLight::Dark && !p.stale(c.sky, frame.sky_light)
+            });
+            if shows && s.layer == Some(layer) {
                 table.push((*p, layer));
             }
             let faces = match (p.mode, s.captured) {
@@ -855,7 +871,7 @@ impl Probes {
                     faces
                 };
                 if faces.start == 0 {
-                    s.refresh.begun = (frame.sky_light, lit(p) == Some(true));
+                    s.refresh.begun = (frame.sky_light, lit(p).unwrap_or_default());
                 }
                 refreshing |= stale;
                 s.layer = Some(layer);

@@ -42,6 +42,7 @@ use crate::field::{Entry, Grid, IrradianceRegion, RECORD};
 use crate::gi_colors::Colors;
 use crate::gi_scene::{GiScene, Level, Map, Placed, Source};
 use crate::gpu::copy::GpuCopy;
+use crate::probes::RoomLight;
 use crate::scene::{LightDesc, LightKind};
 use glam::{IVec3, Mat3, Vec3};
 
@@ -1685,18 +1686,14 @@ impl GiProbes {
         }
     }
 
-    /// Whether the field lights `room`: `None` where no entry holds it (its
-    /// capture point alone, with the `eye` inside: more never comes), else
-    /// whether the probes there were traced for long enough to show their
-    /// light. Counted in frames traced, not since the light last changed: a
-    /// fire that flickers never lets that settle.
-    pub fn lights(&self, room: &crate::ReflectionProbe, eye: Vec3) -> Option<bool> {
+    /// How much of `room` the field lights: `None` where no entry holds it,
+    /// nor its capture point with the `eye` inside, else what the probes
+    /// traced for long enough to show their light hold of it. Counted in
+    /// frames traced, not since the light last changed: a fire that flickers
+    /// never lets that settle.
+    pub(crate) fn lights(&self, room: &crate::ReflectionProbe, eye: Vec3) -> Option<RoomLight> {
         let half = 0.5 * room.size;
-        let half = if (eye - room.position).abs().cmple(half).all() {
-            Vec3::ZERO
-        } else {
-            half
-        };
+        let inside = (eye - room.position).abs().cmple(half).all();
         let mut lit = None;
         for (k, (e, s)) in self
             .entries
@@ -1709,16 +1706,18 @@ impl GiProbes {
                 counts,
                 spacing,
             } = e.grid;
-            let lo = ((room.position - half) / spacing).floor().as_ivec3();
-            let hi = ((room.position + half) / spacing).ceil().as_ivec3();
-            let holds = |start: IVec3| lo.cmpge(start).all() && hi.cmplt(start + counts).all();
-            if !holds(start) {
-                continue;
-            }
             let window = SHOWN * u64::from(self.period(k, e));
-            let shown = self.frame >= window
-                && (s.left.iter()).all(|&(at, was)| self.frame >= at + window || holds(was));
-            lit = Some(lit.unwrap_or(false) || shown);
+            for (half, light) in [(half, RoomLight::Whole), (Vec3::ZERO, RoomLight::Point)] {
+                let lo = ((room.position - half) / spacing).floor().as_ivec3();
+                let hi = ((room.position + half) / spacing).ceil().as_ivec3();
+                let holds = |start: IVec3| lo.cmpge(start).all() && hi.cmplt(start + counts).all();
+                if !holds(start) || (light == RoomLight::Point && !inside) {
+                    continue;
+                }
+                let shown = self.frame >= window
+                    && (s.left.iter()).all(|&(at, was)| self.frame >= at + window || holds(was));
+                lit = lit.max(Some(if shown { light } else { RoomLight::Dark }));
+            }
         }
         lit
     }
