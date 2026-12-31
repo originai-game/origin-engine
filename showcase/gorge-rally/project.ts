@@ -9,10 +9,10 @@ export default defineProject({
   scene: "valley",
   scenes: { valley: ref("base/scenes/valley") },
   screens: {
-  "title": "0:show:title",
-  "playing": "0:show:playing",
-  "paused": "0:show:paused",
-  "settings": "0:show:settings"
+  "title": "show:title",
+  "playing": "show:playing",
+  "paused": "show:paused",
+  "settings": "show:settings"
 },
   look: ref("base/looks/gorge-rally"),
   publish: { probe: "player", out: "dist", gate: "none" },
