@@ -76,7 +76,7 @@ export default file.animgraph({
       transitions: ([["move", 0, 0.2], ["shove", 2, 0.06], ["heave", 3, 0.05], ["dash", 4, 0.06], ["throw", 5, 0.08], ["signal", 6, 0.12], ["flinch", 7, 0.05], ["broken", 8, 0.05], ["call", 9, 0.2], ["fall", 10, 0.12]] as const)
         .map(([to, value, fade]) => ({ to, conditions: [{ param: "action", op: "eq" as const, value }], fade })),
     },
-    { name: "torch", weightParam: "carry", mask: { RightShoulder: 1 }, entry: "hold", states: [{ name: "hold", motion: "torch" }], transitions: [] },
-    { name: "guard", weightParam: "set", mask: { Spine: 1 }, entry: "hold", states: [{ name: "hold", motion: "guard" }], transitions: [] },
+    { name: "torch", weightParam: "carry", mask: { rightShoulder: 1 }, entry: "hold", states: [{ name: "hold", motion: "torch" }], transitions: [] },
+    { name: "guard", weightParam: "set", mask: { spine: 1 }, entry: "hold", states: [{ name: "hold", motion: "guard" }], transitions: [] },
   ],
 });
