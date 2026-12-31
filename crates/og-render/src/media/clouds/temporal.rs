@@ -147,13 +147,15 @@ struct DrawnTemporal {
 /// the uniform that tells this frame's march and resolve which texel of each two by two it marches.
 pub(crate) struct CloudsTemporal {
     /// Group 2 of the march with a prepass (its view depth at 1) and of the resolve.
-    pub depth: wgpu::BindGroupLayout,
+    depth: wgpu::BindGroupLayout,
     pub resolve: wgpu::BindGroupLayout,
     pub uniform: wgpu::Buffer,
     pub march_group: wgpu::BindGroup,
     /// The step of a march without a history (a mirror's), and its group.
     pub still: wgpu::Buffer,
     pub still_group: wgpu::BindGroup,
+    /// What gathers the view depth.
+    nearest: wgpu::Sampler,
     pub depth_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>>,
     #[allow(clippy::type_complexity)]
     pub resolve_cache: std::cell::RefCell<
@@ -226,6 +228,10 @@ impl CloudsTemporal {
             march_group,
             still,
             still_group,
+            nearest: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("clouds depth"),
+                ..Default::default()
+            }),
             depth_cache: Default::default(),
             resolve_cache: Default::default(),
             history: None,
@@ -235,6 +241,33 @@ impl CloudsTemporal {
             pending: std::cell::Cell::new(None),
             reproject: false,
         }
+    }
+
+    /// Group 2 of a march of `step` (`uniform` or `still`) under the view depth `view`.
+    pub(crate) fn depth_group(
+        &self,
+        device: &wgpu::Device,
+        view: &wgpu::TextureView,
+        step: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("clouds low depth"),
+            layout: &self.depth,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: step.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::Sampler(&self.nearest),
+                },
+            ],
+        })
     }
 
     /// Writes the step of the frame of `phase` at `frame_size` (its cloud

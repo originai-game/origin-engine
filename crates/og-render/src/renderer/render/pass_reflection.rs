@@ -530,20 +530,7 @@ impl Renderer {
             (self.reflections.tiles)
                 .get_or_init(|| water::MirrorTiles::new(&self.device))
                 .cover(&self.device, encoder, depth, read);
-            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("mirror clouds"),
-                layout: &low.temporal.depth,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(read),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: low.temporal.still.as_entire_binding(),
-                    },
-                ],
-            })
+            (low.temporal).depth_group(&self.device, read, &low.temporal.still)
         });
         let (march, step) = match &read {
             Some(read) => (&low.march_depth, read),

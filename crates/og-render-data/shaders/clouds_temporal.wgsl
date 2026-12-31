@@ -13,6 +13,7 @@
 @group(2) @binding(0) var clouds_low: texture_2d<f32>;
 // The frame's view depth for the march and bilateral over-opaque compositing (front-depth, depth-mips or lindepth).
 @group(2) @binding(1) var clouds_depth: texture_2d<f32>;
+@group(2) @binding(8) var clouds_nearest: sampler;
 
 // Maximum linear view depth across every pixel of the frame that reads the cloud
 // target's texel at `pos` (`texel` in NDC). Returns FAR_DEPTH immediately when
@@ -41,12 +42,15 @@ fn clouds_scene_depth(pos: vec2<f32>, texel: vec2<f32>) -> f32 {
   let last = vec2<i32>(size) - 1;
   let center = textureLoad(clouds_depth, clamp(vec2<i32>(pos * scale), vec2<i32>(0), last), 0).r;
   if (is_sky_depth(center)) { return center; }
+  // Four pixels a read: a covered texel reads its whole footprint, 16 pixels
+  // each way at a texel of four.
   var max_z = center;
-  for (var y = lo.y; y < hi.y; y++) {
-    for (var x = lo.x; x < hi.x; x++) {
-      let z = textureLoad(clouds_depth, clamp(vec2<i32>(x, y), vec2<i32>(0), last), 0).r;
-      if (is_sky_depth(z)) { return z; }
-      max_z = max(max_z, z);
+  for (var y = lo.y; y < hi.y; y += 2) {
+    for (var x = lo.x; x < hi.x; x += 2) {
+      let z = textureGather(0, clouds_depth, clouds_nearest, (vec2<f32>(vec2<i32>(x, y)) + 1.0) / size);
+      let far = max(max(z.x, z.y), max(z.z, z.w));
+      if (is_sky_depth(far)) { return far; }
+      max_z = max(max_z, far);
     }
   }
   return max_z;

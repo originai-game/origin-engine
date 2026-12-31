@@ -125,6 +125,7 @@ impl Renderer {
                 entries: &[
                     texture_entry(1, false, wgpu::TextureViewDimension::D2),
                     step,
+                    crate::gpu::layout::sampler_entry(8, wgpu::SamplerBindingType::NonFiltering),
                 ],
             });
             let resolve = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
