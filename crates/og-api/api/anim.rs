@@ -18,6 +18,7 @@
         graph,
         crowdMakeup,
         setParams,
+        stride,
         gaitSpeed,
         turn,
         stateName,
@@ -1648,6 +1649,20 @@ pub fn setParams(
     /// Parameter names mapped to a number, boolean or `"trigger"`.
     params: Map<OneOf<f32, OneOf<bool, String>>>,
 ) -> Result<Void> {
+}
+
+/// Build the base of an og.anim.graph from four retargeted forward clips. Drive `speed` with actual horizontal travel in rig metres per second. The first step starts from idle and ends at the stride seam. Stopping during takeoff returns directly to idle. Append action layers before registering the graph. Does not move the actor.
+#[og::host(false)]
+pub fn stride(
+    /// Standing loop.
+    idle: ClipInfo,
+    /// One step from standing into the walk.
+    first: ClipInfo,
+    /// Walk cycle with recorded placement velocity.
+    walk: ClipInfo,
+    /// Faster run cycle with recorded placement velocity.
+    run: ClipInfo,
+) -> GraphDesc {
 }
 
 /// Advance a locomotion blend parameter toward actual XZ speed in unscaled rig metres per second. Feed the previous graph parameter (initially zero) back each tick. Use CharacterController.velocity or NavAgent.velocity, not requested input. Set thresholds to each clip's planted foot speed. Does not move the actor.
