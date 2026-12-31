@@ -876,6 +876,9 @@ impl StateBlock for AnimState {
             if let Some(yaw) = l.facing {
                 record = record.field("facing", Field::of(&yaw));
             }
+            if let Some(shoe) = l.shoe {
+                record = record.field("shoe", Field::of(&shoe));
+            }
             if let Some(body) = l.body {
                 record = record.field("support", Field::Entity(body.to_bits()));
             }

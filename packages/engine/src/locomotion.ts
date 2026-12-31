@@ -58,9 +58,10 @@ export const stride: typeof og.anim.stride = (idle, first, walk, run) => {
     const v = clip.placement?.velocity;
     return v ? Math.hypot(v.x, v.z) : 0;
   };
-  const walking = speed(walk), running = speed(run);
-  if (!(walking > 0 && running > walking && Number.isFinite(running)))
-    throw new RangeError("stride needs increasing positive walk and run placement speeds");
+  const starting = speed(first), walking = speed(walk), running = speed(run);
+  if (!(starting > 0 && walking > 0 && running > walking && Number.isFinite(starting + running)))
+    throw new RangeError("stride needs a first step with a placement speed, and increasing walk and run placement speeds");
+  const moving = [{ param: "speed", op: "gt", value: 0 }] as const;
   const stopped = [{ param: "speed", op: "le", value: 0 }] as const;
   return {
     clips: [idle, first, walk, run], params: ["speed"],
@@ -72,14 +73,18 @@ export const stride: typeof og.anim.stride = (idle, first, walk, run) => {
       travel: { kind: "blend1d", param: "speed", children: [
         { motion: "idle", threshold: 0 }, { motion: "walk", threshold: walking }, { motion: "run", threshold: running },
       ] },
+      // One child, so the step plays as far as the body has really moved.
+      launch: { kind: "blend1d", param: "speed", children: [{ motion: "first", threshold: starting }] },
     },
     layers: [{ name: "base", entry: "idle", states: [
-      { name: "idle", motion: "idle" }, { name: "first", motion: "first" },
+      { name: "idle", motion: "idle" }, { name: "first", motion: "launch", gait: true },
       { name: "move", motion: "travel", gait: true, sync: "stride" },
     ], transitions: [
-      { from: "idle", to: "first", conditions: [{ param: "speed", op: "gt", value: 0 }], fade: 0.04 },
+      { from: "idle", to: "first", conditions: moving, fade: 0.1 },
+      // Taken while a stride still fades out: it goes on instead of starting over.
+      { from: "idle", to: "move", conditions: moving, fade: 0.18 },
       { from: "first", to: "idle", conditions: stopped, fade: 0.18 },
-      { from: "first", to: "move", exit: 0.9, fade: 0.08 },
+      { from: "first", to: "move", exit: 1, fade: 0.08 },
       { from: "move", to: "idle", conditions: stopped, fade: 0.18 },
     ] }],
   };

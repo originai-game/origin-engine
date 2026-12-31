@@ -201,9 +201,14 @@ fn standing_half_turn_alternates_support_and_returns_feet_to_their_own_sides() {
                 for frame in 0..12 {
                     world.step().unwrap();
                     let foot = anim.foot_contact(feet[i]).unwrap();
-                    assert!(foot.anchor.is_none());
                     let shown = foot.solved_model.unwrap()[0];
                     let expected = p.lerp(legs_rest(i), frame as f32 / 12.);
+                    // Low and near its place it lands where it is, rather
+                    // than being dragged the rest of the way.
+                    if foot.anchor.is_some() {
+                        assert!(frame > 2 && shown.distance(expected) < 0.03);
+                        break;
+                    }
                     assert!(shown.distance(expected) < 1e-4);
                 }
                 world.restore(&saved).unwrap();
@@ -267,17 +272,25 @@ fn gait_blend_keeps_the_last_low_footprint_until_the_leg_runs_out_of_reach() {
         w.step().unwrap();
         anim.foot_contact(foot).unwrap().anchor
     };
-    // 0.6 m/s exceeds the clip-only limit. The blend lands, then drags
-    // its raw foot much faster. The 1 m leg can reach 0.6 m horizontally.
+    // 0.6 m/s exceeds the clip-only limit. The blend lands, then drags its
+    // raw foot at twice that. The 1 m leg, kept just short of
+    // straight, can reach 0.57 m horizontally.
     assert_eq!(step(&mut world, 0.01), Some(Vec3::ZERO));
     let saved = world.snapshot();
-    assert_eq!(step(&mut world, 0.59), Some(Vec3::ZERO));
-    assert_eq!(step(&mut world, 0.61), None);
-    let released = world.snapshot();
+    let drag = |w: &mut World| {
+        for i in 1..=28 {
+            assert_eq!(step(w, 0.01 + 0.02 * i as f32), Some(Vec3::ZERO));
+        }
+        assert_eq!(step(w, 0.59), None);
+        w.snapshot()
+    };
+    let released = drag(&mut world);
     world.restore(&saved).unwrap();
-    step(&mut world, 0.59);
-    step(&mut world, 0.61);
-    assert!(world.snapshot() == released);
+    assert!(drag(&mut world) == released);
+
+    // A foot far faster than the body is swinging, however low it skims.
+    world.restore(&saved).unwrap();
+    assert_eq!(step(&mut world, 0.11), None);
 
     // When braking, keep the reachable footprint even if the idle shoe
     // sweeps away. Beyond reach the foot must lift before it replants.
@@ -628,6 +641,57 @@ fn bone_attachment_strips_mixamo_scale_when_inherit_scale_false() {
 
     let m_scaled = frames[&prop_with_scale.to_bits()];
     assert!((m_scaled.x_axis.truncate().length() - 0.01).abs() < 1e-5);
+}
+
+/// Setting off again while a stride still fades out picks that stride up:
+/// a fresh first step would drop the fading pose in one tick.
+#[test]
+fn a_transition_back_to_the_fading_state_goes_before_the_others() {
+    let (mut world, anim) = new_world();
+    anim.add_skeleton(1, make_chain_skeleton(1.)).unwrap();
+    anim.add_clip(1, make_dummy_clip("idle")).unwrap();
+    anim.add_clip(2, make_dummy_clip("move")).unwrap();
+    let go = serde_json::json!([{"param":"speed","op":"gt","value":0}]);
+    let definition: GraphDefinition = serde_json::from_value(serde_json::json!({
+        "params":["speed"], "motions":{
+            "idle":{"kind":"clip","clip":"idle"}, "first":{"kind":"clip","clip":"move","looping":false},
+            "move":{"kind":"clip","clip":"move"}
+        }, "layers":[{"name":"body","entry":"move","states":[
+            {"name":"idle","motion":"idle"}, {"name":"first","motion":"first"}, {"name":"move","motion":"move"}
+        ],"transitions":[
+            {"from":"idle","to":"first","conditions":go,"fade":0.1},
+            {"from":"idle","to":"move","conditions":go,"fade":0.1},
+            {"from":"move","to":"idle","conditions":[{"param":"speed","op":"le","value":0}],"fade":0.1}
+        ]}]
+    }))
+    .unwrap();
+    let graph = definition
+        .build(&|name| Some(if name == "idle" { 1 } else { 2 }))
+        .unwrap();
+    anim.add_graph(1, graph.clone()).unwrap();
+    let actor = world
+        .spawn((
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+            AnimationGraph::new(1),
+        ))
+        .unwrap();
+    // Three ticks into the fade the stride still shows; after ten it is gone.
+    for (stopped, next) in [(3, "move"), (10, "first")] {
+        let mut go = |speed: f32, ticks: u32| {
+            let mut g: AnimationGraph = world.get(actor).unwrap();
+            g.set_param(0, speed);
+            world.insert(actor, g).unwrap();
+            for _ in 0..ticks {
+                world.step().unwrap();
+            }
+            state_name(&graph, &world.get(actor).unwrap()).map(str::to_owned)
+        };
+        assert_eq!(go(0., stopped).as_deref(), Some("idle"));
+        assert_eq!(go(1., 1).as_deref(), Some(next));
+    }
 }
 
 #[test]

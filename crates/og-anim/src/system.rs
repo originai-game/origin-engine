@@ -2333,8 +2333,7 @@ fn run(
             .graph
             .filter(|g| g.weight > 0.)
             .and_then(|g| sh.graphs.get(&g.asset))
-            .and_then(|asset| constraints::gait_speed(w, asset))
-            .is_some();
+            .is_some_and(|asset| constraints::walks(w, asset));
         if !gait
             && (step_height.is_none() || explicit.range((e, 0)..=(e, u32::MAX)).next().is_some())
         {
