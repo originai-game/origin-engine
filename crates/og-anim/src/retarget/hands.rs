@@ -1,8 +1,10 @@
-//! What a hand does while a clip that says nothing of its fingers plays: it
-//! rests, as a bind pose holds them straight and flat, which no one's hand
-//! is, or it closes on what hangs in it.
+//! A hand's fingers: at ease while a clip that says nothing of them plays, as
+//! a bind pose holds them straight and flat, which no one's hand is, and
+//! closed on what hangs in it whatever plays.
 
 use super::*;
+use og_core::math::{BVec3, Mat4};
+use std::sync::Arc;
 
 /// How far the three joints of the index, middle, ring and little finger are
 /// closed towards the palm, counted from the hand, in degrees: the hand of
@@ -48,8 +50,11 @@ pub(crate) struct Hand {
     pub node: u32,
     fingers: [Option<Finger>; 5],
     /// Half the way between two fingers: how thick one is.
-    radius: f32,
+    pub radius: f32,
 }
+
+/// Three corners.
+type Triangle = [Vec3; 3];
 
 /// How far each bone of each finger turns from the bind pose, radians.
 type Turns = [[f32; 3]; 5];
@@ -94,7 +99,7 @@ impl HumanoidMap {
                 };
                 let axis = ahead.cross(towards).try_normalize()?;
                 let mut bones: Vec<Bone> = Vec::new();
-                for b in first..first + 3 {
+                for (b, &node) in self.nodes.iter().enumerate().skip(first).take(3) {
                     let Some(from) = at(b) else { break };
                     // The last bone has no next one: it goes on as the one
                     // before it.
@@ -107,7 +112,7 @@ impl HumanoidMap {
                         (d, og_core::math::atan2(d.dot(palm), d.dot(along)))
                     });
                     bones.push(Bone {
-                        node: self.nodes[b],
+                        node,
                         at: from,
                         to,
                         bound: if finger == 0 { 0. } else { bound },
@@ -180,31 +185,20 @@ impl Hand {
         out
     }
 
-    /// The local rotations of the finger bones closed on `held`, triangles in
-    /// model space with the hand at rest. Each finger closes until it meets it, a bone at a time from the hand
-    /// out. `None` when fewer than two do: it is not in the hand's reach.
+    /// The local rotations of the finger bones closed on `held`: triangles,
+    /// and where they are in model space with the hand at rest. Each finger
+    /// closes until it meets it, a bone at a time from the hand out. `None`
+    /// when fewer than two do: it is not in the hand's reach.
     pub fn closed_on(
         &self,
         skeleton: &SkeletonAsset,
         rest: &[Trs],
-        held: &[[Vec3; 3]],
+        held: &[(Arc<Vec<Triangle>>, Mat4)],
     ) -> Option<Vec<(u32, Quat)>> {
-        let reach = |f: &Finger| {
-            let long = f.bones.iter().map(|b| b.to.length()).sum::<f32>() + self.radius;
-            f.bones.first().map(|b| (b.at - long, b.at + long))
-        };
-        let (lo, hi) = (self.fingers.iter().flatten().filter_map(reach))
-            .fold((Vec3::MAX, Vec3::MIN), |(a, b), (lo, hi)| {
-                (a.min(lo), b.max(hi))
-            });
-        let held: Vec<[Vec3; 3]> = held
-            .iter()
-            .filter(|t| {
-                let (a, b) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
-                a.cmple(hi).all() && b.cmpge(lo).all()
-            })
-            .copied()
-            .collect();
+        let held = self.in_reach(held);
+        if held.is_empty() {
+            return None;
+        }
         let ease = self.at_ease();
         let mut turns = ease;
         // Beads along the fingers already closed, which stop the thumb.
@@ -236,47 +230,71 @@ impl Hand {
                 thumb = b.to.cross(to - b.at - b.to).try_normalize();
             }
             let about = thumb;
-            let meets = |bent: &[f32; 3], free: usize| {
-                let mut meets = [false; 3];
+            // A finger's points go round its axis, each in a plane of its own:
+            // it meets nothing outside those.
+            let axis = about.unwrap_or(finger.axis);
+            let (lo, hi) = (self.beads(f, &[0.; 3], 0, about))
+                .map(|(_, p)| p.dot(axis))
+                .fold((f32::MAX, f32::MIN), |(a, b), d| (a.min(d), b.max(d)));
+            let near: Vec<&Triangle> = (held.iter())
+                .filter(|t| {
+                    let d = t.map(|p| p.dot(axis));
+                    d[0].min(d[1]).min(d[2]) < hi + self.radius
+                        && d[0].max(d[1]).max(d[2]) > lo - self.radius
+                })
+                .collect();
+            // How far each bone from `free` on is from meeting something.
+            let gaps = |bent: &[f32; 3], free: usize| {
+                let mut gaps = [f32::MAX; 3];
                 for (k, p) in self.beads(f, &finger.bent(bent), free, about) {
-                    let r = self.radius * self.radius;
-                    meets[k] = meets[k]
-                        || held
-                            .iter()
-                            .any(|t| on_triangle(p, t).distance_squared(p) < r)
-                        || beads.iter().any(|b| b.distance_squared(p) < 2.6 * r);
+                    let held = near.iter().map(|t| on_triangle(p, t).distance_squared(p));
+                    let own = beads.iter().map(|b| b.distance_squared(p));
+                    let to = |d: f32, r: f32| d.sqrt() - r;
+                    gaps[k] = gaps[k]
+                        .min(to(held.fold(f32::MAX, f32::min), self.radius))
+                        .min(to(own.fold(f32::MAX, f32::min), 1.6 * self.radius));
                 }
-                meets
+                gaps
             };
             let fist = if f == 0 { THUMB_FIST } else { FIST };
             let mut open = 0.;
             while f == 0
                 && open < THUMB_OPEN
-                && meets(&[-open.to_radians(), 0., 0.], 0) != [false; 3]
+                && (gaps(&[-open.to_radians(), 0., 0.], 0).iter()).any(|g| *g < 0.)
             {
                 open += 2.5;
             }
+            let opened = [open, 0., 0.];
             // From straight. What it is in there (the board of a shield it
             // grips by a bar) it has to be clear of before it can meet it.
             let (mut bent, mut free, mut clear) = ([0f32; 3], 0, [false; 3]);
-            for step in 0..=STEPS {
+            let mut step = 0;
+            while step <= STEPS && free < finger.bones.len() {
                 for k in free..3 {
-                    let open = if k == 0 { open } else { 0. };
                     let share = step as f32 / STEPS as f32;
-                    bent[k] = (share * (fist[k] + open) - open).to_radians();
+                    bent[k] = (share * (fist[k] + opened[k]) - opened[k]).to_radians();
                 }
-                let meets = meets(&bent, free);
-                for k in free..3 {
-                    if !meets[k] {
+                let gaps = gaps(&bent, free);
+                let from = free;
+                for k in from..3 {
+                    if gaps[k] >= 0. {
                         clear[k] = true;
                     } else if clear[k] {
                         met[f] = true;
                         free = k + 1;
                     }
                 }
-                if free >= finger.bones.len() {
-                    break;
+                // No bone meets anything before it has gone as far as its gap.
+                let mut skip = STEPS as f32;
+                for (k, gap) in gaps.iter().enumerate().take(finger.bones.len()).skip(free) {
+                    let (mut long, mut speed) = (0., 0.);
+                    for j in (free..=k).rev() {
+                        long += finger.bones[j].to.length();
+                        speed += long * (fist[j] + opened[j]).to_radians() / STEPS as f32;
+                    }
+                    skip = skip.min(gap / speed);
                 }
+                step += 1 + skip.max(0.) as u32;
             }
             turns[f] = if met[f] { finger.bent(&bent) } else { ease[f] };
             if met[f] && f > 0 {
@@ -286,6 +304,42 @@ impl Hand {
             }
         }
         Some(self.posed(skeleton, rest, &turns, thumb))
+    }
+
+    /// What of `held` the fingers can reach, in model space.
+    fn in_reach(&self, held: &[(Arc<Vec<Triangle>>, Mat4)]) -> Vec<Triangle> {
+        let reach = |f: &Finger| {
+            let long = f.bones.iter().map(|b| b.to.length()).sum::<f32>() + self.radius;
+            f.bones.first().map(|b| (b.at - long, b.at + long))
+        };
+        let (lo, hi) = (self.fingers.iter().flatten().filter_map(reach))
+            .fold((Vec3::MAX, Vec3::MIN), |(a, b), (lo, hi)| {
+                (a.min(lo), b.max(hi))
+            });
+        let touches = |t: &Triangle, lo: Vec3, hi: Vec3| {
+            t[0].min(t[1]).min(t[2]).cmple(hi).all() && t[0].max(t[1]).max(t[2]).cmpge(lo).all()
+        };
+        let mut out = Vec::new();
+        for (surface, place) in held {
+            // The box about the hand, in the surface's own frame.
+            let back = place.inverse();
+            let (a, b) = (0..8)
+                .map(|i| {
+                    let side = |bit: u32| i >> bit & 1 == 1;
+                    back.transform_point3(Vec3::select(
+                        BVec3::new(side(0), side(1), side(2)),
+                        hi,
+                        lo,
+                    ))
+                })
+                .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(p), b.max(p)));
+            out.extend(
+                (surface.iter().filter(|t| touches(t, a, b)))
+                    .map(|t| t.map(|p| place.transform_point3(p)))
+                    .filter(|t| touches(t, lo, hi)),
+            );
+        }
+        out
     }
 
     /// Points along finger `f` from bone `from` on, turned by `turns`, each
@@ -320,7 +374,7 @@ impl Hand {
 }
 
 /// The point of a triangle nearest to `p`.
-fn on_triangle(p: Vec3, &[a, b, c]: &[Vec3; 3]) -> Vec3 {
+fn on_triangle(p: Vec3, &[a, b, c]: &Triangle) -> Vec3 {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
     if d1 <= 0. && d2 <= 0. {

@@ -60,9 +60,12 @@ export function startWarlord(world: World): void {
   must(world.insert(e, og.RigidBody, { kind: "kinematic" }));
   must(world.insert(e, og.Collider, { shape: "capsule", radius: 1.05, height: 2.2, offset: { x: 0, y: 2.15, z: 0 }, layers: LAYER_BODIES }));
   must(world.insert(e, Warlord, {}));
-  // Its shaft lies across his palm, at the roots of the fingers that close on it.
-  const hammer = must(world.instantiate(must(og.load.gltf(world, "base/models/hammer")), { name: "warlord/hammer", parent: e, position: { x: -0.5805, y: -0.2811, z: 0.5626 }, quaternion: { x: 0.69757, y: -0.54203, z: 0.15745, w: 0.44138 } }));
+  // Its shaft lies across his palm, at the roots of the fingers that close on it, turned so the slam brings the head down before him.
+  const hammer = must(world.instantiate(must(og.load.gltf(world, "base/models/hammer")), { name: "warlord/hammer", parent: e, position: { x: -0.509, y: 0.017, z: 0.7342 }, quaternion: { x: 0.05566, y: 0.50967, z: 0.54199, w: 0.66587 } }));
   must(world.insert(hammer, og.BoneAttachment, { bone: "rightHand", inheritScale: false }));
+  // Standing, he lets its head down to the ground.
+  const rest = must(world.spawn({ name: "warlord/rest", parent: e, bare: true }));
+  must(world.insert(rest, og.IkChain, { skeleton: e, bone: "rightHand", space: "model", weight: 0, targetQuaternion: { x: 0.5653, y: 0.0945, z: -0.2244, w: 0.7881 }, rotationWeight: 0 }));
   // Embers in the broken helm, seen from across the field.
   const glow = must(world.spawn({ name: "warlord/glow", parent: e, position: { x: 0, y: 3.7, z: 1.9 } }));
   must(world.insert(glow, og.PointLight, { color: { r: 1, g: 0.34, b: 0.08 }, intensity: 8, distance: 9, radius: 0.5, mobility: "movable" }));
@@ -88,7 +91,7 @@ export const Bellbreaker = defineSystem(
   {
     reads: [Blow, og.Time],
     writes: [Warlord, Stand, Horde, Rampart, og.Transform, og.AnimationGraph, og.Camera, og.Destruction, og.Damaged, og.Parried, og.PoiseBroken, og.Died],
-    access: { write: [Captain_, og.Vfx, og.PointLight, og.Parent, og.Mesh, og.Destructible, og.Chunk, og.Collider, og.Health, og.Hurt, og.Guard] },
+    access: { write: [Captain_, og.IkChain, og.Vfx, og.PointLight, og.Parent, og.Mesh, og.Destructible, og.Chunk, og.Collider, og.Health, og.Hurt, og.Guard] },
     after: ["Waves", "Siegecraft"], state: "session", value: "playing",
   },
   (_q, time, world) => {
@@ -257,6 +260,9 @@ export const Bellbreaker = defineSystem(
 
     const action = w.act === Act.Wind ? Act.Roar : w.act === Act.Charge ? Act.Move : w.act;
     must(og.anim.setParams(world, e, { speed: w.speed, action }));
+    const rest = world.find("warlord/rest")!, { rotationWeight } = must(world.get(rest, og.IkChain));
+    const stands = action === Act.Move ? Math.max(0, 1 - w.speed / WARLORD.walk) : 0;
+    must(world.set(rest, og.IkChain, { rotationWeight: rotationWeight + (stands - rotationWeight) * (1 - math.exp(-7 * dt)) }));
     must(world.set(e, og.Transform, { position: { x, y: groundHeight(x, z), z }, quaternion: og.transform.fromHeading(w.heading) }));
     must(world.set(world.find("warlord/glow")!, og.PointLight, { intensity: w.act === Act.Fall ? 0 : w.enraged ? 26 : 8 }));
     must(world.set(e, Warlord, w));

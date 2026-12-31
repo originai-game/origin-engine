@@ -101,8 +101,8 @@ pub struct BoneAttachment {
     /// the bone basis to strip Mixamo/FBX 0.01 cm rig scale).
     #[reflect(name = "inheritScale")]
     pub inherit_scale: bool,
-    /// On a person's hand: how far its fingers close on this, from at ease (0)
-    /// until they meet it (1). A clip that moves the fingers has them.
+    /// On a person's hand: how far its fingers close on this, from where the
+    /// clip has them (0) until they meet it (1).
     #[reflect(min = 0, max = 1, default = 1, tunable)]
     pub grip: f32,
 }
