@@ -239,7 +239,10 @@ pub(super) fn prepare_foot_lock(
     let mut twisted = false;
     let mut shoe = heading.map(|now| {
         let kept = prev.shoe.map_or(0., |[last, _]| {
-            let lag = og_core::math::wrap_angle(last - now);
+            let lag = match prev.lock {
+                Lock::Held(..) => og_core::math::wrap_angle(last - now),
+                _ => last,
+            };
             twisted = lag.abs() > SWIVEL;
             lag.clamp(-SWIVEL, SWIVEL) * keep
         });
@@ -250,7 +253,7 @@ pub(super) fn prepare_foot_lock(
             m.translation = ankle + swing * (m.translation - ankle);
             m.rotation = swing * m.rotation;
         }
-        [now + kept, 0.]
+        [kept, 0.]
     });
     let foot_model = scratch.model[foot as usize];
     let animated = frame.transform_point3(foot_model.translation);
@@ -627,7 +630,7 @@ pub(super) fn prepare_foot_lock(
         }
         let fast = (sweep.with_y(0.).length() - fl.max_plant_speed).max(0.);
         swing_clearance = swing_clearance
-            .max(0.04 * length * og_core::math::smoothstep01(fast / (9.81 * length).sqrt()));
+            .max(0.04 * length * og_core::math::smoothstep01(2. * fast / (9.81 * length).sqrt()));
     }
     // Ground clearance is independent of locking. A low travelling foot
     // can clear an uphill surface without losing any of its stride.
@@ -831,7 +834,11 @@ pub(super) fn prepare_foot_lock(
             _ => None,
         },
         sample: Some((foot, points)),
-        shoe: shoe.filter(|_| !matches!(lock, Lock::Free)),
+        shoe: match lock {
+            Lock::Free => None,
+            Lock::Held(..) => shoe.map(|[turn, lift]| [heading.unwrap() + turn, lift]),
+            _ => shoe,
+        },
         body: None,
         down: false,
     };

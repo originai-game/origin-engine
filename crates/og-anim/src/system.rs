@@ -484,8 +484,9 @@ struct LockState {
     lock: Lock,
     /// Body heading when this foot planted at rest.
     facing: Option<f32>,
-    /// The shoe's world heading and extra heel lift, radians. A plant holds
-    /// the first; both return to the clip over the following swing.
+    /// How the shoe lies apart from the clip, radians: the world heading a
+    /// plant holds, or what is left to turn back in the air, and the extra
+    /// heel lift.
     shoe: Option<[f32; 2]>,
     /// From a rolling heel/toe pivot to the ankle-fixed probe used when braking.
     roll_offset: Option<Vec3>,
@@ -514,7 +515,11 @@ impl LockState {
         if let Some(offset) = &mut self.roll_offset {
             *offset = frame.transform_vector3(*offset);
         }
-        for h in self.facing.iter_mut().chain(self.shoe.iter_mut().map(|s| &mut s[0])) {
+        let shoe = match self.lock {
+            Lock::Held(..) => self.shoe.as_mut().map(|s| &mut s[0]),
+            _ => None,
+        };
+        for h in self.facing.iter_mut().chain(shoe) {
             let forward = frame.transform_vector3(og_core::facing::from_heading(*h) * Vec3::Z);
             *h = og_core::math::atan2(forward.x, forward.z);
         }
