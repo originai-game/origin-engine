@@ -327,12 +327,12 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
       let at = p / tiles.y + water.foam.micro.zw + slope * (FOAM_SWIRL / tiles.y);
       let t = foam_taps(layer + 1u, at, tiles.y, flow, shares, footprint);
       holed = (t.still * holds.x + t.a * holds.y + t.b * holds.z).rb;
-      let near = 1.0 - smoothstep(0.0015, 0.006, footprint);
+      let near = 1.0 - smoothstep(0.004, 0.02, footprint);
       if (near > 0.0) {
         let turned = FOAM_FINE * flow / FOAM_FINER;
         let d = foam_taps(layer + 1u, FOAM_FINE * at, tiles.y / FOAM_FINER, turned, shares, footprint);
         let fine = d.still * holds.x + d.a * holds.y + d.b * holds.z;
-        holed.x += 0.2 * near * (fine.r - 0.5);
+        holed.x += 0.5 * near * (fine.r - 0.5);
         packed += near * (0.35 * fine.g - 0.45 * fine.a);
       }
     }
@@ -344,7 +344,7 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
 
   // The share of the water the bubbles hold here: heaped whole on the clumps' crowns while they are fresh and ever less
   // of it down their sides, then the film they leave, thinner here than there and gathered along the windrows' streaks.
-  let heap = cover * (1.0 + 0.4 * fresh) * mix(0.25 + 1.5 * relief, 1.0, spans_mass);
+  let heap = cover * (1.0 + 0.4 * fresh) * mix(1.6 * relief * relief + 0.25 * relief, 0.7, spans_mass);
   let left = clamp(FOAM_LACE_COVER * film * (0.35 + 1.3 * holed.y), 0.0, 1.0) * mix(1.0, 1.6 * smoothstep(0.35, 0.75, relief), drawn);
   let share = 1.0 - (1.0 - min(heap, 1.0)) * (1.0 - min(left, 1.0));
 
@@ -352,7 +352,7 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
   // strands past that and shards at the last, so foam never ends at an outline. A strand is thick along its middle.
   let stands = holed.x - (1.0 - share);
   // Bubbles just laid still well up in the holes: these are dips in a fresh heap, and open as it settles.
-  let edge = 0.06 + 3.0 * footprint + 0.3 * fresh * min(heap, 1.0);
+  let edge = 0.04 + 3.0 * footprint + 0.06 * fresh * min(heap, 1.0);
   let deep = smoothstep(0.0, 0.75, stands + 0.7 * max(heap - 0.8, 0.0));
   var opacity = mix(smoothstep(-edge, edge, stands) * mix(0.6, 1.0, deep), 0.8 * share, spans_net);
   // The film is fainter than the heap, the less of it is left.
