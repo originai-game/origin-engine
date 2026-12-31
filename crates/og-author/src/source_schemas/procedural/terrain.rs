@@ -132,6 +132,9 @@ input! {
         /// How far the texture's repeat is broken (0.7).
         #[schemars(range(min = 0, max = 1))]
         anti_tiling: Option<f32>,
+        /// Whether the texture lies one way (wind ripples, furrows), so that breaking its repeat
+        /// does not turn it. Left out: true where `albedo` is file.surface's dry `sand`.
+        directed: Option<bool>,
         /// How crisp its edge with the next layer is where `heightBlend` blends them.
         #[schemars(range(min = 0, max = 1))]
         height_contrast: Option<f32>,
@@ -167,8 +170,8 @@ input! {
         surface_tag: Option<u32>,
         /// Which ground that gives this is, if any: write it for every layer of snow, mud, sand or
         /// loose dirt, and wheels, feet and bodies sink into it and leave their marks. Left out,
-        /// an `albedo` of file.surface's `snow` is snow and one of its `soil` with a `moisture`
-        /// of 0.4 or more is mud; every other layer is hard.
+        /// an `albedo` of file.surface's `snow` is snow, one of its `sand` with a
+        /// `moisture` under 0.4 is sand and one of its `soil` with 0.4 or more is mud; every other layer is hard.
         ground: Option<Desc<TerrainGround>>,
         /// What of its `ground` is otherwise here, one by one; `soft: { depth: 0 }` keeps it hard.
         soft: Option<Desc<TerrainSoftDesc>>,

@@ -845,6 +845,7 @@ row!(
         altitude_fade: f32,
         /// og-render's `TerrainLayer` material v2 fields.
         anti_tiling: f32,
+        directed: u32,
         height_contrast: f32,
         cover: f32,
         macro_tint: f32,

@@ -82,7 +82,7 @@ pub(super) fn layer_look(
             fine.max(1.0),
             l.cell_variation.clamp(0.0, 1.0),
             l.beds(scene.look.stylise.is_active()),
-            0.0,
+            f32::from(l.directed),
         ],
         pressed: [
             l.pressed.dark,

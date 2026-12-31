@@ -362,6 +362,9 @@ pub struct TerrainLayer {
     /// own hash (Mikkelsen's hex-tiling, `terrain_lit.wgsl`), so no period
     /// shows across a field.
     pub anti_tiling: f32,
+    /// Whether the texture lies one way, as ripples do: its tiles turn by 5
+    /// degrees at most.
+    pub directed: bool,
     /// How sharp the height blend is at this layer's edges, 0 to 1 (0: the
     /// terrain's window of 0.15, 1: a tenth of it).
     pub height_contrast: f32,
@@ -443,6 +446,7 @@ impl Default for TerrainLayer {
             altitude: [-1.0e6, 1.0e6],
             altitude_fade: 4.0,
             anti_tiling: 0.7,
+            directed: false,
             height_contrast: 0.0,
             cover: 0.0,
             macro_tint: 0.35,

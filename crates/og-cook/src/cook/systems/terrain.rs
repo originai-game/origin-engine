@@ -521,6 +521,9 @@ pub(crate) fn declaration(
         );
         layer.bedding = v.bedding;
         let of_albedo = || ground_of(&v.albedo.as_ref()?.id);
+        // Dry sand is rippled.
+        let sand = of_albedo() == Some(og_api::wire::TerrainGround::Sand);
+        layer.directed = v.directed.unwrap_or(sand);
         let ground = v.ground.map(|g| g.0).or_else(of_albedo);
         let soft = v.soft.map(|s| s.0).unwrap_or_default();
         (layer.soft, layer.pressed) = og_generation::soft_ground(ground, &soft);
@@ -1711,6 +1714,7 @@ pub(crate) fn cook_terrain(
                 altitude_max: l.altitude[1],
                 altitude_fade: l.altitude_fade,
                 anti_tiling: l.anti_tiling,
+                directed: u32::from(l.directed),
                 height_contrast: l.height_contrast,
                 cover: l.cover,
                 macro_tint: l.macro_tint,
