@@ -45,7 +45,8 @@
 //! Ground a corridor owns is never a cliff, nor cut or filled: a road's
 //! graded ground, its cut and fill slopes included, and the water's
 //! channel and banks (within [`WATER_CLEAR`] of it), so a river falls over
-//! a ledge between faces, never through one.
+//! a ledge between faces, never through one. Both stand at their full height
+//! up to the water.
 
 pub mod ageing;
 mod blocks;
@@ -329,14 +330,12 @@ pub fn cliffs(
             let (r0, r1) = (r.saturating_sub(1), (r + 1).min(h - 1));
             let dx = (before.at(c1, r) - before.at(c0, r)) / ((c1 - c0) as f64 * sx) as f32;
             let dz = (before.at(c, r1) - before.at(c, r0)) / ((r1 - r0) as f64 * sz) as f32;
-            if owned[i] {
-                0.0
-            } else {
-                (dx * dx + dz * dz).sqrt()
-            }
+            (dx * dx + dz * dz).sqrt()
         })
         .collect();
-    let steep: Vec<bool> = falls.iter().map(|&f| f > 0.0 && f >= tan).collect();
+    let steep: Vec<bool> = (falls.iter().zip(owned))
+        .map(|(&f, &owned)| !owned && f > 0.0 && f >= tan)
+        .collect();
     // The middle height of a band, if it drops enough for a scarp.
     let scarp = |cells: &[usize], height: f32| {
         let mut ys: Vec<f32> = cells.iter().map(|&i| before.data[i]).collect();
@@ -364,13 +363,24 @@ pub fn cliffs(
         let on: Vec<bool> = (0..w * h)
             .map(|i| {
                 let on = l.mask.is_none_or(|m| m[i] >= 0.5) && !own(i);
-                on && falls[i] > 0.0 && falls[i] >= tan
+                on && !owned[i] && falls[i] > 0.0 && falls[i] >= tan
             })
             .collect();
         for cells in steep_runs(&on, w, h).1 {
             if scarp(&cells, l.height).is_some() {
                 cells.iter().for_each(|&i| theirs[i] = steep[i]);
             }
+        }
+    }
+    // A wall a river falls down is no stage's, and stands as high as theirs:
+    // brought down to either side of it, the hill would leave the river alone
+    // on a pillar.
+    let falls: Vec<bool> = (falls.iter().zip(owned))
+        .map(|(&f, &owned)| owned && f > 0.0 && f >= tan)
+        .collect();
+    for cells in steep_runs(&falls, w, h).1 {
+        if scarp(&cells, p.height).is_some() {
+            cells.iter().for_each(|&i| theirs[i] = true);
         }
     }
     // Two that meet stand on one line: that of the whole they make.
