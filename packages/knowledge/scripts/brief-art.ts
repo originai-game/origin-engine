@@ -44,14 +44,14 @@ function snapUp(n: number, sizes: readonly number[]): number {
 /** What the kinds painted over the game's own frame, a skin's and an effect's, ask for beside their size, given that image 1 is the caller's (`of`) or not, and that the look is drawn on a pixel grid or not. */
 const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean, grid: boolean) => readonly string[]>>> = {
   uiScreen: (of) => [
-    ...(of ? ["Scene: image 1 is a frame of the running game. Keep its scene, camera and light exactly as they are; take away any interface it shows and draw this one over it."] : []),
+    ...(of ? ["Scene: image 1 is a frame of the running game. Keep its scene, camera and light exactly as they are; take away any interface it shows and draw this one over it."] : ["Scene: behind it, a moment of this game as it is played, or the ground of its own where the screen covers the game."]),
     "Content: exactly the elements and the words named above, spelled so, and nothing else.",
     "Design: one idea from this game's world, said by every element: its lettering, its shapes, its colours. It may be an ornate object, cut paper, light on glass, or bare lettering and a few exact lines; whichever it is, all of it is one set, and nobody would take it for another game's or for a web page's cards and thin-lined boxes.",
     "States: what is chosen, recharging, spent or low looks it at a glance.",
     "Layout: every word reads at the size it is played at, nothing overlaps, every piece keeps clear of the screen's edge, and over play the middle stays open.",
   ],
   uiPart: (of, grid) => [
-    ...(of ? [`Set: a production sprite of the approved screen in image 1: the same materials, ornament, edges and light, ${grid ? "redrawn on its own pixel grid" : "painted at high resolution"}.`] : []),
+    ...(of ? [`Set: a production sprite for the approved screen or beside the approved piece in image 1: the same materials, ornament, edges and light, ${grid ? "redrawn on its own pixel grid" : "painted at high resolution"}.`] : []),
     "View: one object alone, seen perfectly straight on with no perspective, centred with a small even margin, its edges straight, and level unless it is named above as leaning.",
     "Openings: each channel, window or socket named above is a hole cut clean through the object, as clear as the area round it, with nothing painted in it: no liquid, no dark fill, no checkerboard. Each plate, ribbon or board named above is one calm, even, empty surface.",
   ],
