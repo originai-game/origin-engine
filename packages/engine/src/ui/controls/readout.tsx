@@ -18,7 +18,7 @@ export interface ReadoutProps {
   size?: "sm" | "md" | "lg" | undefined;
   /** The side its lines stand to (default `start`). */
   align?: "start" | "center" | "end" | undefined;
-  /** The skin's part it is drawn with (default `readout`; the plain look has `readout-accent` too): its class and frame are its ground; its pieces are `label`, `value`, `of`, `note` and `note-<kind>`. */
+  /** The skin's part it is drawn with (default `readout`): its class and frame are its ground; its pieces are `label`, `value`, `of`, `note` and `note-<kind>`. */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
@@ -66,7 +66,7 @@ export interface StandingsRow {
   value: string;
   /** A second figure: the gap to the leader, a best lap. */
   detail?: string | undefined;
-  /** The player's own row: lit with the accent. */
+  /** The player's own row, which has the skin's piece `mark`. */
   self?: boolean | undefined;
 }
 

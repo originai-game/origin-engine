@@ -65,6 +65,7 @@ function Tool(props: { label: string; on?: boolean | undefined; quiet?: boolean 
       label={props.label}
       description={props.tip}
       disabled={props.disabled}
+      selected={props.on}
       data-on={props.on}
       data-quiet={props.quiet}
       class={`flex-none ${props.class ?? ""}`}

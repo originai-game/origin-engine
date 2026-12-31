@@ -57,8 +57,6 @@ export interface DialogueBoxProps {
  * </DialogueBox>
  * ```
  *
- * The theme colours it: `shade` behind the line, `accent-ink` for the name, `accent` for the plate's tab.
- *
  * Also known as: dialogue box, dialog box, text box, speech box, conversation box, visual novel text box, message window, npc dialogue, cutscene dialogue
  */
 export function DialogueBox(props: DialogueBoxProps): UiChild {

@@ -1,463 +1,378 @@
-// The engine's plain look: every part a control asks for, in the theme's
-// colours, for a game that has drawn none of its own yet. A game's skin
-// (`setSkin`) replaces any of them whole.
+// What a part is drawn with until the game's skin (`setSkin`) has one of its
+// name: words on a flat ground, a line round the focus and the fill of a bar,
+// so that every control works and reads over any scene. It is no design.
+//
+// One rule for every control: under the pointer its ground is lighter, the
+// focus is a line inside its edge, pressed is grey, chosen is dark on light and
+// disabled is faint. Words that stand on the scene bring a ground with them.
+// Paddings and sizes are what a thumb needs.
 import type { SkinPart } from "./skin.ts";
 
-const FOCUS = "focus-visible:outline-2 focus-visible:outline-focus/75";
-/** The ground of what floats over a screen. */
-const FLOAT = "rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/92 border border-tint/15 surface-rim";
+const GROUND = "bg-layer-1";
+/** Words over the scene, dark or bright. */
+const WORDS = `px-1 ${GROUND}/75 text-fg`;
+const FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus";
+/** A control that is pressed. */
+const PRESS = `${GROUND} text-fg hover:bg-layer-3 active:bg-fg-subtle active:text-fg-inverse disabled:opacity-50 ${FOCUS}`;
+/** The one chosen of a set: the focus is a dark line on it. */
+const CHOSEN = "selected:bg-fg selected:text-fg-inverse selected:focus-visible:-outline-offset-4 selected:focus-visible:outline-layer-1";
+const CHECKED = "checked:bg-fg checked:text-fg-inverse checked:focus-visible:-outline-offset-4 checked:focus-visible:outline-layer-1";
+/** The empty part of a bar, seen on black and on snow. */
+const TRACK = "bg-layer-4 border-2 border-layer-1";
 
-const button = (look: string): SkinPart => ({
-  class: `font-medium tracking-wide transition duration-100 disabled:opacity-40 ${FOCUS} ${look}`,
+const button = (words: string): SkinPart => ({
+  class: `${PRESS} ${CHOSEN} data-pressed:bg-fg data-pressed:text-fg-inverse ${words}`,
   pieces: {
-    hold: "bg-tint/20",
-    edge: "h-0.5 bg-tint/80",
-    spinner: "rounded-full border-2 border-current border-t-transparent",
-    cost: "ps-2 ms-1 border-s border-tint/15 text-sm font-mono opacity-90",
-    badge: "px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wider bg-tint/15 text-fg",
+    hold: "bg-fg-subtle/50",
+    edge: "h-0.5 bg-fg",
+    spinner: "border-2 border-current border-t-transparent",
+    cost: "ps-2 ms-1 text-sm tabular-nums",
+    badge: "px-1.5 py-0.5 text-xs bg-fg text-fg-inverse",
   },
 });
 
 const progress = (fill: string): SkinPart => ({
-  class: "rounded-full bg-shade/60 border border-tint/10 shadow-sunk",
+  class: TRACK,
   pieces: {
-    fill: `rounded-full surface-rim transition-layout duration-150 ease-out ${fill} group-data-critical/part:bg-danger-strong group-data-critical/part:animate-pulse`,
-    trail: "bg-tint/35 transition-layout duration-150",
-    notch: "w-px bg-shade/60",
-    label: "text-xs font-medium text-fg-soft",
-    value: "text-xs font-mono tabular-nums text-fg-muted",
+    fill: `${fill} group-data-critical/part:bg-danger-strong`,
+    trail: "bg-fg-subtle",
+    notch: "w-px bg-layer-1",
+    label: `text-xs ${WORDS}`,
+    value: `text-xs tabular-nums ${WORDS}`,
   },
 });
 
+const readout: SkinPart = {
+  class: `p-1.5 ${GROUND}/75`,
+  pieces: {
+    label: "text-xs text-fg",
+    value: "tabular-nums text-fg",
+    of: "text-sm tabular-nums text-fg",
+    note: "text-sm tabular-nums text-fg",
+    "note-good": "text-success",
+    "note-bad": "text-danger-soft",
+  },
+};
+
+const tab: SkinPart = {
+  class: `px-3.5 py-2 text-sm ${PRESS} ${CHOSEN}`,
+  pieces: {
+    badge: "text-xs tabular-nums",
+    dot: "size-1.5 bg-current",
+  },
+};
+
+const cap: SkinPart = {
+  class: `${GROUND} border border-fg data-pressed:bg-fg`,
+  pieces: { label: "text-fg group-data-pressed/part:text-fg-inverse text-shadow-none" },
+};
+
+// Round, as the arcs under the thumb are laid out for.
+const touch = `rounded-full ${GROUND}/70`;
+
 export const DEFAULT_PARTS: Readonly<Record<string, SkinPart>> = {
-  progress: progress("bg-accent"),
+  progress: progress("bg-fg"),
   "progress-danger": progress("bg-danger-strong"),
   "progress-warn": progress("bg-warn"),
   "progress-success": progress("bg-success"),
   "progress-info": progress("bg-info"),
   slot: {
-    class: "rounded-control bg-layer-2/90 border border-tint/20 shadow-plate",
+    class: GROUND,
     pieces: {
-      icon: "size-full object-cover transition duration-150 group-data-dim/part:opacity-40",
-      shade: "bg-shade/75",
-      wait: "text-sm font-mono font-bold tabular-nums text-fg",
-      count: "bottom-0 -end-1 px-1.5 py-px rounded-xs bg-shade/85 text-xs leading-tight font-mono font-bold tabular-nums text-fg",
-      name: "text-xs font-semibold text-fg-soft",
+      icon: "size-full object-cover group-data-dim/part:opacity-40",
+      shade: "bg-layer-1/75",
+      wait: "text-sm tabular-nums text-fg",
+      count: "bottom-0 end-0 px-1.5 py-px bg-layer-1 text-xs leading-tight tabular-nums text-fg",
+      name: `text-xs ${WORDS}`,
       focus: FOCUS,
     },
   },
   "pan-zoom": { class: FOCUS },
-  scrim: { class: "bg-shade/65 backdrop-blur-sm" },
+  scrim: { class: "bg-layer-1/70" },
   status: {
-    class: "rounded-control bg-layer-2/90 border border-tint/20 group-data-harmful/part:border-danger/70 group-data-helpful/part:border-success/70 shadow-plate",
+    class: `${GROUND} border-2 border-layer-1 group-data-harmful/part:border-danger group-data-helpful/part:border-success`,
     pieces: {
       icon: "size-full object-cover",
-      stacks: "bottom-0 end-0.5 text-xs font-mono font-bold tabular-nums text-fg",
-      time: "text-xs font-mono tabular-nums text-fg-soft",
+      stacks: "bottom-0 end-0 px-0.5 bg-layer-1 text-xs tabular-nums text-fg",
+      time: `text-xs tabular-nums ${WORDS}`,
     },
   },
-  key: {
-    class: "rounded bg-layer-2/90 border border-tint/20 surface-rim shadow-plate data-pressed:bg-accent/90 data-pad:rounded-full",
-    pieces: { label: "font-mono font-semibold text-fg group-data-pressed/part:text-accent-fg" },
-  },
-  "key-badge": {
-    class: "rounded bg-shade/55 border border-tint/15 data-pressed:bg-accent/90 data-pad:rounded-full",
-    pieces: { label: "font-mono font-semibold text-fg group-data-pressed/part:text-accent-fg" },
-  },
-  "key-hints": { pieces: { label: "text-xs font-semibold text-fg-soft" } },
-  "page-hints": { pieces: { label: "text-xs font-medium text-fg-muted" } },
-  prompt: { pieces: { label: "text-sm font-semibold text-fg" } },
+  key: cap,
+  "key-badge": cap,
+  "key-hints": { pieces: { label: `text-xs ${WORDS}` } },
+  "page-hints": { pieces: { label: "text-xs text-fg" } },
+  prompt: { class: `px-2 py-1 ${GROUND}`, pieces: { label: "text-sm text-fg" } },
   "icon-meter": { pieces: { icon: "data-empty:opacity-25" } },
   "boss-bar": {
+    class: `p-1.5 ${GROUND}/75`,
     pieces: {
-      portrait: "size-11 flex-none border border-tint/40",
-      name: "text-sm font-bold text-fg text-shadow-md",
-      phase: "text-xs text-warn text-shadow-md",
+      portrait: "size-11 flex-none",
+      name: "text-sm text-fg",
+      phase: "text-xs text-fg",
     },
   },
   "menu-entry": {
-    class: "ps-7 pe-2 transition duration-100",
+    class: `ps-7 pe-2 ${GROUND} data-lit:bg-fg active:bg-fg-subtle`,
     pieces: {
-      label: "text-lg font-medium tracking-wide text-shadow-soft text-fg group-data-minor/part:text-base group-data-minor/part:text-fg-muted group-data-lit/part:text-accent-ink group-data-danger/part:text-danger-soft",
-      line: "text-xs text-fg-subtle",
-      mark: "start-0 size-2.5 rotate-45 bg-accent group-data-danger/part:bg-danger glide-menu transition-layout duration-150 ease-out",
-      rule: "start-7 bottom-0 end-0 h-px bg-gradient-to-r rtl:bg-gradient-to-l from-accent group-data-danger/part:from-danger to-transparent glide-menu-bar transition-layout duration-150 ease-out",
+      label: "text-lg text-fg group-data-minor/part:text-base group-data-danger/part:text-danger-soft group-data-lit/part:text-fg-inverse group-data-lit/part:text-shadow-none",
+      line: "text-xs text-fg group-data-lit/part:text-fg-inverse group-data-lit/part:text-shadow-none",
     },
   },
-  button: button("text-fg text-shadow-soft border-b border-transparent hover:text-accent-ink hover:border-accent focus-visible:text-accent-ink selected:border-accent data-pressed:text-accent-ink active:translate-y-px"),
-  "button-primary": button("corner-cut bg-accent text-accent-fg font-semibold hover:bg-accent-hover active:translate-y-px data-pressed:bg-accent-active selected:bg-accent-hover"),
-  "button-danger": button("corner-cut bg-danger-fill text-danger-fill-fg hover:bg-danger-strong active:translate-y-px data-pressed:bg-danger-fill-active"),
-  "button-quiet": button("rounded-control bg-transparent text-fg-muted hover:bg-tint/10 hover:text-fg active:translate-y-px data-pressed:bg-tint/15 data-pressed:text-fg-strong selected:bg-tint/15"),
-  panel: {
-    class: "p-6 rounded-panel backdrop-blur-md bg-layer-1/90 border border-tint/15 surface-rim shadow-overlay",
-    pieces: {
-      title: "text-2xl font-semibold text-fg-strong",
-    },
-  },
-  pressable: { class: `${FOCUS}` },
-  damage: {
-    pieces: {
-      hit: "font-bold tabular-nums text-stroke-2 text-stroke-black/90 text-shadow-lg starting:translate-y-2 transition duration-200 ease-out text-xl text-fg-strong",
-      strong: "font-bold tabular-nums text-stroke-2 text-stroke-black/90 text-shadow-lg starting:translate-y-2 transition duration-200 ease-out text-3xl text-accent-ink",
-    },
-  },
-  subtitles: {
-    pieces: {
-      speaker: "text-xs font-semibold uppercase tracking-wider text-fg-muted",
-      text: "text-base text-fg",
-    },
-  },
+  button: button(""),
+  "button-primary": button("font-bold"),
+  "button-danger": button("text-danger-soft"),
+  "button-quiet": button(""),
+  panel: { class: `p-6 ${GROUND}`, pieces: { title: "text-2xl text-fg" } },
+  pressable: { class: FOCUS },
+  damage: { pieces: { hit: "tabular-nums text-xl text-fg", strong: "tabular-nums text-3xl text-fg" } },
+  subtitles: { class: `px-2 py-1 ${GROUND}/80`, pieces: { speaker: "text-xs text-fg", text: "text-base text-fg" } },
   toast: {
-    class: "px-3.5 py-2 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/75 to-transparent text-shadow-soft text-fg transition duration-150 ease-out starting:opacity-0 starting:translate-y-2 exit:opacity-0 exit:translate-y-2",
+    class: `px-3.5 py-2 ${GROUND} text-fg`,
     pieces: {
-      info: "border-s-2 border-s-info/80",
-      success: "border-s-2 border-s-success/80",
-      warning: "border-s-2 border-s-warn/80",
-      error: "border-s-2 border-s-danger/80",
-      title: "text-sm font-semibold text-fg-strong",
-      text: "text-xs text-fg-muted leading-snug",
+      info: "border-s-4 border-s-info",
+      success: "border-s-4 border-s-success",
+      warning: "border-s-4 border-s-warn",
+      error: "border-s-4 border-s-danger",
+      title: "text-sm text-fg",
+      text: "text-xs text-fg leading-snug",
     },
   },
   checkbox: {
-    class: `py-1.5 px-3 rounded-control text-base font-medium text-fg hover:bg-tint/5 disabled:opacity-40 ${FOCUS} transition duration-100`,
+    class: `py-1.5 px-3 text-base ${PRESS}`,
     pieces: {
-      box: "size-5 border border-fg-muted checked:bg-accent checked:border-accent indeterminate:bg-accent indeterminate:border-accent aria-invalid:border-danger transition duration-100",
-      dash: "w-2.5 h-0.5 rounded-full bg-accent-fg transition duration-150 starting:scale-50",
-      check: "size-3.5 text-accent-fg",
+      box: "size-5 border-2 border-current aria-invalid:border-danger",
+      dash: "w-2.5 h-0.5 bg-current",
+      check: "size-3.5 text-current",
     },
   },
   switch: {
-    class: `py-1.5 px-3 rounded-control text-base font-medium text-fg hover:bg-tint/5 disabled:opacity-40 ${FOCUS} transition duration-100`,
+    class: `py-1.5 px-3 text-base ${PRESS}`,
     pieces: {
-      word: "text-sm uppercase tracking-wider text-fg-muted group-data-selected/part:text-accent-ink",
-      mark: "size-3 rotate-45 border border-fg-muted group-data-selected/part:border-accent",
-      core: "size-1.5 bg-accent opacity-0 group-data-selected/part:opacity-100",
+      word: "text-sm",
+      mark: "size-5 border-2 border-current",
+      core: "size-2.5 bg-current opacity-0 group-data-selected/part:opacity-100",
     },
   },
   "radio-group": {},
   radio: {
-    class: `gap-2.5 min-h-9 px-2.5 py-1.5 rounded-control text-sm font-medium text-fg-soft hover:bg-tint/5 checked:text-fg-strong disabled:opacity-35 ${FOCUS} transition duration-100`,
-    pieces: {
-      dot: "size-4 rounded-full bg-shade/60 border border-tint/30 checked:border-tint/85 transition duration-100",
-      core: "size-2 rounded-full bg-accent transition duration-100 starting:scale-50",
-    },
+    class: `gap-2.5 min-h-9 px-2.5 py-1.5 text-sm ${PRESS}`,
+    pieces: { dot: "size-4 border-2 border-current", core: "size-2 bg-current" },
   },
-  "radio-segment": { class: `gap-1.5 px-2.5 py-1 rounded text-xs font-medium text-fg-muted hover:text-fg hover:bg-tint/10 checked:bg-accent checked:text-accent-fg checked:font-semibold disabled:opacity-35 ${FOCUS} transition duration-100` },
-  "radio-segments": { class: "p-0.5 rounded-control bg-shade/45 border border-tint/15" },
+  "radio-segment": { class: `gap-1.5 px-2.5 py-1 text-xs ${PRESS} ${CHECKED}` },
+  "radio-segments": { class: `p-0.5 ${GROUND}` },
   slider: {
-    class: "bg-tint/25",
+    class: "bg-fg-subtle outline-2 outline-layer-1",
     pieces: {
-      grip: `rounded-control ${FOCUS} disabled:opacity-40`,
-      fill: "bg-accent",
-      notch: "bg-shade/50",
-      centre: "bg-tint/50",
-      thumb: "bg-fg-strong group-hover/part:scale-110 group-focus-visible/part:scale-110 transition duration-100",
-      bubble: "px-2 py-0.5 rounded bg-layer-1/92 border border-tint/15 surface-rim text-xs font-mono text-fg shadow-plate",
-      label: "text-sm font-medium text-fg-soft",
-      value: "text-sm font-mono tabular-nums text-fg-soft",
+      grip: `disabled:opacity-50 ${FOCUS}`,
+      fill: "bg-fg",
+      notch: "bg-layer-1",
+      centre: "bg-fg",
+      thumb: "bg-fg outline-2 outline-layer-1",
+      bubble: `px-2 py-0.5 ${GROUND} text-xs tabular-nums text-fg`,
+      label: `text-sm ${WORDS}`,
+      value: `text-sm tabular-nums ${WORDS}`,
     },
   },
   select: {
-    class: `px-2.5 border-b border-transparent hover:border-accent text-fg disabled:opacity-40 aria-invalid:border-danger ${FOCUS} transition duration-100`,
+    class: `px-2.5 ${GROUND} text-fg hover:bg-layer-3 disabled:opacity-50 ${FOCUS}`,
     pieces: {
-      arrow: "text-fg-subtle hover:text-fg disabled:opacity-30",
-      value: "text-sm font-medium text-fg data-empty:text-fg-subtle",
+      arrow: "text-fg disabled:opacity-30",
+      value: "text-sm text-fg data-empty:text-fg-subtle",
       error: "text-xs text-danger",
     },
   },
-  menu: { class: `${FLOAT} shadow-overlay p-1 transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95` },
+  menu: { class: `p-1 bg-layer-2` },
   "menu-item": {
-    class: "px-3 py-2 rounded text-sm text-fg-soft hover:bg-tint/10 selected:bg-tint/12 selected:text-fg-strong disabled:opacity-35 focus-visible:bg-tint/10 transition duration-100 data-danger:text-danger-soft data-danger:hover:bg-danger-strong/20",
-    pieces: {
-      check: "size-3.5 text-fg",
-      icon: "size-3.5 opacity-85",
-      key: "text-xs font-mono text-fg-subtle",
-    },
+    class: `px-3 py-2 text-sm bg-layer-2 text-fg hover:bg-layer-4 active:bg-fg-subtle disabled:opacity-35 data-danger:text-danger-soft ${FOCUS} ${CHOSEN}`,
+    pieces: { check: "size-3.5 text-current", icon: "size-3.5", key: "text-xs" },
   },
   field: {
-    class: "bg-transparent border-b border-tint/35 px-3 py-2 text-fg focus-within:border-accent focus-visible:border-accent aria-invalid:border-danger disabled:opacity-40 transition duration-100",
+    class: `${GROUND} rounded-none border-2 border-fg-subtle px-3 py-2 text-fg focus-within:border-focus focus-visible:border-focus aria-invalid:border-danger disabled:opacity-50`,
     pieces: {
-      label: "text-sm font-medium text-fg-soft leading-snug",
-      required: "text-danger font-bold",
-      icon: "text-fg-subtle",
-      affix: "text-sm text-fg-subtle",
-      hint: "text-xs text-fg-subtle",
-      error: "text-xs text-danger",
-      count: "text-xs font-mono tabular-nums text-fg-subtle data-over:text-danger",
+      label: `text-sm leading-snug ${WORDS}`,
+      required: "text-danger",
+      icon: "text-fg",
+      affix: "text-sm text-fg",
+      hint: `text-xs ${WORDS}`,
+      error: `text-xs px-1 ${GROUND}/75 text-danger-soft`,
+      count: "text-xs tabular-nums text-fg data-over:text-danger",
     },
   },
-  tabs: {
-    class: "border-b border-tint/10",
-    pieces: {
-      bumper: "opacity-75 hover:opacity-100",
-    },
-  },
-  tab: {
-    class: "px-3.5 py-2 text-sm font-medium tracking-wide transition duration-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus/75 text-fg-subtle hover:text-fg selected:text-fg-strong",
-    pieces: {
-      mark: "h-0.5 rounded-full bg-accent/90",
-      "mark-side": "w-0.5 rounded-full bg-accent/90",
-      badge: "text-xs font-mono text-fg-subtle",
-      dot: "size-1.5 rounded-full bg-accent/85",
-    },
-  },
-  tooltip: {
-    class: `${FLOAT} px-3 py-2 text-xs text-fg shadow-plate transition duration-100 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0`,
-    pieces: {
-      arrow: "size-2 rotate-45 bg-layer-1/92 border border-tint/15 group-data-side-top/part:border-t-transparent group-data-side-top/part:border-l-transparent group-data-side-bottom/part:border-b-transparent group-data-side-bottom/part:border-r-transparent group-data-side-left/part:border-l-transparent group-data-side-left/part:border-b-transparent group-data-side-right/part:border-r-transparent group-data-side-right/part:border-t-transparent",
-    },
-  },
-  popover: { class: `${FLOAT} shadow-overlay p-3 text-fg transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95` },
-  "menu-rule": { class: "bg-tint/10" },
-  "menu-label": { class: "px-2.5 py-1 text-xs font-semibold uppercase tracking-wider text-fg-subtle" },
+  tabs: {},
+  tab,
+  tooltip: { class: `px-3 py-2 ${GROUND} text-xs text-fg` },
+  popover: { class: `p-3 ${GROUND} text-fg` },
+  "menu-rule": { class: "bg-fg-subtle" },
+  "menu-label": { class: "px-2.5 py-1 text-xs text-fg-subtle" },
   confirm: {
-    class: "w-full px-8 py-9 bg-gradient-to-r from-shade/0 via-shade/92 to-shade/0 transition duration-200 ease-out starting:opacity-0 starting:scale-y-90 exit:opacity-0",
-    pieces: {
-      veil: "bg-shade/55 transition-opacity duration-150 ease-out starting:opacity-0 exit:opacity-0",
-      rule: "h-px bg-gradient-to-r from-tint/0 via-tint/35 to-tint/0",
-      question: "text-2xl font-semibold tracking-wide text-fg-strong text-shadow-sm",
-      detail: "text-sm leading-relaxed text-fg-muted",
-    },
+    class: `w-full px-8 py-9 ${GROUND}`,
+    pieces: { veil: "bg-layer-1/70", question: "text-2xl text-fg", detail: "text-sm leading-relaxed text-fg" },
   },
   answer: {
-    class: "px-4 rounded-control hover:bg-tint/10 active:bg-tint/15 transition duration-100",
-    pieces: {
-      hold: "bg-accent/25",
-      "hold-danger": "bg-danger/25",
-      yes: "text-base font-semibold tracking-wide text-fg-strong",
-      danger: "text-base font-semibold tracking-wide text-danger-soft",
-      no: "text-base font-medium tracking-wide text-fg-soft group-hover/part:text-fg-strong",
-    },
+    class: `px-4 text-base ${PRESS} border-2 border-layer-4`,
+    pieces: { hold: "bg-fg-subtle/50", "hold-danger": "bg-danger/50", danger: "text-danger-soft" },
   },
   binding: {
-    class: `px-2.5 py-1 rounded-control border border-transparent text-sm text-fg hover:bg-tint/10 data-listening:border-accent/60 data-listening:bg-accent/10 disabled:opacity-40 ${FOCUS} transition duration-100`,
-    pieces: {
-      listening: "text-xs font-medium tracking-wide text-fg animate-pulse",
-      empty: "text-xs text-fg-subtle",
-    },
+    class: `px-2.5 py-1 text-sm ${PRESS} data-listening:bg-fg data-listening:text-fg-inverse`,
+    pieces: { listening: "text-xs", empty: "text-xs" },
   },
   page: {
-    class: "text-fg",
+    class: `${GROUND} text-fg`,
     pieces: {
-      veil: "bg-shade/80 backdrop-blur-md transition-opacity duration-150 ease-out starting:opacity-0 exit:opacity-0",
-      kicker: "text-xs font-semibold tracking-[0.28em] uppercase text-accent-ink",
-      title: "font-title font-semibold tracking-wide text-fg-strong",
-      "note-title": "text-sm font-semibold tracking-widest uppercase text-accent-ink",
-      note: "text-sm leading-relaxed text-fg-muted",
-      back: "rounded-control hover:bg-tint/10 active:bg-tint/15 transition duration-100",
-      "back-label": "text-xs font-medium text-fg-muted group-hover/part:text-fg-strong",
+      kicker: "text-xs text-fg",
+      title: "text-fg",
+      "note-title": "text-sm text-fg",
+      note: "text-sm leading-relaxed text-fg",
+      back: PRESS,
+      "back-label": "text-xs",
     },
   },
-  "menu-group": {
-    pieces: {
-      label: "text-xs font-semibold tracking-[0.22em] uppercase text-fg-subtle",
-      rule: "h-px bg-gradient-to-r rtl:bg-gradient-to-l from-tint/20 to-tint/0",
-    },
-  },
+  "menu-group": { pieces: { label: "text-xs text-fg" } },
   row: {
-    class: "data-disabled:opacity-60",
+    class: "py-0.5 outline-2 -outline-offset-2 outline-transparent hover:outline-layer-4 focus-within:outline-focus data-disabled:opacity-60",
     pieces: {
-      light: "bg-gradient-to-r rtl:bg-gradient-to-l from-accent/20 to-transparent opacity-0 group-hover/part:opacity-50 group-focus-within/part:opacity-100 transition duration-100",
-      mark: "size-2 rotate-45 bg-accent opacity-0 group-focus-within/part:opacity-100",
-      label: "text-base font-medium tracking-wide text-fg-soft group-focus-within/part:text-fg-strong",
-      line: "text-xs leading-snug text-fg-subtle",
-      value: "text-base font-mono text-fg-muted",
-      "clash-dot": "size-1.5 rounded-full bg-warn",
-      clash: "text-xs font-medium text-warn-soft",
+      label: "text-base text-fg",
+      line: "text-xs leading-snug text-fg",
+      value: "text-base text-fg",
+      "clash-dot": "size-1.5 bg-warn",
+      clash: "text-xs text-warn-soft",
     },
   },
-  "page-tabs": {
-    pieces: {
-      bumper: "opacity-75 hover:opacity-100",
-    },
-  },
-  "page-tab": {
-    class: "text-base font-medium uppercase tracking-wider transition duration-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus/75 text-fg-subtle hover:text-fg selected:text-accent-ink",
-    pieces: {
-      mark: "h-0.5 rounded-full bg-accent/90",
-      "mark-side": "w-0.5 rounded-full bg-accent/90",
-      badge: "text-xs font-mono text-fg-subtle",
-      dot: "size-1.5 rounded-full bg-accent/85",
-    },
-  },
+  "page-tabs": {},
+  "page-tab": { ...tab, class: `text-base ${PRESS} ${CHOSEN}` },
   choice: {
-    class: "min-h-12 ps-5 pe-12 py-2.5 data-compact:min-h-10 data-compact:px-3 data-compact:py-1 rounded-s-full bg-gradient-to-r rtl:bg-gradient-to-l from-shade/85 via-shade/55 to-transparent hover:from-tint/30 hover:via-tint/12 focus-visible:from-tint/30 focus-visible:via-tint/12 disabled:opacity-45 transition duration-100",
+    class: `min-h-12 ps-5 pe-12 py-2.5 data-compact:min-h-10 data-compact:px-3 data-compact:py-1 ${PRESS}`,
     pieces: {
-      timer: "bg-gradient-to-r from-tint/25 to-transparent",
-      time: "bg-accent",
+      timer: "bg-layer-4",
+      time: "bg-fg",
       "time-short": "bg-danger",
-      kind: "text-xs font-semibold uppercase tracking-widest text-fg-muted",
-      text: "leading-snug text-fg group-data-visited/part:text-fg-muted",
-      reason: "text-sm text-fg-subtle",
+      kind: "text-xs",
+      text: "leading-snug group-data-visited/part:text-fg-subtle",
+      reason: "text-sm",
     },
   },
   backlog: {
-    class: "mask-[linear-gradient(180deg,transparent,black_8%,black_97%,transparent)]",
     pieces: {
-      mark: "fill-accent-ink",
-      reply: "text-base leading-snug @2xl:text-lg italic text-accent-ink",
+      mark: "fill-fg",
+      reply: "text-base leading-snug @2xl:text-lg text-fg",
       text: "text-base leading-snug @2xl:text-lg text-fg",
-      empty: "text-base text-fg-subtle",
+      empty: "text-base text-fg",
       seen: "opacity-65",
-      speaker: "text-xs @2xl:text-sm font-semibold uppercase tracking-wider text-accent-ink",
+      speaker: "text-xs @2xl:text-sm text-fg",
     },
   },
   "dialogue-plate": {
     pieces: {
-      ground: "bg-shade/80 backdrop-blur-md border-t-2 border-accent-ink/80 mask-[linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]",
-      portrait: "corner-cut rounded-3xl border-2 border-accent-ink/80 shadow-overlay",
-      ribbon: "px-7 py-2 clip-slant bg-accent shadow-plate",
-      speaker: "text-shadow-none text-base font-bold uppercase tracking-widest text-accent-fg",
+      ground: GROUND,
+      ribbon: "px-7 py-2 bg-fg",
+      speaker: "text-base text-fg-inverse text-shadow-none",
       text: "leading-snug text-fg",
     },
   },
-  dialogue: {
-    class: "bg-gradient-to-t from-shade/85 via-shade/45 to-transparent",
-    pieces: {
-      text: "leading-snug text-fg",
-      "rule-start": "h-px bg-gradient-to-l from-accent-ink/80 to-transparent",
-      "rule-end": "h-px bg-gradient-to-r from-accent-ink/80 to-transparent",
-      portrait: "rounded-full border border-accent-ink/70",
-      speaker: "text-lg font-semibold tracking-wider text-accent-ink",
-    },
-  },
+  dialogue: { class: `${GROUND}/85`, pieces: { text: "leading-snug text-fg", speaker: "text-lg text-fg" } },
   compass: {
     pieces: {
-      caret: "size-dot-lg rotate-45 bg-accent border border-shade/60 -mb-1",
-      strip: "mask-[linear-gradient(90deg,transparent,black_16%,black_84%,transparent)]",
-      rail: "h-3 border-b border-tint/70 bg-gradient-to-b from-transparent to-shade/30 surface-ticks",
-      letter: "text-sm font-bold tracking-wider text-fg-strong",
-      "letter-minor": "text-xs text-fg-soft",
+      caret: "w-1 h-2 bg-fg",
+      rail: `h-full ${GROUND}/70`,
+      letter: "text-sm text-fg",
+      "letter-minor": "text-xs text-fg",
       behind: "opacity-70",
-      mark: "size-dot-lg rotate-45 border border-shade/70 bg-accent",
-      icon: "size-icon-sm text-accent-ink",
+      mark: "size-dot-lg bg-fg",
+      icon: "size-icon-sm text-fg",
     },
   },
   minimap: {
-    class: "bg-layer-1 border border-tint/45 shadow-overlay",
+    class: `${GROUND} border-2 border-fg`,
     pieces: {
       outside: "opacity-80",
-      mark: "size-dot-lg rotate-45 border border-shade/75 bg-accent",
-      icon: "size-icon-sm text-accent-ink",
-      self: "size-3.5 fill-accent stroke-fg-strong stroke-[1.2]",
+      mark: "size-dot-lg bg-fg",
+      icon: "size-icon-sm text-fg",
+      self: "size-3.5 fill-fg stroke-layer-1 stroke-[1.2]",
     },
   },
   gauge: {
     pieces: {
-      face: "rounded-full bg-shade/55 backdrop-blur-sm",
-      track: "border-tint/20",
-      redline: "border-danger/55",
+      face: `rounded-full ${GROUND}/80`,
+      track: "border-layer-4",
+      redline: "border-danger",
       over: "border-danger",
-      fill: "border-accent",
-      value: "text-4xl font-mono font-bold tabular-nums text-fg-strong text-shadow-sm",
-      unit: "text-[11px] font-semibold tracking-[0.12em] text-fg-muted",
-      detail: "font-mono text-xl font-bold tabular-nums text-accent-ink text-shadow-sm",
-      "detail-label": "text-[10px] font-semibold tracking-[0.22em] uppercase text-fg-subtle",
+      fill: "border-fg",
+      value: "text-4xl tabular-nums text-fg",
+      unit: "text-[11px] text-fg",
+      detail: "text-xl tabular-nums text-fg",
+      "detail-label": "text-[10px] text-fg",
     },
   },
   ring: {
+    class: `rounded-full ${GROUND}/75`,
     pieces: {
-      label: "text-xs font-mono font-semibold tabular-nums text-fg",
-      track: "border-tint/15",
-      fill: "border-accent",
+      label: "text-xs tabular-nums text-fg",
+      track: "border-layer-4",
+      fill: "border-fg",
     },
   },
   wheel: {
-    class: `${FOCUS} transition duration-150 ease-out starting:opacity-0 starting:scale-90 exit:opacity-0 exit:scale-90`,
+    class: FOCUS,
     pieces: {
-      ground: "backdrop-blur-md",
-      ring: "border-layer-1/85 shadow-overlay",
-      rim: "border border-tint/30",
-      hub: "border border-tint/25 bg-shade/30",
-      seam: "border-tint/25",
-      lit: "border-accent",
-      item: "text-fg-soft hover:text-fg-strong data-highlighted:text-accent-fg data-highlighted:text-shadow-none disabled:opacity-35 transition duration-100",
-      title: "text-sm font-semibold tracking-wide text-fg-strong text-shadow-sm",
-      label: "text-[11px] leading-tight font-semibold",
+      ring: "border-layer-1/90",
+      hub: `${GROUND}/70`,
+      seam: "border-fg-subtle",
+      lit: "border-fg",
+      item: "text-fg data-highlighted:text-fg-inverse data-highlighted:text-shadow-none disabled:opacity-35",
+      title: "text-sm text-fg",
+      label: "text-[11px] leading-tight",
     },
   },
-  readout: {
-    pieces: {
-      label: "text-xs font-semibold tracking-[0.2em] uppercase text-fg-muted text-shadow-sm",
-      value: "font-mono font-bold tabular-nums text-shadow text-fg-strong",
-      of: "font-mono text-sm font-semibold tabular-nums text-fg-muted text-shadow-sm",
-      note: "font-mono text-sm tabular-nums text-shadow-sm text-fg-muted",
-      "note-good": "text-boon-ink",
-      "note-bad": "text-danger-soft",
-    },
-  },
-  "readout-accent": {
-    pieces: {
-      label: "text-xs font-semibold tracking-[0.2em] uppercase text-fg-muted text-shadow-sm",
-      value: "font-mono font-bold tabular-nums text-shadow text-accent-ink",
-      of: "font-mono text-sm font-semibold tabular-nums text-fg-muted text-shadow-sm",
-      note: "font-mono text-sm tabular-nums text-shadow-sm text-fg-muted",
-      "note-good": "text-boon-ink",
-      "note-bad": "text-danger-soft",
-    },
-  },
+  readout,
   standings: {
+    class: `${GROUND}/80`,
     pieces: {
-      row: "border-b border-tint/10 data-self:bg-accent/12",
-      mark: "w-0.5 rounded-full bg-accent",
-      place: "font-mono text-lg font-bold tabular-nums text-fg-muted",
-      first: "text-accent-ink",
-      name: "text-base font-medium tracking-wide text-fg-soft group-data-self/part:text-fg-strong",
-      detail: "font-mono text-sm tabular-nums text-fg-subtle",
-      value: "font-mono text-base font-semibold tabular-nums text-fg-strong",
+      mark: "w-1 bg-fg",
+      place: "text-lg tabular-nums text-fg",
+      name: "text-base text-fg",
+      detail: "text-sm tabular-nums text-fg",
+      value: "text-base tabular-nums text-fg",
     },
   },
-  currency: {
-    pieces: {
-      icon: "text-accent-ink",
-      amount: "font-mono font-semibold tabular-nums text-fg-strong text-shadow-sm",
-    },
-  },
+  currency: { class: `p-1.5 ${GROUND}/75`, pieces: { icon: "text-fg", amount: "tabular-nums text-fg" } },
   item: {
-    class: "ps-4 pe-2 py-1 disabled:opacity-40",
+    class: `ps-4 pe-2 py-1 ${PRESS}`,
     pieces: {
-      light: "bg-gradient-to-r rtl:bg-gradient-to-l from-accent/20 to-transparent opacity-0 group-hover/part:opacity-50 group-focus/part:opacity-100 transition duration-100",
-      mark: "size-2 rotate-45 bg-accent opacity-0 group-focus/part:opacity-100",
       socket: "group-data-unaffordable/part:opacity-50",
-      icon: "size-5 text-fg-soft",
-      count: "px-1 rounded bg-shade/85 text-[11px] font-mono font-semibold tabular-nums text-fg-strong",
-      name: "text-base font-medium tracking-wide text-fg-soft group-focus/part:text-fg-strong",
-      line: "text-xs text-fg-subtle",
-      verb: "text-xs font-semibold tracking-[0.18em] uppercase text-fg-subtle group-focus/part:text-accent-ink",
-      coin: "text-accent-ink group-data-unaffordable/part:text-danger-soft",
-      price: "text-base font-mono font-semibold tabular-nums text-fg-strong group-data-unaffordable/part:text-danger-soft",
+      icon: "size-5",
+      count: "px-1 bg-layer-1 text-[11px] tabular-nums text-fg",
+      name: "text-base",
+      line: "text-xs",
+      verb: "text-xs",
+      coin: "group-data-unaffordable/part:text-danger-soft",
+      price: "text-base tabular-nums group-data-unaffordable/part:text-danger-soft",
     },
   },
   cell: {
-    class: "border-2 rounded-control bg-shade/60 border-tint/20 data-selected:bg-accent/25 data-selected:border-accent focus-visible:outline-2 focus-visible:outline-focus",
+    class: `${GROUND} border-2 border-layer-4 data-selected:border-fg data-selected:bg-layer-4 ${FOCUS}`,
     pieces: {
-      icon: "size-6 text-fg-soft",
+      icon: "size-6 text-fg",
       picture: "group-data-empty/part:opacity-50",
-      count: "px-1 bg-shade/90 text-xs font-mono text-fg-strong",
+      count: "px-1 bg-layer-1 text-xs tabular-nums text-fg",
     },
   },
-  detail: {
-    pieces: {
-      socket: "rounded-control border-2 border-accent/50 bg-accent/15",
-      icon: "size-8 text-accent-ink",
-      name: "text-base font-semibold text-accent-ink",
-      text: "text-sm text-fg-soft",
-    },
-  },
+  detail: { class: `p-2 ${GROUND}`, pieces: { icon: "size-8 text-fg", name: "text-base text-fg", text: "text-sm text-fg" } },
   quest: {
+    class: `p-2 ${GROUND}/75`,
     pieces: {
-      heading: "text-xs font-semibold uppercase tracking-[0.2em] text-accent-ink",
-      title: "text-base font-semibold text-fg-strong",
-      mark: "size-dot-lg rotate-45 bg-accent-ink group-data-optional/part:bg-transparent group-data-optional/part:border group-data-optional/part:border-accent-ink group-data-failed/part:bg-danger",
-      check: "size-icon-sm text-success",
-      text: "text-sm text-fg group-data-optional/part:text-fg-muted group-data-done/part:text-fg-muted group-data-done/part:line-through group-data-failed/part:text-danger",
-      count: "font-mono text-sm font-semibold tabular-nums text-accent-ink group-data-done/part:text-fg-muted",
+      heading: "text-xs text-fg",
+      title: "text-base text-fg",
+      mark: "size-dot-lg bg-fg group-data-optional/part:bg-transparent group-data-optional/part:border group-data-optional/part:border-fg group-data-failed/part:bg-danger",
+      check: "size-icon-sm text-fg",
+      text: "text-sm text-fg group-data-done/part:line-through group-data-failed/part:text-danger",
+      count: "text-sm tabular-nums text-fg",
     },
   },
+  // The colours a text's own markup asks for by name.
   "rich-text": {
     pieces: {
       muted: "text-fg-subtle",
-      accent: "text-accent-ink",
+      accent: "underline",
       success: "text-success",
       warn: "text-warn",
       danger: "text-danger",
@@ -469,46 +384,34 @@ export const DEFAULT_PARTS: Readonly<Record<string, SkinPart>> = {
       epic: "text-epic",
       legendary: "text-legendary",
       mythic: "text-mythic",
-      keyword: "px-0.5 border-b border-current/45 hover:border-current focus-visible:outline-2 focus-visible:outline-focus/70",
-      "gloss-title": "font-bold text-fg",
-      gloss: "text-fg-muted",
+      keyword: `px-0.5 border-b border-current ${FOCUS}`,
+      "gloss-title": "text-fg",
+      gloss: "text-fg",
     },
   },
   viewport: {
-    class: `rounded-panel bg-layer-1/90 border border-tint/15 surface-rim shadow-panel ${FOCUS}`,
+    class: `${GROUND} ${FOCUS}`,
     pieces: {
-      socket: "rounded-full bg-layer-2/80 border border-tint/10",
-      icon: "text-fg-subtle",
-      empty: "text-sm font-medium text-fg-subtle",
-      top: "bg-linear-to-b from-shade/60 to-transparent",
-      bottom: "bg-linear-to-t from-shade/75 to-transparent",
-      spot: "rounded-full bg-accent/85 animate-pulse",
-      "spot-active": "rounded-full bg-accent-fg",
-      hint: "px-2.5 py-1 rounded-full bg-shade/70 border border-tint/15 surface-rim",
-      "hint-icon": "text-fg-subtle",
-      "hint-text": "text-xs font-medium text-fg-soft",
-      angle: "text-xs font-mono tabular-nums text-fg-subtle",
+      icon: "text-fg",
+      empty: "text-sm text-fg",
+      spot: "bg-fg",
+      "spot-active": "bg-fg-inverse",
+      hint: `px-2.5 py-1 ${GROUND}`,
+      "hint-icon": "text-fg",
+      "hint-text": "text-xs text-fg",
+      angle: "text-xs tabular-nums text-fg",
     },
   },
   stick: {
-    class: "rounded-full bg-layer-1/55 border border-tint/20 surface-rim shadow-sunk",
-    pieces: {
-      whole: "disabled:opacity-35",
-      knob: "bg-accent/85 border border-tint/70 surface-rim shadow-raise",
-    },
+    class: touch,
+    pieces: { whole: "disabled:opacity-35", knob: "bg-fg" },
   },
   "touch-button": {
-    class: "rounded-full bg-layer-1/55 border border-tint/20 surface-rim shadow-sunk",
-    pieces: {
-      whole: "disabled:opacity-35",
-      label: "text-xs font-bold text-fg-strong text-shadow-md",
-    },
+    class: `${touch} group-active/part:bg-fg-subtle`,
+    pieces: { whole: "disabled:opacity-35", label: "text-xs text-fg" },
   },
   "touch-pause": {
-    class: "rounded-full bg-layer-1/55 border border-tint/20 surface-rim shadow-sunk",
-    pieces: {
-      bar: "w-1.5 h-5 rounded-sm bg-fg-strong",
-      whole: "disabled:opacity-35",
-    },
+    class: `${touch} group-active/part:bg-fg-subtle`,
+    pieces: { bar: "w-1.5 h-5 bg-fg", whole: "disabled:opacity-35" },
   },
 };
