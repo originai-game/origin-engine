@@ -398,3 +398,127 @@ fn apply_and_source_commands_handle_tables_scenes_assets_and_rollback() {
         "{report}"
     );
 }
+
+/// `importAsset` takes any asset file the same way: the extension or `kind` says what it is, `name`
+/// tells apart files of one name, a file already under `assets/` stays, and a credit is kept.
+#[test]
+fn import_asset_takes_any_file_the_same_way() {
+    let root = TempDir::new("og-import-asset");
+    let downloads = TempDir::new("og-import-downloads");
+    let write = |path: std::path::PathBuf, text: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let svg = |width: u32| {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='8'><rect width='{width}' height='8' fill='#3366cc'/></svg>"
+        )
+    };
+    write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#);
+    write(
+        root.join("project.ts"),
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'import',id:'import',entry:'src/main.ts',modules:[{id:'kit',root:'kit'}]});",
+    );
+    write(root.join("src/main.ts"), "export default {};\n");
+    write(root.join("assets/stone/Base Color.svg"), &svg(16));
+    write(root.join("kit/assets/leaf.svg"), &svg(20));
+    write(downloads.join("one/asset.svg"), &svg(10));
+    write(downloads.join("two/asset.svg"), &svg(12));
+    write(downloads.join("My Rock.svg"), &svg(14));
+    write(downloads.join("photo.avif"), "");
+    image::Rgb32FImage::from_pixel(16, 8, image::Rgb([0.5, 0.5, 2.0]))
+        .save(downloads.join("sky.hdr"))
+        .unwrap();
+    image::Rgb32FImage::from_fn(5, 3, |x, _| image::Rgb([x as f32 * 10.0; 3]))
+        .save(downloads.join("land.exr"))
+        .unwrap();
+
+    let import = |ops: Value| {
+        let ops: Vec<_> = (ops.as_array().unwrap().iter().cloned())
+            .map(|mut op| {
+                op["op"] = json!("importAsset");
+                op
+            })
+            .collect();
+        og().args([
+            "apply",
+            "--input",
+            &json!({"ops": ops}).to_string(),
+            "--json",
+        ])
+        .args(["--project", root.to_str().unwrap()])
+        .current_dir(&downloads)
+        .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+        .output()
+        .unwrap()
+    };
+    let assets = |ops: Value| {
+        let out = import(ops);
+        assert!(out.status.success(), "{}", text(&out));
+        terminal_json(&out)["assets"].as_array().unwrap().clone()
+    };
+    let refused = |ops: Value, words: &[&str]| {
+        let out = import(ops);
+        assert!(!out.status.success(), "{}", text(&out));
+        for word in words {
+            assert!(text(&out).contains(word), "{word}: {}", text(&out));
+        }
+    };
+
+    // An HDR is a sky; an EXR is what the caller says.
+    let sky = assets(json!([{"paths": ["sky.hdr"]}]));
+    assert_eq!(sky[0]["id"], "base/imports/sky");
+    assert_eq!(sky[0]["kind"], "environment");
+    refused(json!([{"paths": ["land.exr"]}]), &["land.exr", "`kind`"]);
+    let land = assets(json!([{"paths": ["land.exr"], "kind": "heightmap", "size": [40, 20]}]));
+    assert_eq!(land[0]["kind"], "terrain");
+    assert_eq!(land[0]["dimensions"], json!([40.0, 20.0]));
+    assert_eq!(land[0]["heights"], json!([0.0, 40.0]));
+    refused(json!([{"paths": ["photo.avif"]}]), &["photo.avif"]);
+
+    // Two files of one name; the ID a name with a space gets.
+    assets(json!([{"paths": ["one/asset.svg"]}]));
+    refused(
+        json!([{"paths": ["two/asset.svg"]}]),
+        &["two/asset.svg", "`name`"],
+    );
+    let named = assets(json!([
+        {"paths": ["two/asset.svg"], "name": "second"},
+        {"paths": ["My Rock.svg"]},
+    ]));
+    assert_eq!(named[0]["id"], "base/imports/second");
+    assert_eq!(named[0]["dimensions"], json!([12, 8]));
+    assert_eq!(named[1]["id"], "base/imports/My-Rock");
+    assert_eq!(
+        std::fs::read_to_string(root.join("assets/imports/asset.svg")).unwrap(),
+        svg(10)
+    );
+
+    // A file under a module's assets/ is declared where it is, with its credit beside it.
+    let credit = json!({"text": "Stone by A. Mason", "licence": "CC-BY-4.0", "source": "https://example.com/stone"});
+    let there = root.join("assets/stone/Base Color.svg");
+    let placed = assets(json!([
+        {"paths": [there], "credit": credit},
+        {"paths": [root.join("kit/assets/leaf.svg")]},
+    ]));
+    assert_eq!(placed[0]["id"], "base/stone/Base-Color");
+    assert_eq!(placed[1]["id"], "kit/leaf");
+    assert!(!root.join("assets/imports/Base-Color.svg").exists());
+    assert_eq!(
+        std::fs::read_dir(root.join("assets/stone"))
+            .unwrap()
+            .count(),
+        2
+    );
+    let notice =
+        std::fs::read_to_string(root.join("assets/stone/NOTICE-Base Color.svg.txt")).unwrap();
+    for part in [
+        "Stone by A. Mason",
+        "CC-BY-4.0",
+        "https://example.com/stone",
+    ] {
+        assert!(notice.contains(part), "{notice}");
+    }
+    let declared = std::fs::read_to_string(root.join("content/stone/Base-Color.ts")).unwrap();
+    assert!(declared.contains("provenance"), "{declared}");
+}

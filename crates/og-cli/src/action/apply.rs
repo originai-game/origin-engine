@@ -1,7 +1,7 @@
 //! Unified transactional authoring (`og apply` + CLI shortcuts `og set`, `og mv`, `og rm`).
 //!
 //! Supports direct TypeScript authoring (`write`), semantic AST literal/table/scene
-//! patching (`patchTable`, `patchScene`, `patchLiteral`), binary media import
+//! patching (`patchTable`, `patchScene`, `patchLiteral`), import of any asset file
 //! (`importAsset`), extension pack install (`installPack`), localization sync
 //! (`syncStrings`), reference-rewriting `move`, and reference-checked `remove` —
 //! all sharing one atomic rollback transaction with optional `dryRun` and `cook`.
@@ -35,7 +35,7 @@ fn default_true() -> bool {
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApplyReq {
-    /// Ordered operations in one atomic transaction. For a runnable UI/HUD write example see `og api show apply-ui`.
+    /// Ordered operations in one atomic transaction. For a runnable UI/HUD write example see `og api show apply-ui`; for importing any asset file `og api show import-asset`.
     pub ops: Vec<ApplyOp>,
     /// Validate and return the planned file changes without mutating disk.
     #[serde(default)]
@@ -119,7 +119,6 @@ pub enum ApplyOp {
         #[serde(default)]
         clear: Option<f64>,
     },
-    /// Import raw binary media (PNG/GLB/WAV/MP4/GIF...) into assets/ + checked content declarations.
     ImportAsset(ImportAsset),
     /// Install a VFX, animation, font, or materials extension pack atomically.
     InstallPack {
@@ -146,7 +145,10 @@ pub enum ApplyOp {
         force: bool,
     },
     /// Move a content ID or raw `assets/...` path and rewrite static TS references.
-    Move { from: String, to: String },
+    Move {
+        from: String,
+        to: String,
+    },
     /// Remove content IDs, project-owned paths, or installed extensions.
     Remove {
         targets: Vec<String>,

@@ -214,6 +214,30 @@ Select HudCounter in the workbench and press the button to increment the count. 
 To mount it in a fresh `og create` game, import `{{ HudCounter }}` from `"./ui/HudCounter.tsx"` in `src/main.ts` and replace `ui: mountUi,` with `ui: world => mountUi(world, {{ topStart: () => HudCounter({{ initial: 0 }}) }}),`. Run `og check` and `og run .`, then start playing. For other controls use `og api list --kind control` and `og api show Button`."#
         ),
     ));
+    out.push(entry("commands", "import-asset", r#"Bring an asset file into the game with `og apply`'s `importAsset`, whatever it is: a model, texture, sky, heightmap, sound, video, GIF or font.
+
+Also known as: import a downloaded asset, import a file, add a model, add a texture, import HDR, import EXR, import a heightmap, licence, attribution, credits
+
+Each file is copied under `assets/`, unless it is there already, and declared in `content/`; the answer's `ids` and `assets` say what it became. Only `paths` is needed. `og schema apply` describes every field.
+
+```sh
+og apply --input '{"ops": [{"op": "importAsset", "paths": ["well.glb"], "to": "base/props"}]}'
+```
+
+One operation for each kind of file; several go into one `ops`:
+
+```json
+{"op": "importAsset", "paths": ["asset.glb"], "to": "base/props", "name": "well"}
+{"op": "importAsset", "paths": ["bark.jpg", "moss.png"], "to": "base/ground"}
+{"op": "importAsset", "paths": ["bark-normal.png"], "role": "normal"}
+{"op": "importAsset", "paths": ["dusk.hdr"], "to": "base/skies"}
+{"op": "importAsset", "paths": ["dusk.exr"], "kind": "environment"}
+{"op": "importAsset", "paths": ["island.png"], "kind": "heightmap", "height": [-20, 180], "size": [2000, 2000]}
+{"op": "importAsset", "paths": ["bell.ogg"], "to": "base/sounds"}
+{"op": "importAsset", "paths": ["assets/kit/crate.glb"], "credit": {"text": "Crate by A. Maker", "licence": "CC-BY-4.0", "source": "https://example.com/crate"}}
+```
+
+The last is declared where it lies, as `base/kit/crate`. Its credit is kept in `assets/kit/NOTICE-crate.glb.txt`, and `og build` ships it under `licences/`."#));
     out.push(entry("commands", "model-processing", r#"Prepare a GLB before import. Skip weight relaxation for rigid meshes and smoothing for intentional hard edges or custom normals.
 
 A character or animal without bones, as mesh generators make them, needs no command: import it with `skeleton: {}` and the cook rigs it, skins it and reports the largest edge stretch in each stress pose. To see the joints it measures, and what it refuses, before importing:
