@@ -315,6 +315,17 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 .write_buf(GraphBuffer::GiProbes, BufferAccess::StorageReadWrite)
                 .side_effect();
         }
+        FramePass::CoatLight => {
+            let mut b = g.add_pass(key, PassKind::Compute);
+            if has(FramePass::Surfaces) {
+                b.read_buf(GraphBuffer::Surfaces, BufferAccess::StorageRead);
+            }
+            if has(FramePass::GiProbes) {
+                b.read_buf(GraphBuffer::GiProbes, BufferAccess::StorageRead);
+            }
+            b.write_buf(GraphBuffer::CoatLight, BufferAccess::StorageWrite)
+                .side_effect();
+        }
         FramePass::GrassLight => {
             let mut b = g.add_pass(key, PassKind::Compute);
             if has(FramePass::GiProbes) {
@@ -573,6 +584,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             }
             if has(FramePass::GrassLight) {
                 b.read_buf(GraphBuffer::GrassLight, BufferAccess::StorageRead);
+            }
+            if has(FramePass::CoatLight) {
+                b.read_buf(GraphBuffer::CoatLight, BufferAccess::StorageRead);
             }
         }
         FramePass::Glow => {

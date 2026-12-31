@@ -9,8 +9,8 @@
 //! What reaches a coat differs by instance, and is found for its cells rather
 //! than at each pixel (coat_light.wgsl): how many strands the sun and each lamp
 //! cross on their way there, whenever they or it move, and the irradiance
-//! field's light in a few of them, each frame. A lamp that moves has only its
-//! own light found again.
+//! field's light in a few of them, each frame once it is relit. A lamp that
+//! moves has only its own light found again.
 //!
 //! The grids lie in the irradiance field's buffer after its probes, as the
 //! storage buffers a lit pipeline may bind are spent: a table ([`table`]),
@@ -817,53 +817,55 @@ impl Light {
         });
     }
 
-    fn encode(&self, encoder: &mut crate::Encoder) {
-        let (Some(f), Some((_, lit))) = (&self.frame, &self.lit) else {
+    /// Follows the sun and the lamps through the hair, where they or it moved.
+    fn encode_followed(&self, encoder: &mut crate::Encoder) {
+        let Some(f) = &self.frame else {
             return;
         };
         let sunlight = f.instances * f.sides.sunlight();
         let gathered = f.instances * f.sides.gathered();
         let lamplight = f.instances * f.sides.lamplight();
-        let light = f.sides.light as u32 / 4;
         let many = f.instances as u32;
         let moved = self.moved.take();
         let due = self.due.take();
         let due = if moved { f.lamps } else { due };
         let by_lamps = f.at + sunlight + gathered;
-        // What a pass writes, `vec4s` for each of `to`, and where in the field.
-        let mut run = |pipeline: &Deferred<wgpu::ComputePipeline>,
-                       [x, y, z]: [u32; 3],
-                       to: &[usize],
-                       vec4s: usize| {
-            if to.is_empty() {
-                return;
-            }
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("coat light"),
-                timestamp_writes: None,
-            });
-            pass.set_bind_group(0, &f.group, &[]);
-            pass.set_pipeline(pipeline.wait());
-            pass.dispatch_workgroups(x, y, z);
-            drop(pass);
-            let bytes = vec4s as u64 * 16;
-            for (from, to) in (0..).zip(to) {
-                encoder.copy_buffer_to_buffer(lit, from * bytes, &f.field, *to as u64 * 16, bytes);
-            }
-        };
         if self.turned.take() || moved {
             // Two cells an invocation, 64 invocations a group.
             let groups = [f.sides.sunlight() as u32 / 64, many, 1];
-            run(&self.follow_sun, groups, &[f.at], sunlight);
+            self.run(encoder, &self.follow_sun, groups, &[f.at], sunlight);
         }
         let groups = [f.sides.lamplight() as u32 / 64, many, due as u32];
         let lamps: Vec<_> = (self.order[..due].iter())
             .map(|i| by_lamps + i * lamplight)
             .collect();
-        run(&self.follow_lamps, groups, &lamps, lamplight);
-        if f.gathers {
-            let groups = [light, light, light * many];
-            run(&self.gather, groups, &[f.at + sunlight], gathered);
+        self.run(encoder, &self.follow_lamps, groups, &lamps, lamplight);
+    }
+
+    /// Runs `pipeline`, which writes `vec4s` for each of `to`, where they go in
+    /// the field.
+    fn run(
+        &self,
+        encoder: &mut crate::Encoder,
+        pipeline: &Deferred<wgpu::ComputePipeline>,
+        [x, y, z]: [u32; 3],
+        to: &[usize],
+        vec4s: usize,
+    ) {
+        let (Some(f), Some((_, lit)), false) = (&self.frame, &self.lit, to.is_empty()) else {
+            return;
+        };
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("coat light"),
+            timestamp_writes: None,
+        });
+        pass.set_bind_group(0, &f.group, &[]);
+        pass.set_pipeline(pipeline.wait());
+        pass.dispatch_workgroups(x, y, z);
+        drop(pass);
+        let bytes = vec4s as u64 * 16;
+        for (from, to) in (0..).zip(to) {
+            encoder.copy_buffer_to_buffer(lit, from * bytes, &f.field, *to as u64 * 16, bytes);
         }
     }
 }
@@ -1083,7 +1085,8 @@ impl StrandPipelines {
     }
 
     /// Fills the grids whose strands (`strands`, by slot) moved or that were
-    /// laid out anew, after the strands are expanded, and lights them.
+    /// laid out anew, after the strands are expanded, and follows the sun and
+    /// the lamps through them.
     pub(crate) fn encode_volumes(
         &self,
         encoder: &mut crate::Encoder,
@@ -1148,7 +1151,28 @@ impl StrandPipelines {
                 laid.due.set(laid.due.get() - 1);
             }
         }
-        d.light.encode(encoder);
+        d.light.encode_followed(encoder);
+    }
+
+    /// Whether the scene draws a coat the field's probes light.
+    pub(crate) fn gathers(&self) -> bool {
+        (self.density.light.frame.as_ref()).is_some_and(|f| f.gathers)
+    }
+
+    /// Gathers the field's light in the coats, once its probes are relit.
+    pub(crate) fn encode_gather(&self, encoder: &mut crate::Encoder) {
+        let l = &self.density.light;
+        let Some(f) = &l.frame else {
+            return;
+        };
+        let light = f.sides.light as u32 / 4;
+        l.run(
+            encoder,
+            &l.gather,
+            [light, light, light * f.instances as u32],
+            &[f.at + f.instances * f.sides.sunlight()],
+            f.instances * f.sides.gathered(),
+        );
     }
 }
 

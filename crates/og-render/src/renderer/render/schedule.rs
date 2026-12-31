@@ -48,6 +48,7 @@ pub(crate) const PASSES: &[PassDesc] = &[
     Fluid3dPass::DESC,
     GiProbesPass::DESC,
     GrassLightPass::DESC,
+    CoatLightPass::DESC,
     CascadePass::DESC,
     FarShadowPass::DESC,
     ShelterPass::DESC,
@@ -208,6 +209,7 @@ pub(crate) struct PassDecisions<'a> {
     pub live_sky: bool,
     pub gi_probes: bool,
     pub grass_light: bool,
+    pub coat_light: bool,
     pub cascades: u32,
     /// The sun's far static view is drawn again (pass_far_shadow.rs).
     pub far_shadow: bool,
@@ -331,6 +333,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     if d.grass_light {
         push(FramePass::GrassLight);
+    }
+    if d.coat_light {
+        push(FramePass::CoatLight);
     }
     if d.ground_heights {
         push(FramePass::GroundHeights);
