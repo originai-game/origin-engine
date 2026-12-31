@@ -89,7 +89,7 @@ struct Frame {
   // Water (`water.rs`): caustics on what lies below the first surface that has them.
   caustics: vec4<f32>,        // x: the surface's height, y: strength (0: none), z: cells per metre, w: fade per metre of depth
   caustics_area: vec4<f32>,   // xy: the surface's min xz, zw: its max xz
-  caustics_cells: array<vec4<f32>, 2>,  // [0].xy: the frame's origin in the ripples' tile (cells); with a grid: [0] its grid, [1].xy that origin, [1].w 1; [1].z half the waves' significant height (m)
+  caustics_cells: array<vec4<f32>, 2>,  // [0].xy: the frame's origin in the ripples' tile (cells); with a grid: [0] its grid, [1].xy that origin, [1].w 1; [1].z half a sea's waves' significant height (m), under 0 for a river (river_shores)
   // The shores the water wets (water/shore.rs shores; weather_surface.wgsl shore_wetness), two rows each:
   // [2i] x the body's rest level, y how high above it its shore is wet (m), z how high its swash's film glosses it (m),
   // w 1 gated by shore_mask (the seabed sea), 2 by the rectangle alone, 0 none; [2i + 1] the xz rectangle: xy min, zw max.

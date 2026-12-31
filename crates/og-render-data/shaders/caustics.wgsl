@@ -45,6 +45,61 @@ fn water_depth(p: vec3<f32>) -> f32 {
   return rest + mix(h, -swing, smoothstep(0.75, 0.92, edge));
 }
 
+// The reach of the frame's rivers nearest `p` (frame.river_shores), which alone says what water stands by it: past a
+// reach's ends its neighbour's stands, higher or lower. Its first row, how far `p` lies off its line across the ground
+// and how high over its water (m).
+struct RiverReach {
+  row: u32,
+  at: vec2<f32>,
+};
+
+fn river_reach(p: vec3<f32>) -> RiverReach {
+  var o = RiverReach(0u, vec2<f32>(0.0));
+  var nearest = 1e12;
+  for (var i = 0u; i < 16u; i++) {
+    let ends = frame.river_shores[3u * i];
+    let water = frame.river_shores[3u * i + 1u];
+    if (water.z <= 0.0) { break; }
+    let ab = ends.zw - ends.xy;
+    let t = saturate(dot(p.xz - ends.xy, ab) / max(dot(ab, ab), 1e-12));
+    let by = vec2<f32>(length(p.xz - (ends.xy + ab * t)), p.y - mix(water.x, water.y, t));
+    if (dot(by, by) < nearest) { nearest = dot(by, by); o = RiverReach(3u * i, by); }
+  }
+  return o;
+}
+
+// How far down the river `p` lies past the end of the reach at `row` (m).
+fn river_past(p: vec3<f32>, row: u32) -> f32 {
+  let ends = frame.river_shores[row];
+  let run = ends.zw - ends.xy;
+  return dot(p.xz - ends.zw, run) / max(length(run), 1e-6);
+}
+
+// How much of a reach's bed lies `past` its end (0..1): a lip is where the bed ends, and past it stands the wall the
+// water falls clear of.
+fn river_bed(past: f32, row: u32) -> f32 {
+  return 1.0 - frame.river_shores[row + 2u].y * smoothstep(-0.5, 0.0, past);
+}
+
+// How far past a river's edge its caustics have faded out (m).
+const RIVER_EDGE: f32 = 0.5;
+
+// Whether a river's water stands over `p` (0..1), which lies under the level and in the rectangle the frame's caustics
+// take it for: the rock beside a fall does too, under the lip and in the air, and under the bed where the wall leans in
+// behind the lip. Beyond the reaches the frame carries only those two say.
+fn river_over(p: vec3<f32>) -> f32 {
+  let r = river_reach(p);
+  if (r.at.y >= 0.0) { return 0.0; }
+  let off = r.at.x - frame.river_shores[r.row + 1u].z;
+  let past = river_past(p, r.row);
+  let bed = frame.river_shores[r.row + 2u];
+  let below = bed.y * smoothstep(-2.0, -1.0, past) * smoothstep(0.0, 0.5, -r.at.y - bed.x);
+  let over = river_bed(past, r.row) * (1.0 - below) * (1.0 - smoothstep(0.0, RIVER_EDGE, off));
+  let reach_far = frame.river_shores[2].w;
+  if (reach_far <= 0.0) { return over; }
+  return mix(over, 1.0, smoothstep(0.6 * reach_far, 0.9 * reach_far, distance(p, frame.view_pos.xyz)));
+}
+
 // A sea's long waves' curvature over `p`, `depth` under its surface (water_caustics.wgsl): the Hessian of the drawn
 // surface at the point the refracted sun came through, fading out at the grid's edge (it holds 24 m about the
 // camera). Its 0.4 m texels hold only waves some 2 m and longer, which move and bend the shorter waves' lines
@@ -195,7 +250,9 @@ fn water_focus(p: vec3<f32>, width: f32) -> f32 {
   if (any(p.xz < area.xy) || any(p.xz > area.zw)) { return 0.0; }
   let depth = water_depth(p);
   if (depth <= 0.0) { return 0.0; }
-  let fade = c.y * smoothstep(0.0, 0.4, depth) * exp(-depth * c.w);
+  var fade = c.y * smoothstep(0.0, 0.4, depth) * exp(-depth * c.w);
+  if (frame.caustics_cells[1].z < 0.0) { fade *= river_over(p); }
+  if (fade <= 0.0) { return 0.0; }
   if (frame.caustics_cells[1].w > 0.5) {
     return ripple_caustics(p, depth, width, frame.caustics_cells[1].xy, wave_hessian(p, depth)) * fade;
   }

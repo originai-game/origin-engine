@@ -101,7 +101,9 @@ pub(crate) fn caustic_body(bodies: &[WaterBody], eye: Vec3) -> Option<usize> {
 /// tile, in cells, so the pattern stays put when it moves (`origin.rs`);
 /// with the `grid` drawn this frame, the grid's place and then that place
 /// again and a 1; beside it half a sea's significant height, how far its
-/// level swings about its rest. Zero without a body with caustics.
+/// level swings about its rest, or -1 for a river, whose reaches say where
+/// it stands (`FrameUniform::river_shores`). Zero without a body with
+/// caustics.
 pub(crate) fn caustics(bodies: &[WaterBody], origin: Vec3, eye: Vec3, grid: bool) -> [[f32; 4]; 4] {
     let mut rows = [[0.0; 4]; 4];
     let Some(w) = caustic_body(bodies, eye).map(|i| &bodies[i]) else {
@@ -125,12 +127,15 @@ pub(crate) fn caustics(bodies: &[WaterBody], origin: Vec3, eye: Vec3, grid: bool
     } else {
         rows[2] = place;
     }
-    if let WaterForm::Sea(sea) = &w.form {
-        rows[3][2] = 0.5
-            * og_env::ocean::SeaSpectrum::of(&sea.state)
+    rows[3][2] = match &w.form {
+        WaterForm::Sea(sea) => {
+            0.5 * og_env::ocean::SeaSpectrum::of(&sea.state)
                 .significant_height()
-                .max(0.0);
-    }
+                .max(0.0)
+        }
+        WaterForm::River(_) => -1.0,
+        WaterForm::Lake(_) => 0.0,
+    };
     rows
 }
 
