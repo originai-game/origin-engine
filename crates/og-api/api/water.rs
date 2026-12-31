@@ -163,7 +163,7 @@ pub struct Sea {
     pub mist: f32,
 }
 
-/// An og.Water's form: still water within an outline, a lake, a pond or a pool. Its ripples and waves are og.Wind's, as far as the water lies open to it; they are drawn only, so og.physics.waterHeight and og.Buoyancy see its rest level (and an og.WaterSurface's heights). Needs an og.Water on the same entity; og.Water alone is this form at its defaults.
+/// An og.Water's form: still water within an outline, a lake, a pond or a pool. Its surface is one level sheet, and its edge is where the ground rises through it: give it a hollow deeper than the ground's own bumps and its waves (a basin, a rut, a pothole). A film of water on paving or a floor is no lake, since every stone higher than the film stands out of it: rain leaves such puddles by og.WeatherState, and a wet floor indoors is the floor's own material with a low roughness, over an og.Mirror where it must mirror the room. Its ripples and waves are og.Wind's, as far as the water lies open to it; they are drawn only, so og.physics.waterHeight and og.Buoyancy see its rest level (and an og.WaterSurface's heights). Needs an og.Water on the same entity; og.Water alone is this form at its defaults.
 #[og::aliases("pond, pool, still water, lake surface, reservoir")]
 #[og::component]
 #[og::split(world3d)]
