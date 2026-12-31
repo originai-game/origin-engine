@@ -39,7 +39,7 @@ export default file.look({
     shadowTintAmount: 0.4,
     shadowDarkness: 0.25,
     rimColor: "#fff0c8",
-    rimIntensity: 0.1,
+    rimIntensity: 0,
     rimPower: 3.5,
   },
   Fog: {
