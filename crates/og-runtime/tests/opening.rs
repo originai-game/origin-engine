@@ -129,6 +129,44 @@ fn the_loading_screen_waits_for_the_opening_and_for_nothing_else() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// A model of no streaming group is hidden while its textures decode, and only
+/// they say that it is still to come.
+#[test]
+fn the_loading_screen_waits_for_the_textures_of_a_hidden_model() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("opening-textures-{}", std::process::id()));
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    // Enough of them to decode for longer than the screen's last frames take.
+    crate::mip_tail::write_model(&root, "hall", 24, "");
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+
+    set_hooks(Rc::new(Files::default()));
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
+    let drawn = Rc::new(Cell::new(0));
+    set_render_backend(engine, Some(Box::new(Drawn(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/hall".into(), None).unwrap() as f64;
+    og_world_instantiate(engine, model, None).unwrap();
+    assert!(og_engine_advance(engine, 1).ok);
+    let mut hidden = false;
+    let lifted = (0..4000).any(|_| {
+        assert!(og_engine_frame(engine, 0.0).ok);
+        hidden |= drawn.get() == 0;
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        og_present_opening(engine).whole
+    });
+    assert!(lifted, "{:?}", og_present_opening(engine));
+    assert!(hidden, "no frame was drawn before the textures came");
+    assert_eq!(drawn.get(), 24, "the screen lifted without the hall");
+    assert!(og_engine_destroy(engine));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// A streamed world's first ground comes at the same tick however long the
 /// screen stood over it, and what the player does meanwhile after it.
 #[test]
