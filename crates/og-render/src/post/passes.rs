@@ -164,6 +164,8 @@ impl PostPasses {
                         multisampled: false,
                     },
                 ),
+                // The incident meter's cells (light_leap.wgsl).
+                layout_entry(10, float_texture(false)),
             ],
         });
         let taa_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

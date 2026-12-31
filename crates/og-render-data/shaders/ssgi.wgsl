@@ -30,6 +30,8 @@
 // bindings 8 and 4, gi_probes.wgsl).
 @group(0) @binding(7) var<storage, read> probe_data: ProbeWords;
 @group(0) @binding(9) var gi_moments: texture_2d_array<f32>;
+// The light on the frame's surfaces, by cell (exposure_incident_cells.wgsl).
+@group(0) @binding(10) var gi_incident: texture_2d<f32>;
 
 fn gi_moment_read(uv: vec2<f32>, layer: u32) -> vec2<f32> {
   return textureSampleLevel(gi_moments, fx_linear, uv, layer, 0.0).rg;
@@ -178,6 +180,11 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
   let taps = steps + 1u;
   let slices = max((u32(fxp.gi1.x) + 1u) / 2u, 1u);
   let known = fxp.gi1.z > 0.5;
+  // What the light of last frame's image is held to: no more than this
+  // frame's explains, once that one's exposure is left far behind or lost.
+  let leapt = light_leapt(fxp.gi2.x, fxp.exposure);
+  var most = 3.4e38;
+  if (leapt) { most = light_explained(gi_incident, uv, fxp.exposure.x); }
   let radius_px = reach * pixels_per_unit(d);
   let noise = gi_noise(in.pos.xy);
   // A uv's view-space point over its depth (perspective) or as it is
@@ -361,6 +368,7 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
                 // Into this frame's exposure, which the gather is stored
                 // in (screen_ao.wgsl `screen_occlusion` takes it out).
                 l *= fxp.exposure.x * fxp.exposure.z;
+                if (leapt) { l *= min(1.0, most / max(luma(l), 1e-12)); }
                 // With the probes, a surface fading out by the screen's
                 // edge gives way to them.
                 let edge = min(min(prev.x, 1.0 - prev.x), min(prev.y, 1.0 - prev.y));
