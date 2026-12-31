@@ -316,22 +316,25 @@ pub(crate) struct Heightmap {
 /// bits in 0..1, an EXR to its first channel as stored.
 pub(crate) fn decode_heightmap(name: &str, bytes: &[u8]) -> Result<Heightmap, String> {
     let exr = name.to_ascii_lowercase().ends_with(".exr");
-    let img = image::load_from_memory(bytes).map_err(|e| format!("{name}: {e}"))?;
-    let (columns, rows) = (img.width(), img.height());
+    let (columns, rows, values) = match super::texture::grey_exr::decode(bytes) {
+        Some(grey) => grey.map_err(|e| format!("{name}: {e}"))?,
+        None => {
+            let img = image::load_from_memory(bytes).map_err(|e| format!("{name}: {e}"))?;
+            let values = if exr {
+                img.to_rgb32f().into_raw().chunks(3).map(|p| p[0]).collect()
+            } else {
+                (img.to_luma16().into_raw().into_iter())
+                    .map(|v| v as f32 / 65535.0)
+                    .collect()
+            };
+            (img.width(), img.height(), values)
+        }
+    };
     if columns < 2 || rows < 2 {
         return Err(format!(
             "{name} is {columns} × {rows}: a heightmap needs at least 2 × 2"
         ));
     }
-    let values: Vec<f32> = if exr {
-        img.to_rgb32f().into_raw().chunks(3).map(|p| p[0]).collect()
-    } else {
-        img.to_luma16()
-            .into_raw()
-            .into_iter()
-            .map(|v| v as f32 / 65535.0)
-            .collect()
-    };
     if values.iter().any(|v| !v.is_finite()) {
         return Err(format!("{name} holds a value that is not a finite number"));
     }
