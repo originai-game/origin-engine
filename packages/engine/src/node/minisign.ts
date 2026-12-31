@@ -20,6 +20,8 @@ declare module "node:crypto" {
  */
 export const ENGINE_PUBKEY = "RWSJfZkSrBHM9kOnWQNC0WoGXEFI+9NMCj8+Wy6WJDkYl9pgPGkoCoxt";
 export const DOWNLOADS = "https://origingame.ai/downloads/engine";
+/** Where the builds of engine main are, each under its commit. */
+export const BUILDS = "https://origin-engine-builds.s3.bhs.io.cloud.ovh.net";
 
 /** A signature that did not verify; the message names what mismatched. */
 export class MinisignError extends Error {

@@ -1,16 +1,22 @@
 // A downloadable pack:
 // its archive `<version>/<kind>/<name>.tar.gz` beside the engine archives,
 // listed in the version's signed SHA256SUMS and named in its manifest.json.
+// A build of main, x.y.z+<commit>, is unsigned: its packs are at
+// `<commit>/<kind>/<name>.tar.gz` beside its engine archives, and the engine
+// package itself lists them with their sha256 (packs.json), inside the
+// archive whose sha256 the launcher checked.
 // scripts/release-dist.ts writes the archives with `packArchive`; `og apply`
 // (`installPack`) runs this file to fetch one:
 //
 //   bun src/node/pack.ts fetch <vfx|anim> <name> <engine version> <into>
 //
-// It downloads <downloads>/<version>/SHA256SUMS and SHA256SUMS.minisig,
+// Of a build it reads this package's packs.json and downloads the archive from
+// `$ORIGIN_ENGINE_BUILDS` (default BUILDS, minisign.ts). Of a release
+// it downloads <downloads>/<version>/SHA256SUMS and SHA256SUMS.minisig,
 // verifies the signature with the engine's public key (src/node/minisign.ts,
 // the one implementation the launcher shares), checks manifest.json and the
 // archive
-// against the signed sums, and unpacks the archive into <into>/<name>/:
+// against the signed sums. Either way it unpacks the archive into <into>/<name>/:
 // regular files and directories only, every path under <name>/ with no `..`
 // and no absolute path, within a size cap. og then installs that directory
 // as it installs a local one. `$ORIGIN_ENGINE_DOWNLOADS` (default
@@ -20,9 +26,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 
-import { DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "./minisign.ts";
+import { BUILDS, DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "./minisign.ts";
 export { DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign };
 
 // The node members this file uses (the package type-checks without node's declarations: src/env.d.ts).
@@ -215,6 +222,11 @@ export interface PackEntry {
   minEngine: string | null;
 }
 
+/** The packs a version offers: sections of a release's manifest.json, and a build's packs.json. */
+export type PackSections = Record<PackKind, Record<string, PackEntry>>;
+/** A build's list of its packs, at the root of its engine package. */
+export const BUILD_PACKS = "packs.json";
+
 /** The lines `<sha256>  <path>` of a SHA256SUMS, by path. */
 export function parseSums(text: string): Map<string, string> {
   const sums = new Map<string, string>();
@@ -229,6 +241,8 @@ async function get(base: string, path: string, cap: number): Promise<Uint8Array>
   let bytes: Uint8Array;
   if (/^https?:\/\//.test(base)) {
     const r = await fetch(`${base}/${path}`);
+    // The builds bucket grants reads but not listing, so what it does not have answers 403.
+    if (r.status === 403 || r.status === 404) fail(`${base}/${path} is not there (${r.status})`);
     if (!r.ok) fail(`${base}/${path}: ${r.status} ${r.statusText}`);
     if (Number(r.headers.get("content-length") ?? 0) > cap) fail(`${base}/${path} is larger than ${cap >> 20} MiB`);
     bytes = new Uint8Array(await r.arrayBuffer());
@@ -255,21 +269,46 @@ export async function fetchPack(o: { kind: PackKind; name: string; version: stri
   if (signed.get("manifest.json") !== sha256(manifestBytes)) fail(`${base}/manifest.json does not match the signed SHA256SUMS`);
   const manifest = JSON.parse(text8.decode(manifestBytes)) as { version?: string } & Partial<Record<PackKind, Record<string, PackEntry>>>;
   if (manifest.version !== version) fail(`${base}/manifest.json is version ${manifest.version}`);
-  const entry = manifest[kind]?.[name];
-  const offered = Object.keys(manifest[kind] ?? {});
-  if (!entry) fail(`engine ${version} has no downloadable ${kind} pack \`${name}\` (${offered.length ? `it has ${offered.join(", ")}` : "it has none"})`);
+  const entry = offered(manifest, kind, name, version);
   const file = archivePath(kind, name);
   const want = signed.get(file);
   if (!want) fail(`the signed SHA256SUMS does not list ${file}`);
   if (entry.sha256 !== want) fail(`manifest.json's sha256 of ${file} is not the signed SHA256SUMS's`);
+  await take({ base, kind, name, entry, list: "the signed SHA256SUMS", into });
+  return entry;
+}
+
+/** Fetches this package's own pack `name`, of the build `version` (x.y.z+<commit>), checked against its packs.json. */
+export async function fetchBuildPack(o: { kind: PackKind; name: string; version: string; into: string }): Promise<PackEntry> {
+  const { kind, name, version, into } = o;
+  const list = fileURLToPath(new URL(`../../${BUILD_PACKS}`, import.meta.url));
+  if (!existsSync(list)) fail(`engine ${version} was published without its packs (no ${list}); a newer engine has them (og engine install dev)`);
+  const packs = JSON.parse(readFileSync(list, "utf8")) as { version: string } & PackSections;
+  if (packs.version !== version) fail(`${list} is engine ${packs.version}'s, not ${version}'s`);
+  const entry = offered(packs, kind, name, version);
+  const base = `${(process.env.ORIGIN_ENGINE_BUILDS || BUILDS).replace(/\/+$/, "")}/${version.split("+")[1]}`;
+  await take({ base, kind, name, entry, list: `the engine's ${BUILD_PACKS}`, into });
+  return entry;
+}
+
+function offered(packs: Partial<PackSections>, kind: PackKind, name: string, version: string): PackEntry {
+  const section = packs[kind] ?? {};
+  const names = Object.keys(section);
+  if (!names.includes(name)) fail(`engine ${version} has no downloadable ${kind} pack \`${name}\` (${names.length ? `it has ${names.join(", ")}` : "it has none"})`);
+  return section[name]!;
+}
+
+/** Downloads the archive `entry` names, checks it and unpacks it into `into`; `list` is what vouches for its sha256. */
+async function take(o: { base: string; kind: PackKind; name: string; entry: PackEntry; list: string; into: string }): Promise<void> {
+  const { base, kind, name, entry, list, into } = o;
+  const file = archivePath(kind, name);
   const archive = await get(base, file, MAX_ARCHIVE);
   const got = sha256(archive);
-  if (got !== want) fail(`${file} is ${got}; the signed SHA256SUMS says ${want}`);
-  if (archive.length !== entry.size) fail(`${file} is not the size manifest.json names`);
+  if (got !== entry.sha256) fail(`${file} is ${got}; ${list} says ${entry.sha256}`);
+  if (archive.length !== entry.size) fail(`${file} is ${archive.length} bytes, not the ${entry.size} listed`);
   unpackArchive(archive, name, into, file);
   const ext = JSON.parse(readFileSync(join(into, name, "extension.json"), "utf8")) as { name?: string; kind?: string; version?: string };
   if (ext.name !== name || ext.kind !== kind || ext.version !== entry.version) fail(`${file} holds ${ext.kind} ${ext.name} ${ext.version}, not ${kind} ${name} ${entry.version}`);
-  return entry;
 }
 
 if (import.meta.main) {
@@ -279,8 +318,9 @@ if (import.meta.main) {
     process.exit(2);
   }
   try {
-    const entry = await fetchPack({ kind, name, version, into });
-    process.stderr.write(`downloaded ${name} ${entry.version} (${entry.size} bytes, sha256 ${entry.sha256.slice(0, 12)}…, signed SHA256SUMS of engine ${version})\n`);
+    const build = version.includes("+");
+    const entry = await (build ? fetchBuildPack : fetchPack)({ kind, name, version, into });
+    process.stderr.write(`downloaded ${name} ${entry.version} (${entry.size} bytes, sha256 ${entry.sha256.slice(0, 12)}…, ${build ? BUILD_PACKS : "signed SHA256SUMS"} of engine ${version})\n`);
   } catch (e) {
     process.stderr.write(`${e instanceof PackError || e instanceof MinisignError ? e.message : e instanceof Error ? e.stack : e}\n`);
     process.exit(1);

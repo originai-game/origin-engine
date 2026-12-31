@@ -476,9 +476,10 @@ pub(crate) fn install(
     result
 }
 
-/// Downloads pack `name` of this engine's release into a fresh temporary
+/// Downloads pack `name` of this very engine into a fresh temporary
 /// directory, verified and unpacked (`src/node/pack.ts` in the engine
-/// package: the signed SHA256SUMS, the archive's sha256, safe paths only);
+/// package: a release's signed SHA256SUMS or a build's own packs.json, the
+/// archive's sha256, safe paths only);
 /// returns that directory, which holds `<name>/`. Leaves nothing on failure.
 pub(crate) fn fetch_pack(kind: &str, name: &str, project: &Path) -> Result<PathBuf, String> {
     let package = crate::project::engine_package(Some(project)).ok_or(crate::project::NO_ENGINE)?;
@@ -488,10 +489,9 @@ pub(crate) fn fetch_pack(kind: &str, name: &str, project: &Path) -> Result<PathB
     let download =
         std::env::temp_dir().join(format!("og-{kind}-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir(&download).map_err(|e| format!("{}: {e}", download.display()))?;
-    // Downloadable packs remain part of the signed release, even for a development build.
-    let release = env!("CARGO_PKG_VERSION");
+    let version = crate::project::own_version();
     let out = crate::project::bun(&package, "src/node/pack.ts")
-        .args(["fetch", kind, name, release])
+        .args(["fetch", kind, name, version])
         .arg(&download)
         .stdin(std::process::Stdio::null())
         .output();
@@ -505,6 +505,6 @@ pub(crate) fn fetch_pack(kind: &str, name: &str, project: &Path) -> Result<PathB
     };
     let _ = std::fs::remove_dir_all(&download);
     Err(format!(
-        "`{name}` is no bundled or installed {kind} pack, and downloading it from engine {release}'s release failed: {failed}; nothing written"
+        "`{name}` is no bundled or installed {kind} pack, and downloading it for engine {version} failed: {failed}; nothing written"
     ))
 }

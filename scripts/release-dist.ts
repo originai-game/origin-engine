@@ -47,12 +47,13 @@
 //   engine/vendor/webgpu/<platform>/      Dawn for this platform, with its licence (web-headless.ts's resolveBundledWebgpu finds it)
 //   node_modules/@tsrs/<tsrs platform>/   the type checker og check and og api gen find beside the engine
 //
-// Beside the target archives, one archive per downloadable vfx or anim pack:
+// Beside the target archives, of a release or of a build of main, one archive per downloadable vfx or anim pack:
 // every packages/<kind>-packs/<name>/
 // with an extension.json, at the version's revision, as `<kind>/<name>.tar.gz`
 // (root directory `<name>/`, no preview/, the same bytes on every build:
 // packages/engine/src/node/pack.ts's packArchive), named in manifest.json's
-// corresponding section and listed in SHA256SUMS. No target archive carries packs
+// corresponding section and listed in SHA256SUMS; a build of main, unsigned, lists
+// them in its engine/packs.json instead. No target archive carries packs
 // (checkPacksOutside).
 //
 // Beside them, the look catalogue and its previews:
@@ -83,11 +84,11 @@ import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { MAX_ARCHIVE, archivePath, packArchive, type PackEntry, type PackKind } from "../packages/engine/src/node/pack.ts";
+import { BUILD_PACKS, MAX_ARCHIVE, archivePath, packArchive, type PackEntry, type PackKind, type PackSections } from "../packages/engine/src/node/pack.ts";
 import { prepareAnimations } from "./anim-pack.ts";
 import { installers } from "../packages/launcher/build.ts";
-import { ENGINE_PUBKEY } from "../packages/engine/src/node/minisign.ts";
-import { BUILDS, ENGINE_PIN_RE, VERSION_RE } from "../packages/launcher/og.ts";
+import { BUILDS, ENGINE_PUBKEY } from "../packages/engine/src/node/minisign.ts";
+import { ENGINE_PIN_RE, VERSION_RE } from "../packages/launcher/og.ts";
 import { checkPacks, recordName, type PackRecord } from "./release-stage.ts";
 import { CAPABILITY_NAMES, type CapabilityName, type WasmManifest } from "../packages/engine/src/web/capabilities.ts";
 
@@ -317,12 +318,12 @@ export function packNames(packs: string): string[] {
     .sort();
 }
 
-type PackSections = Record<PackKind, Record<string, PackEntry>>;
-
 /** Replace `<dir>/<kind>/` and return its manifest section. */
 export function writePackArchives(dir: string, version: string, kind: PackKind, packs: string): Record<string, PackEntry> {
   rmSync(join(dir, kind), { recursive: true, force: true });
   const out: Record<string, PackEntry> = {};
+  const commit = version.split("+")[1];
+  const base = commit ? `${BUILDS}/${commit}` : `${DOWNLOADS}/${version}`;
   for (const name of packNames(packs)) {
     const m = JSON.parse(readFileSync(join(packs, name, "extension.json"), "utf8")) as { kind?: string; name?: string; version?: string; minEngine?: string };
     if (m.kind !== kind || m.name !== name || !/^\d+\.\d+\.\d+$/.test(m.version ?? "")) throw new Error(`${join(packs, name)}/extension.json is not the ${kind} pack ${name} at an x.y.z version`);
@@ -330,7 +331,7 @@ export function writePackArchives(dir: string, version: string, kind: PackKind, 
     if (bytes.length > MAX_ARCHIVE) throw new Error(`${archivePath(kind, name)} is ${bytes.length} bytes; og apply (installPack) takes at most ${MAX_ARCHIVE}`);
     mkdirSync(join(dir, kind), { recursive: true });
     writeFileSync(join(dir, archivePath(kind, name)), bytes);
-    out[name] = { url: `${DOWNLOADS}/${version}/${archivePath(kind, name)}`, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, version: m.version!, minEngine: m.minEngine ?? null };
+    out[name] = { url: `${base}/${archivePath(kind, name)}`, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, version: m.version!, minEngine: m.minEngine ?? null };
     say(`${archivePath(kind, name)}  ${bytes.length} bytes  sha256 ${out[name]!.sha256}`);
   }
   return out;
@@ -804,9 +805,10 @@ async function main() {
     }
     mkdirSync(join(common, "files"), { recursive: true });
     const packs: PackSections = { vfx: {}, anim: {} };
-    if (!commit) for (const kind of ["vfx", "anim"] as const) {
-      packs[kind] = writePackArchives(dir, version, kind, packSource(revision, work, kind));
+    for (const kind of ["vfx", "anim"] as const) {
+      packs[kind] = writePackArchives(commit ? join(dir, commit) : dir, version, kind, packSource(revision, work, kind));
     }
+    if (commit) writeFileSync(join(common, "engine", BUILD_PACKS), `${JSON.stringify({ version, ...packs }, null, 2)}\n`);
     // Before the archives are assembled: publish modular WASM core + capability sidecars under wasm/.
     const wasmPack = commit ? { files: [], wasm: null } : writeWasmCapabilities(join(common, "engine"), dir, version);
     if (wasmPack.files.length) say(`${wasmPack.files.length} modular wasm file(s) under wasm/`);
