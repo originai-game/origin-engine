@@ -74,7 +74,7 @@ export function startCaptain(world: World): void {
   const k = must(world.instantiate(must(og.load.gltf(world, "base/models/captain")), { name: "captain", position: { x: 11, y: 0, z: -9.5 }, quaternion: og.transform.fromHeading(START) }));
   must(world.insert(k, og.Skeleton, { asset: anim.skeleton, rootMotion: "off" }));
   must(world.insert(k, og.AnimationGraph, { asset: must(og.load.animgraph(world, "base/anim/captain")) }));
-  for (const foot of ["LeftFoot", "RightFoot"]) {
+  for (const foot of ["leftFoot", "rightFoot"]) {
     const f = must(world.spawn({ name: `captain/${foot}`, parent: k }));
     must(world.insert(f, og.FootLock, { skeleton: k, foot: jointIndex(world, foot), groundReach: 0.35, pelvisDrop: 0.12, release: 0.12, maxDistance: 0.45 }));
   }
@@ -98,7 +98,7 @@ export function startCaptain(world: World): void {
   must(world.insert(fire, og.PointLight, { color: { r: 1, g: 0.5, b: 0.18 }, intensity: TORCHLIGHT, distance: 10, radius: 0.15, mobility: "movable" }));
 
   const held = must(world.get(world.find("pot-pattern")!, og.Mesh));
-  const pot = must(world.spawn({ name: "captain/pot", parent: k, position: { x: 0.12, y: 0.12, z: -0.03 }, scale: { x: 0.001, y: 0.001, z: 0.001 } }));
+  const pot = must(world.spawn({ name: "captain/pot", parent: k, position: { x: 0.0068, y: -0.0919, z: 0.1457 }, quaternion: { x: 0.8791, y: -0.1944, z: 0.3323, w: 0.2811 }, scale: { x: 0.001, y: 0.001, z: 0.001 } }));
   must(world.insert(pot, og.Mesh, { geometry: held.geometry, material: held.material, castShadow: true }));
   must(world.insert(pot, og.BoneAttachment, { bone: GRIPS.torch.hand }));
 
@@ -107,7 +107,7 @@ export function startCaptain(world: World): void {
     must(world.set(e, og.Transform, { position: vec3.applyQuaternion(vec3.scale(wrist, -1), turn), quaternion: turn }));
     must(world.insert(e, og.BoneAttachment, { bone: hand }));
   }
-  for (const [hand, side] of [["LeftHand", 1], ["RightHand", -1]] as const) {
+  for (const [hand, side] of [["leftHand", 1], ["rightHand", -1]] as const) {
     const e = must(world.spawn({ name: `captain/${hand}`, parent: k, bare: true }));
     must(world.insert(e, og.IkChain, { skeleton: k, bone: hand, space: "model", target: { x: 0.35 * side, y: 1.1, z: 0.35 }, pole: { x: 0.75 * side, y: 0.7, z: -0.35 } }));
   }
@@ -144,8 +144,8 @@ const HOLDS: Record<Act, { pavise: Hold; torch: Hold; quick: number }> = {
 };
 /** How a closed fist holds each: the thing's turn in the hand's bone, and the wrist's place about the thing, the fingers' reach behind its grip. */
 const GRIPS = {
-  pavise: { hand: "LeftHand", turn: { x: 0.35846, y: 0.60951, z: 0.60951, w: -0.35846 }, wrist: { x: 0, y: 0.145, z: -0.13 } },
-  torch: { hand: "RightHand", turn: { x: -0.70186, y: 0.086, z: 0.086, w: 0.70186 }, wrist: { x: -0.045, y: 0, z: -0.1 } },
+  pavise: { hand: "leftHand", turn: { x: -0.09713, y: 0.57768, z: -0.70058, w: 0.40747 }, wrist: { x: 0, y: 0.145, z: -0.13 } },
+  torch: { hand: "rightHand", turn: { x: 0.37443, y: -0.42108, z: 0.19661, w: 0.80239 }, wrist: { x: -0.045, y: 0, z: -0.1 } },
 } as const;
 /** His hands move what is in them to where `act` has it. */
 function hold(world: World, act: Act, age: number, dt: number): void {
@@ -329,7 +329,7 @@ export const Captain = defineSystem(
     must(world.set(k, og.Transform, { quaternion: og.anim.turn(t.quaternion, c.facing, dt, at === Act.Move ? 14 : 26) }));
     const { velocity, grounded } = must(world.get(k, og.CharacterController));
     const walks = at === Act.Move || at === Act.Set;
-    for (const foot of ["captain/LeftFoot", "captain/RightFoot"]) must(world.set(world.find(foot)!, og.FootLock, { weight: grounded && walks ? 1 : 0 }));
+    for (const foot of ["captain/leftFoot", "captain/rightFoot"]) must(world.set(world.find(foot)!, og.FootLock, { weight: grounded && walks ? 1 : 0 }));
     must(world.set(k, og.CharacterController, { move: { x: vx, y: 0, z: vz } }));
     const [speed = 0, , carry = 1, set = 0] = must(world.get(k, og.AnimationGraph)).params;
     const pace = walks ? Math.round(og.anim.gaitSpeed(speed, velocity, dt, 60, 1) * 20) / 20 : 0;
