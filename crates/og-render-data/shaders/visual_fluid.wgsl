@@ -1296,9 +1296,9 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
         let launch = length(vec(EMIT_V));
         if launch > 1e-6 {
             let strain = max(1.0, length(p.v.xyz) / launch);
-            // Once the sheet breaks, separate drops no longer stretch
-            // coherently over the entire distance between parcels.
-            stretch = select(strain, mix(strain, 1.0, sqrt(foam)), jet);
+            // Pinch breaks the liquid, not the spacing of the drops it
+            // carries. Limit the aspect ratio on very slow launches.
+            stretch = select(strain, min(strain, 6.0), jet);
         }
     }
     // One fastest-growing wavelength (9.02 radii) pinches into a drop

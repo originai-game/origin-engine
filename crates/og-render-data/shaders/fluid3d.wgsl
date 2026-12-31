@@ -217,7 +217,6 @@ fn fs_thick(in: SphereOut) -> @location(0) vec4<f32> {
 // Contract its Gaussian across the velocity, not along it. The reciprocal
 // width in the integral keeps the parcel's optical cross-section unchanged.
 fn ligament(in: SphereOut, reach: f32, along: f32) -> vec3f {
-  if (!parcel_kind(in.sheet.z).jet) { return vec3f(0.0, 1.0, 0.0); }
   let phase = -in.sheet.z - 1.0;
   let depth = select(max(view_depth_of(in.center), 1e-3), 1.0, fluid.look.y > 0.5);
   let pixels = reach * fluid.right.w / depth;
@@ -244,12 +243,15 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   let part = saturate((scene - center_depth + chord) / (2.0 * chord));
   let standing = select(part, smoothstep(0.0, 1.0, part), kind.mist);
   let holds = in.white.x * in.white.y * standing;
-  if (holds > 0.0 && (kind.spray || kind.jet)) {
+  if (holds > 0.0 && kind.jet) {
+    let strand = ligament(in, reach, at.x);
+    let y = (at.y - strand.x) / strand.y;
+    let core = max(exp(-WHITE_SIGMAS * (at.x * at.x + y * y)) - exp(-WHITE_SIGMAS), 0.0);
+    kernel = mix(broad, core / strand.y, strand.z);
+  } else if (holds > 0.0 && kind.spray) {
     // A parcel represents many drops. Divide its optical area between
     // velocity-aligned packets, resolving them only above a pixel: what is
-    // finer covers its share of one. A jet's are its thread until it breaks,
-    // strung along it and overlapping, and leave it as clumps by the share
-    // of it the air has broken.
+    // finer covers its share of one.
     let depth = select(max(center_depth, 1e-3), 1.0, fluid.look.y > 0.5);
     let pixel = vec2f(1.5 * depth) / (fluid.right.w * vec2f(long, reach));
     let seed = bitcast<u32>(in.sheet.z);
@@ -261,50 +263,25 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
     let travel = 0.577 * sqrt(max(1.0 - reach * reach / (long * long), 0.0));
     let widest = in.color_k.w;
     let count = in.white.y / (0.421 * widest * widest);
-    let strand = ligament(in, reach, at.x);
     var drops = 0.0;
     var apart = 0.0;
     const PACKETS = 48.0;
-    // A thread's lie over each other along it, so a few draw it whole; it
-    // takes the rest on as it breaks, the last by its share of one.
-    let many = select(clamp(2.0 * PACKETS * in.white.x, 12.0, PACKETS), min(count, PACKETS), kind.spray);
-    // Its share of the area is the same whichever packets a pixel meets.
-    let loose = mix(strand.z, 0.42, in.white.x);
-    if (kind.jet) { apart = loose; }
+    let many = min(count, PACKETS);
     for (var j = 0u; f32(j) < many; j++) {
       let sample = seed + 4u * j;
       let aside = hash_unit(sample + 1u) * 2.0 - 1.0;
-      var share = loose * min(many - f32(j), 1.0) / many;
-      // How wide it is: at most, for a jet's.
-      var across = 0.16;
-      if (kind.spray) {
-        // The j-th largest of `count`, in the largest's radius. A disc's
-        // Gaussian reaches half as far again as its edge.
-        let wide = pow(1.0 + 30.6 * (f32(j) + hash_unit(sample + 2u)) / count, -2.0 / 3.0);
-        across = 1.5 * wide * widest / reach;
-        share = 2.0 * PI * wide * wide / (0.421 * count);
-        apart += share;
-      }
-      across = min(1.0, max(across, pixel.y));
+      // The j-th largest of `count`, in the largest's radius. A disc's
+      // Gaussian reaches half as far again as its edge.
+      let wide = pow(1.0 + 30.6 * (f32(j) + hash_unit(sample + 2u)) / count, -2.0 / 3.0);
+      let across = min(1.0, max(1.5 * wide * widest / reach, pixel.y));
+      let share = 2.0 * PI * wide * wide / (0.421 * count);
+      apart += share;
       // The wider it is the nearer the middle it stands, by no more than it
       // grows: what its widest misses, it misses. Most miss a pixel.
-      var middle = aside * (1.0 - across);
-      if (kind.jet) {
-        across = mix(strand.y, across, in.white.x);
-        middle = mix(strand.x, middle, in.white.x);
-      }
+      let middle = aside * (1.0 - across);
       if (abs(at.y - middle) >= across) { continue; }
-      var offset = vec2f(hash_unit(sample) * 2.0 - 1.0, middle);
-      var span = vec2f(travel, across);
-      if (kind.spray) {
-        span.x = min(1.0, max(span.x, pixel.x));
-        offset.x *= 1.0 - span.x;
-      } else {
-        span = min(vec2f(1.0), max(mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), hash_unit(sample + 2u)), pixel));
-        offset = vec2f(offset.x, aside) * (1.0 - span);
-        span = mix(vec2f(0.6, strand.y), span, in.white.x);
-        offset = mix(vec2f(0.4 * offset.x, strand.x), offset, in.white.x);
-      }
+      let span = vec2f(min(1.0, max(travel, pixel.x)), across);
+      let offset = vec2f((hash_unit(sample) * 2.0 - 1.0) * (1.0 - span.x), middle);
       let delta = (at - offset) / span;
       drops += share * max(exp(-WHITE_SIGMAS * dot(delta, delta)) - exp(-WHITE_SIGMAS), 0.0) / (span.x * span.y);
     }
