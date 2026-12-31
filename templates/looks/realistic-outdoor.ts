@@ -2,7 +2,7 @@ import { file } from "@origingame/engine/author";
 
 export default file.look({
   // Physically-based daylight and golden-hour outdoor PBR: Nishita atmospheric
-  // sky, distance/height aerial mist, soft contact shadows, GTAO and crisp AgX
+  // sky in clear air, soft contact shadows, GTAO and crisp AgX
   // filmic tone mapping.
   name: "Realistic Outdoor",
   mood: "warm",
@@ -19,21 +19,8 @@ export default file.look({
     screenSpaceGi: true,
   },
   Sky: {
-    haze: 1.35,
-    airDensity: 1.05,
     ozone: 1.1,
     groundAlbedo: [0.18, 0.2, 0.14],
-  },
-  Fog: {
-    enabled: true,
-    color: [0.92, 0.88, 0.82],
-    density: 0.0018,
-    start: 40,
-    heightDensity: 0.004,
-    height: 8,
-    falloff: 0.08,
-    scattering: 1.15,
-    anisotropy: 0.65,
   },
   PostEffects: {
     ao: true,

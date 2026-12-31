@@ -11,20 +11,20 @@
       "slug": "realistic-outdoor",
       "name": "Realistic Outdoor",
       "category": "realistic-outdoor",
-      "descriptor": "Physically-based daylight and golden-hour outdoor PBR with atmospheric scattering, soft aerial mist, contact shadows and crisp AgX filmic tone mapping.",
+      "descriptor": "Physically-based daylight and golden-hour outdoor PBR with atmospheric scattering in clear air, contact shadows and crisp AgX filmic tone mapping.",
       "preview": "previews/realistic-outdoor.webp",
       "checks": [
         "Materials respond physically to direct sun and sky ambient without clipped highlights or crushed shadows.",
-        "Distant terrain and silhouettes soften naturally into atmospheric haze while foreground foliage and architecture stay crisp.",
+        "Distant terrain keeps its colour and contrast in clear air, softened only by the sky's own scattering; mist is the weather's or the scene's.",
         "Contact shadows and GTAO anchor props and foliage cleanly to the terrain with no floating bases."
       ],
-      "intended": "Natural golden-hour warmth, atmospheric depth haze and subtle AgX highlight roll-off are the style, not low contrast or washed-out distant textures.",
+      "intended": "Clear air, natural golden-hour warmth and subtle AgX highlight roll-off are the style; a grey or brown veil over the distance is a fault.",
       "premise": {"genre": "open-world, adventure, racing, survival, shooter", "mood": "expansive, grounded, sunlit", "era": "contemporary", "audience": "general and core players"},
       "look": {
         "preset": "templates/looks/realistic-outdoor.ts", "presetReady": true, "support": "full",
         "layers": ["frame", "conform"], "profiles": ["3d"],
         "views": ["isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "warm",
-        "primitives": ["Sky", "Fog", "RenderSettings.toneMapping", "RenderSettings.contactShadows", "RenderSettings.screenSpaceGi", "PostEffects.ao"], "missing": []
+        "primitives": ["Sky", "RenderSettings.toneMapping", "RenderSettings.contactShadows", "RenderSettings.screenSpaceGi", "PostEffects.ao"], "missing": []
       },
       "palette": {"size": "natural full-spectrum PBR", "rules": "Physically plausible albedos (0.04 to 0.85 linear), warm sunlit highlights and cool sky-filled shadows."},
       "assets": {"logicalResolution": "native output", "spriteScale": "real-world metres", "faceBudget": "props up to 40000 triangles, characters up to 60000", "outlinePx": "0", "textureDensity": "256 texels/m, up to 2048 px PBR maps"},
