@@ -84,6 +84,7 @@ impl Renderer {
                     layers: c.layers,
                     reach: None,
                     crowd: Some(k as u32),
+                    left_out: false,
                 }
             })
             .collect()

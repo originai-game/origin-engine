@@ -33,7 +33,9 @@ impl Renderer {
             self.rw.instances.sorted.ahead(),
         );
         let awaited = self.rw.instances.sorted.awaited();
-        ahead.extend(awaited.iter().map(|d| self.draws_batch(scene, d)));
+        // What a mesh draws with is known once it is uploaded.
+        let known = awaited.iter().filter(|d| self.mesh_on_gpu(d.what.mesh));
+        ahead.extend(known.map(|d| self.draws_batch(scene, d)));
         if !scene.objects.prepare.is_empty() {
             let pairs: Vec<instances::Ahead> = scene
                 .objects
