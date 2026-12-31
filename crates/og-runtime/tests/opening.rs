@@ -167,13 +167,14 @@ fn the_loading_screen_waits_for_the_textures_of_a_hidden_model() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A streamed world's first ground comes at the same tick however long the
-/// screen stood over it, and what the player does meanwhile after it.
+/// The first tick answers all the ground it asks for, whatever the budget and
+/// the delay, and is the only one behind the screen. A run without a screen
+/// is the same world at every tick after it.
 #[test]
-fn the_opening_goes_on_until_the_ground_asked_for_is_mounted() {
+fn the_opening_has_its_streamed_ground_after_one_tick() {
     set_hooks(Rc::new(Files::default()));
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
-    let open = |pause: u64| {
+    let run = |delay: u32, budget: u32, screen: bool| {
         og_host_begin_bundle();
         let game = og_game_game(Some(&encode(json!({"seed": 5}))));
         let engine = og_engine_create(game, &encode(json!({}))).unwrap();
@@ -183,47 +184,106 @@ fn the_opening_goes_on_until_the_ground_asked_for_is_mounted() {
             "terrain": {"columns": 17, "rows": 17, "size": {"x": 64, "y": 48},
                 "noise": {"minHeight": -5, "maxHeight": 8},
                 "detail": {"tilesX": 4, "tilesZ": 3, "firstX": -1, "firstZ": -1, "samples": 33}},
-            "halo": 3, "radius": 1, "delayTicks": 4,
+            "halo": 3, "radius": 1, "delayTicks": delay,
         }))))
         .unwrap();
-        // The game's own system: two of the nine tiles a tick.
+        // The game's own system, as it runs in the tick at `x`.
         let mut mounted: Vec<Value> = Vec::new();
-        let mut tick = || {
-            let answer = og_engine_advance(engine, 1);
-            assert!(answer.ok, "{answer:?}");
-            let centre = encode(json!([{"x": 0, "z": 0}]));
+        let mut ask = |x: i32| {
+            let centre = encode(json!([{"x": x, "z": 0}]));
             let resident = encode(json!(mounted));
-            let got = og_terrain_stream_tiles(engine, stream as f64, &resident, &centre, 2);
-            for t in got.unwrap().loaded {
+            let got = og_terrain_stream_tiles(engine, stream as f64, &resident, &centre, budget);
+            let got = got.unwrap();
+            for t in &got.loaded {
                 mounted.push(json!({"x": t.x, "z": t.z}));
             }
-            mounted.len()
+            (got.loaded.len(), got.pending)
         };
-        tick();
-        let key = encode(json!({"kind": "key", "key": "KeyW", "action": "down"}));
-        let (mut before, mut last) = (0, 0);
-        for frame in 0..4000 {
-            assert!(og_engine_frame(engine, 0.0).ok);
-            let now = og_present_opening(engine);
-            if frame == 0 {
-                before = og_runtime_probe_accepted(engine);
-                assert!(og_runtime_probe_input(engine, &key));
+        assert_eq!(ask(0), (9, 0), "delay {delay}, budget {budget}");
+        assert!(og_engine_advance(engine, 1).ok);
+        if screen {
+            let mut frames = 0;
+            while !og_present_opening(engine).whole {
+                assert_eq!(og_engine_frame(engine, 0.0).tick, Some(1.0));
+                frames += 1;
+                assert!(frames < 4000, "the screen never lifted");
             }
-            if now.whole {
-                let tick = og_engine_frame(engine, 0.0).tick;
-                assert_eq!(og_runtime_probe_accepted(engine), before + 1);
-                assert!(og_engine_destroy(engine));
-                return (last, tick);
-            }
-            assert_eq!(og_runtime_probe_accepted(engine), before, "a tick took it");
-            if now.tick {
-                last = tick();
-            }
-            std::thread::sleep(std::time::Duration::from_millis(pause));
         }
-        panic!("the screen never lifted");
+        // Later requests keep their delay and budget.
+        assert_eq!(ask(1), (0, 3));
+        let hashes: Vec<String> = (0..delay + 3)
+            .map(|_| {
+                assert!(og_engine_advance(engine, 1).ok);
+                og_net_hash(engine)
+            })
+            .collect();
+        assert_eq!(ask(1).0, budget.min(3) as usize);
+        assert!(og_engine_destroy(engine));
+        hashes
     };
-    let quick = open(0);
-    assert_eq!(quick.0, 9, "the ground was not all there");
-    assert_eq!(quick, open(20));
+    for (delay, budget) in [(4, 2), (30, 1), (200, 1)] {
+        assert_eq!(run(delay, budget, true), run(delay, budget, false));
+    }
+}
+
+/// A cell an anchor of the first tick wants is there when the screen lifts,
+/// all of it, as the tick after would have brought it.
+#[test]
+fn the_opening_has_the_cells_the_first_tick_left_wanted() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("opening-cells-{}", std::process::id()));
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(
+        root.join("content/yard.ts"),
+        "import {file} from '@origingame/engine/author';export default file.scene({entities:['a','b','c'].map(name=>({name,components:{'og.Transform':{position:[1,0,0]}}}))});",
+    )
+    .unwrap();
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Files::default()));
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    // `early`: the anchor stands before the first tick, else its systems put it there.
+    let run = |early: bool, screen: bool| {
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+        let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
+        set_render_backend(engine, Some(Box::new(Drawn(Rc::default())))).unwrap();
+        let scene = og_load_scene(engine, "base/yard".into()).unwrap();
+        let spawn = |x: f64, component: &str, value: Value| {
+            let at = json!({"position": {"x": x, "y": 0, "z": 0}});
+            let e = og_world_spawn(engine, Some(&encode(at))).unwrap() as f64;
+            og_world_insert(engine, e, component.into(), Some(&encode(value))).unwrap();
+        };
+        let cell = json!({"scene": scene, "load": 10.0, "budget": 1});
+        spawn(0.0, "og.StreamCell", cell);
+        // (Without any anchor the camera is one.)
+        let at = if early { 0.0 } else { 1e3 };
+        spawn(at, "og.StreamAnchor", json!({}));
+        let here = || ["a", "b", "c"].map(|n| og_world_find(engine, n.into()).is_some());
+        assert!(og_engine_advance(engine, 1).ok);
+        assert_eq!(here(), [early; 3]);
+        spawn(0.0, "og.StreamAnchor", json!({}));
+        if screen {
+            for _ in 0..100 {
+                if og_present_opening(engine).whole {
+                    break;
+                }
+                assert_eq!(og_engine_frame(engine, 0.0).tick, Some(1.0));
+            }
+            assert!(og_present_opening(engine).whole);
+            assert_eq!(here(), [true; 3], "early {early}");
+        }
+        let hashes = [1, 1, 5].map(|n| {
+            assert!(og_engine_advance(engine, n).ok);
+            og_net_hash(engine)
+        });
+        assert_eq!(here(), [true; 3]);
+        assert!(og_engine_destroy(engine));
+        hashes
+    };
+    for early in [true, false] {
+        assert_eq!(run(early, true), run(early, false));
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -596,6 +596,23 @@ impl RenderBackend for WindowBackend {
     fn texture_uploaded(&self, scene: &RenderScene, texture: og_render::TextureHandle) -> bool {
         self.renderer.texture_uploaded(scene, texture)
     }
+    /// Behind the loading screen: the window's events are taken, kept for the
+    /// next pump to hand on, and the screen is drawn.
+    fn waiting(&mut self) {
+        let Some(done) = LOADING.get() else { return };
+        SHELL.with(|s| {
+            if let Ok(mut s) = s.try_borrow_mut()
+                && let Some(shell) = s.as_mut()
+            {
+                shell
+                    .events
+                    .pump_app_events(Some(Duration::ZERO), &mut shell.app);
+            }
+        });
+        let scale = self.window.scale_factor() as f32;
+        // (A device lost here is replaced by the next frame.)
+        let _ = self.renderer.present_loading(done, scale);
+    }
     /// The frame at the size the window asked for since the last one,
     /// presented; an occluded window draws nothing while the game goes on.
     fn render(&mut self, scene: &RenderScene) -> Result<(), String> {

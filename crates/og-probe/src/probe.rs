@@ -545,6 +545,7 @@ impl Probe {
                 timer: None,
                 after_tick: None,
                 before_tick: None,
+                begun: None,
                 gate: None,
                 replay_until: 0,
             },
@@ -928,15 +929,38 @@ impl Probe {
         Ok(taken)
     }
 
+    /// The next tick's start-of-tick work, ahead of its systems: what it puts
+    /// in the world is there to be drawn, no system has run and no time has
+    /// passed. The tick then goes on from there. False while the tick is held
+    /// ([`Self::set_gate`]).
+    pub fn begin(&mut self, world: &mut World) -> bool {
+        if self.clock.begun == Some((world.time().tick, world.restores())) {
+            return true;
+        }
+        if self.clock.held(world) {
+            return false;
+        }
+        self.before(world);
+        self.clock.begun = Some((world.time().tick, world.restores()));
+        true
+    }
+
+    fn before(&mut self, world: &mut World) {
+        let Some(before) = self.clock.before_tick.as_mut() else {
+            return;
+        };
+        // A restore a command asked for lands here: the script's steps
+        // keep their remaining delays, as after the tick's end.
+        let was = world.time().tick;
+        before(world);
+        let now = world.time().tick;
+        self.shift_schedule(was, now);
+    }
+
     fn tick_once(&mut self, world: &mut World) -> og_core::Result<()> {
         let replaying = self.clock.replaying(world);
-        if let Some(before) = self.clock.before_tick.as_mut() {
-            // A restore a command asked for lands here: the script's steps
-            // keep their remaining delays, as after the tick's end.
-            let was = world.time().tick;
-            before(world);
-            let now = world.time().tick;
-            self.shift_schedule(was, now);
+        if self.clock.begun.take() != Some((world.time().tick, world.restores())) {
+            self.before(world);
         }
         let counting = !self.checks.events.is_empty();
         if counting {

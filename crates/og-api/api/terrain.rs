@@ -717,7 +717,7 @@ pub struct TerrainStreamDesc {
     #[og::default(1)]
     #[og::max(63)]
     pub radius: u32,
-    /// Ticks from the first streamTiles that misses a tile to the tick it is ready, whether it is made or read from the disk: give it the time a tile usually takes, and a radius that asks for tiles that long ahead. A scripted run (og test, og render) and an og.net session wait for a tile that takes longer; on the display it is ready when it is made, at a tick og.load.completions records.
+    /// Ticks from the first streamTiles that misses a tile to the tick it is ready, whether it is made or read from the disk: give it the time a tile usually takes, and a radius that asks for tiles that long ahead. A scripted run (og test, og render) and an og.net session wait for a tile that takes longer; on the display it is ready when it is made, at a tick og.load.completions records. What the world's first tick asks for is answered in that tick.
     #[og::default(30)]
     #[og::max(36000)]
     #[og::unit(ticks)]
@@ -738,7 +738,7 @@ pub fn stream(
 ) -> Result<TerrainStream> {
 }
 
-/// The tiles to mount and unmount about `centres`. Asks once for every missing tile in the squares about them and answers those that are ready; call it again each tick with the tiles then mounted until `pending` is 0 (og.loading.idle is false while a tile asked for is not ready). A tile outside every square given is no longer asked for, so give all the centres in one call: a call for each player would drop the others' tiles. What was asked for is world state: decide `centres` from the simulation (a player's Transform), never from the camera or the frame time.
+/// The tiles to mount and unmount about `centres`. Asks once for every missing tile in the squares about them and answers those that are ready; call it again each tick with the tiles then mounted until `pending` is 0 (og.loading.idle is false while a tile asked for is not ready). In the world's first tick (and in GameDesc.start) it waits and answers every missing tile at once, whatever the budget, so the opening scene stands on its ground: give it the opening's centres then, since the tiles of a centre given later come in play. A tile outside every square given is no longer asked for, so give all the centres in one call: a call for each player would drop the others' tiles. What was asked for is world state: decide `centres` from the simulation (a player's Transform), never from the camera or the frame time.
 #[og::returns(
     "Refused for a tile outside the world, one listed twice, a budget of 0, or a tile that could not be made (its reason)."
 )]
@@ -751,7 +751,7 @@ pub fn streamTiles(
     resident: List<TileAddress>,
     /// The tiles to keep ground about, one for each player or other place the game needs it; the same tile may repeat, and none releases everything.
     centres: List<TileAddress>,
-    /// The most tiles to answer, at least one, those nearest a centre first.
+    /// The most tiles to answer, at least one, those nearest a centre first; the first tick answers them all.
     budget: u32,
 ) -> Result<TerrainChanges> {
 }

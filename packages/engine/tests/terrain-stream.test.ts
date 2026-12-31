@@ -41,6 +41,10 @@ test("tiles come nearest first, as terrainTile makes them, when they are due", (
     const s = must(og.terrain.stream(w, desc));
     expect(must(og.terrain.stream(w, desc))).toBe(s);
     const ask = (resident: readonly TileAddress[], x: number, z: number, budget = 9) => og.terrain.streamTiles(w, s, resident, [{ x, z }], budget);
+    // The first tick's are there in it, whatever the budget.
+    const first = must(ask([], 2, 1, 1));
+    expect([first.loaded.map(t => [t.x, t.z]), first.pending]).toEqual([[[2, 1], [2, 0], [1, 1], [1, 0]], 0]);
+    e.advance(1);
     expect(must(ask([], -1, -1))).toEqual({ loaded: [], released: [], pending: 4 });
     expect(og.loading.idle(w)).toBeFalse();
     e.advance(4);
@@ -231,6 +235,7 @@ test("two players apart are each given their ground, due as if alone", () => {
     try {
       const w = e.world as unknown as World, s = must(og.terrain.stream(w, desc));
       const at = new Map<string, number>(), live = new Map<string, TileAddress>();
+      e.advance(1);
       for (let t = 0; t < 40; t++) {
         const centres = players.map(p => ({ x: p[Math.floor(t / 10)]!, z: -1 }));
         const got = must(og.terrain.streamTiles(w, s, [...live.values()], centres, 9));
@@ -297,7 +302,8 @@ test("a replay makes a late tile ready at the tick the journal holds", () => {
     } finally { e.destroy(); }
   };
   const due = run("scripted");
-  expect(due.loads.length).toBeGreaterThan(6);
+  // Half of the twelve tiles: the others are the first tick's, there in it.
+  expect(due.loads.length).toBe(6);
   expect(due.loads.every(l => l.kind === "tile" && l.ok)).toBeTrue();
   // Every third tile seven ticks late, and one never.
   const late = due.loads.slice(0, -1).map(l => l.request % 3 ? l : { ...l, tick: l.tick + 7 });

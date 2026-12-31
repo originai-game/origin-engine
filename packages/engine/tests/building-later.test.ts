@@ -4,7 +4,8 @@
 // Ways it could fail, and the test that catches each:
 // - it answers early or late, another building than og.procgen.building's, or
 //   the same one for ever; one that cannot stand is never refused, or without
-//   its reason → "a building comes when it is due …"
+//   its reason; or the first tick's is not there in it → "a building comes
+//   when it is due …"
 // - a restored or rolled back world loses what it asked for, waits again, or
 //   answers at another tick → "a save taken at any tick …"
 // - a late building's tick is not journaled, or a replay does not hold it to
@@ -36,6 +37,13 @@ test("a building comes when it is due, as og.procgen.building makes it, and once
   const e = start("scripted", og.game({ tick: 60, seed: 1 }));
   try {
     const w = e.world as unknown as World, ask = (d: BuildingDesc) => og.procgen.buildingLater(w, d, 5);
+    const flat = { ...hut(6), storeys: [] }, refused = og.procgen.building(flat);
+    expect(refused.ok).toBeFalse();
+    // The first tick's are there in it.
+    expect(must(ask(hut(6)))).toEqual(must(og.procgen.building(hut(6))));
+    expect(ask(flat)).toEqual(refused as never);
+    expect(og.loading.idle(w)).toBeTrue();
+    e.advance(1);
     expect(must(ask(hut(6)))).toBeNull();
     expect(og.loading.idle(w)).toBeFalse();
     e.advance(5);
@@ -45,8 +53,6 @@ test("a building comes when it is due, as og.procgen.building makes it, and once
     // Answered, it is asked for anew.
     expect(must(ask(hut(6)))).toBeNull();
     // One that cannot be built is refused when it is due.
-    const flat = { ...hut(6), storeys: [] }, refused = og.procgen.building(flat);
-    expect(refused.ok).toBeFalse();
     expect(must(ask(flat))).toBeNull();
     e.advance(6);
     expect(ask(flat)).toEqual(refused as never);

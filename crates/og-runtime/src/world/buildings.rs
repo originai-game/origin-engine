@@ -69,7 +69,7 @@ fn build(desc: &[u8]) -> std::result::Result<Vec<u8>, String> {
 
 #[derive(Default)]
 pub(crate) struct ModuleState {
-    pub(crate) desk: making::Desk<Buildings>,
+    desk: making::Desk<Buildings>,
     /// The descs of those asked for, by their hash.
     descs: RefCell<BTreeMap<u64, Arc<[u8]>>>,
 }
@@ -91,13 +91,6 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
     descs.retain(|key, _| asks.each.contains_key(key));
 }
 
-/// [`making::ahead`] for the buildings asked for.
-pub(crate) fn ahead(eng: &Engine, before: u32) -> (usize, bool) {
-    let state = &eng.modules.buildings;
-    let descs = state.descs.borrow();
-    making::ahead(&state.desk, before, |key| descs.get(key).cloned())
-}
-
 /// Whether a building asked for is not ready.
 pub(crate) fn busy(eng: &Engine) -> bool {
     let state = &eng.modules.buildings;
@@ -116,6 +109,15 @@ fn later(world: u32, desc: &[u8], delay: u32) -> std::result::Result<Vec<u8>, St
     let tick = crate::host::platform::tick_now(world)?;
     let state = &eng.modules.buildings;
     let key = og_core::hash::hash_bytes(desc);
+    if tick == 0 {
+        // The opening's own (`making.rs`).
+        let made = state
+            .desk
+            .maker
+            .borrow_mut()
+            .wait(&eng, key, &desc.into())?;
+        return Ok((*made).clone());
+    }
     (state.descs.borrow_mut().entry(key)).or_insert_with(|| desc.into());
     let asked = lock(&state.desk.asks).each.get(&key).map(|a| a.state);
     let none = || wire::encode_result(Ok(None::<wire::BuildingResult>));
@@ -138,7 +140,11 @@ fn later(world: u32, desc: &[u8], delay: u32) -> std::result::Result<Vec<u8>, St
         Ok(())
     })?;
     // Ready before a restore and not held here is made again now.
-    let made = state.desk.maker.borrow_mut().wait(key, &desc.into())?;
+    let made = state
+        .desk
+        .maker
+        .borrow_mut()
+        .wait(&eng, key, &desc.into())?;
     if recorded == State::Failed {
         return Err("the building failed in the recorded run".into());
     }

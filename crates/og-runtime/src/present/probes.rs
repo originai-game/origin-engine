@@ -71,6 +71,10 @@ fn region(
 #[derive(Default)]
 pub(crate) struct ProbeBakes {
     pub pending: bool,
+    /// The engine's own loading screen stands ([`super::opening`]): a room is
+    /// captured once what it holds is there, and waited for until its capture
+    /// is in its own light. Left to play, both would be drawn again there.
+    pub opening: Option<Lacks>,
     directory: Option<PathBuf>,
     previous: IdMap<u64, og_render::CaptureView>,
     views: IdMap<u64, (og_render::CaptureView, u32, String)>,
@@ -90,10 +94,44 @@ pub(crate) struct ProbeBakes {
     pub rooms: IdMap<u64, (String, og_render::ProbeRoom)>,
 }
 
+/// What the opening scene still lacks beside its rooms' captures.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Lacks {
+    /// Models, textures or ground: a capture would leave them out.
+    Content,
+    /// Pipelines, which a capture itself asks for.
+    Pipelines,
+    Nothing,
+}
+
+/// The daylight a cached capture was drawn in: under a day clock its key
+/// leaves out where the sun stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Light {
+    sky: Option<f32>,
+    sun: glam::Vec3,
+}
+
+impl Light {
+    fn of(scene: &og_render::RenderScene) -> Light {
+        Light {
+            sky: ReflectionProbe::sky_light(scene),
+            sun: scene.lighting.environment.sky.sun_direction,
+        }
+    }
+
+    /// Whether what was drawn in this light stands at `now`: the sky's as in
+    /// play, the sun within 5 degrees (20 minutes of a day).
+    fn stands(self, p: &ReflectionProbe, now: Light) -> bool {
+        let (a, b) = (self.sun.normalize_or_zero(), now.sun.normalize_or_zero());
+        !p.stale(self.sky, now.sky) && a.distance_squared(b) <= 0.0076
+    }
+}
+
 /// A room's capture on its way to the disk cache.
 struct Reading {
     key: String,
-    sky: Option<f32>,
+    light: Light,
     /// Whether the irradiance field lights rooms on this renderer.
     field: bool,
     read: og_render::ProbeRead,
@@ -240,7 +278,23 @@ pub(crate) fn load_bakes(eng: &Engine, rs: &mut RenderState) {
         i.reflection_probes
             .min(rs.scene.frame.quality.reflection_layers)
     }) as usize;
-    let due = state.loading_rooms(&rs.scene, layers, |p| renderer.room_ready(p, &rs.scene));
+    let opening = state.opening;
+    // The opening waits for the rooms it shows large; the others are drawn a
+    // face a frame once it is shown.
+    let near = |p: &_| opening.is_none() || renderer.room_near(p, &rs.scene);
+    let (due, later) = state.loading_rooms(&rs.scene, layers, near, |p| match opening {
+        Some(_) => renderer.room_settled(p, &rs.scene),
+        None => renderer.room_ready(p, &rs.scene),
+    });
+    state.pending |= opening.is_some_and(|lacks| lacks != Lacks::Nothing);
+    if state.directory.is_some() {
+        let views = &state.views;
+        let key = |&id| Some((id, views.get(&id)?.2.clone()));
+        (state.owed).extend(due.iter().chain(&later).filter_map(key));
+    }
+    for p in &mut rs.scene.lighting.reflection_probes {
+        p.defer_capture |= later.contains(&p.id);
+    }
     if due.is_empty() {
         return;
     }
@@ -250,10 +304,6 @@ pub(crate) fn load_bakes(eng: &Engine, rs: &mut RenderState) {
         .lighting
         .reflection_probes
         .sort_by_key(|p| !due.contains(&p.id));
-    if state.directory.is_some() {
-        let views = &state.views;
-        (state.owed).extend(due.into_iter().map(|id| (id, views[&id].2.clone())));
-    }
 }
 
 /// Each baked probe's key and the bake already tried under it (a capture
@@ -264,7 +314,10 @@ pub(crate) fn apply_bakes(rs: &mut RenderState) -> Vec<(usize, String)> {
     let mut wanted = Vec::new();
     // A model can still be hidden or dithered even on a recorded frame.
     // Caching that view would leave the sky reflected through solid walls.
-    let revealing = rs.decoded.preparing() || rs.reveal.active(rs.reveal.now());
+    let revealing = match rs.probe_bakes.opening {
+        Some(lacks) => lacks == Lacks::Content,
+        None => rs.decoded.preparing() || rs.reveal.active(rs.reveal.now()),
+    };
     for i in 0..rs.scene.lighting.reflection_probes.len() {
         let p = rs.scene.lighting.reflection_probes[i];
         if p.mode != ProbeMode::Baked {
@@ -327,12 +380,13 @@ fn load(eng: &Engine, rs: &mut RenderState, wanted: Vec<(usize, String)>) {
             let dir = rs.probe_bakes.directory.as_ref()?;
             let renderer = rs.backend.as_ref()?.room_renderer()?;
             let (old, map) = read_map(&dir.join(&k), size, renderer.traces_field(&rs.scene))?;
-            if rs.scene.lighting.reflection_probes[i]
-                .stale(old, ReflectionProbe::sky_light(&rs.scene))
-            {
+            if !old.stands(
+                &rs.scene.lighting.reflection_probes[i],
+                Light::of(&rs.scene),
+            ) {
                 return None;
             }
-            rs.probe_bakes.incident.insert(k.clone(), old);
+            rs.probe_bakes.incident.insert(k.clone(), old.sky);
             Some(map)
         });
         let handle = map
@@ -344,18 +398,21 @@ fn load(eng: &Engine, rs: &mut RenderState, wanted: Vec<(usize, String)>) {
 }
 
 impl ProbeBakes {
+    /// The rooms the loading screen waits for whose capture is to be drawn,
+    /// and those it does not wait for (not `near`).
     fn loading_rooms(
         &mut self,
         scene: &og_render::RenderScene,
         layers: usize,
+        near: impl Fn(&ReflectionProbe) -> bool,
         ready: impl Fn(&ReflectionProbe) -> bool,
-    ) -> Vec<u64> {
+    ) -> (Vec<u64>, Vec<u64>) {
         let probes = &scene.lighting.reflection_probes;
         // Track every displayed view, even rooms beyond this frame's atlas budget.
         // A moving room can never reuse the last frame's capture. A new room
         // still owes its first capture until we actually observe movement.
         let previous = std::mem::take(&mut self.previous);
-        let mut due = Vec::new();
+        let (mut due, mut later) = (Vec::new(), Vec::new());
         self.pending = false;
         for p in probes {
             if p.mode != ProbeMode::Baked || p.size.min_element() <= 0.0 {
@@ -366,14 +423,16 @@ impl ProbeBakes {
             if previous.get(&p.id).is_some_and(|old| *old != view) || p.baked.is_some() {
                 continue;
             }
-            if p.defer_capture {
+            if !near(p) {
+                later.push(p.id);
+            } else if p.defer_capture {
                 self.pending = true;
             } else if due.len() < layers && !ready(p) {
                 due.push(p.id);
                 self.pending = true;
             }
         }
-        due
+        (due, later)
     }
 
     pub(crate) fn begin(&mut self, directory: Option<PathBuf>) {
@@ -417,13 +476,13 @@ impl ProbeBakes {
                     return false;
                 }
             };
-            let (dir, path, sky, field) = (dir.clone(), dir.join(&r.key), r.sky, r.field);
+            let (dir, path, light, field) = (dir.clone(), dir.join(&r.key), r.light, r.field);
             writing.push(std::thread::spawn(move || {
                 let texels: Vec<u32> = (levels.iter())
                     .flat_map(|level| level.as_chunks::<3>().0)
                     .map(|&p| og_render::rgb9e5(p))
                     .collect();
-                write_map(&path, sky, field, &texels)?;
+                write_map(&path, light, field, &texels)?;
                 trim_cache(&dir);
                 Ok(())
             }));
@@ -448,7 +507,7 @@ impl ProbeBakes {
             {
                 reading.push(Reading {
                     key: k.clone(),
-                    sky: ReflectionProbe::sky_light(scene),
+                    light: Light::of(scene),
                     field: renderer.traces_field(scene),
                     read,
                 });
@@ -509,46 +568,55 @@ fn reflection_map(size: u32, texels: Vec<u32>) -> og_render::EnvironmentMapData 
 /// The checksum of a cached capture: of one drawn in its room's own light, by
 /// the irradiance `field` or on a renderer without. Under the other a file
 /// fails it and its room is drawn again, as one from before captures waited
-/// for that light does.
-fn check(data: &[u8], field: bool) -> u64 {
-    og_core::hash::hash_bytes(data) ^ if field { 1 } else { 2 }
+/// for that light does. So does one another build of the engine drew.
+fn check(data: &[u8], field: bool, engine: &str) -> u64 {
+    let hash = og_core::hash::hash_bytes;
+    og_core::hash::hash_words([hash(data), field.into(), hash(engine.as_bytes())])
 }
 
-fn write_map(path: &Path, light: Option<f32>, field: bool, texels: &[u32]) -> std::io::Result<()> {
+fn write_map(path: &Path, light: Light, field: bool, texels: &[u32]) -> std::io::Result<()> {
     std::fs::create_dir_all(path.parent().expect("probe directory"))?;
-    let mut bytes = Vec::with_capacity(12 + 4 * texels.len());
-    bytes.extend(light.unwrap_or_default().to_le_bytes());
+    let mut bytes = Vec::with_capacity(24 + 4 * texels.len());
+    for v in [light.sky.unwrap_or_default()]
+        .into_iter()
+        .chain(light.sun.to_array())
+    {
+        bytes.extend(v.to_le_bytes());
+    }
     for texel in texels {
         bytes.extend(texel.to_le_bytes());
     }
-    bytes.extend(check(&bytes, field).to_le_bytes());
+    bytes.extend(check(&bytes, field, og_core::build_identity::engine()).to_le_bytes());
     let temp = path.with_extension(std::process::id().to_string());
     std::fs::write(&temp, bytes)?;
     std::fs::rename(temp, path)
 }
 
-fn read_map(
-    path: &Path,
-    size: u32,
-    field: bool,
-) -> Option<(Option<f32>, og_render::EnvironmentMapData)> {
+fn read_map(path: &Path, size: u32, field: bool) -> Option<(Light, og_render::EnvironmentMapData)> {
     let bytes = std::fs::read(path).ok()?;
     let n = og_render::EnvironmentMapData::texel_count(size);
-    if bytes.len() != 12 + n * 4 {
+    if bytes.len() != 24 + n * 4 {
         return None;
     }
-    let (data, sum) = bytes.split_at(4 + n * 4);
-    if check(data, field).to_le_bytes() != sum {
+    let (data, sum) = bytes.split_at(16 + n * 4);
+    if check(data, field, og_core::build_identity::engine()).to_le_bytes() != sum {
         return None;
     }
-    let light = f32::from_le_bytes(data[..4].try_into().ok()?);
-    let texels = data[4..]
+    let (light, texels) = data.split_at(16);
+    let v: Vec<f32> = (light.as_chunks::<4>().0.iter())
+        .map(|&b| f32::from_le_bytes(b))
+        .collect();
+    let light = Light {
+        sky: (v[0] > 0.0).then_some(v[0]),
+        sun: glam::Vec3::from_slice(&v[1..]),
+    };
+    let texels = texels
         .as_chunks::<4>()
         .0
         .iter()
         .map(|&b| u32::from_le_bytes(b))
         .collect();
-    Some(((light > 0.0).then_some(light), reflection_map(size, texels)))
+    Some((light, reflection_map(size, texels)))
 }
 
 #[test]
@@ -558,13 +626,63 @@ fn moving_rooms_do_not_hold_the_loading_screen() {
     let mut state = ProbeBakes::default();
     let room = |id| ReflectionProbe::new(id, Vec3::ZERO, Vec3::ONE);
     scene.lighting.reflection_probes = vec![room(1), room(2)];
-    assert_eq!(state.loading_rooms(&scene, 1, |_| false), [1]);
-    assert!(state.pending);
+    let mut rooms = |scene: &_| {
+        let (due, _) = state.loading_rooms(scene, 1, |_| true, |_| false);
+        (due, state.pending)
+    };
+    assert_eq!(rooms(&scene), (vec![1], true));
     scene.lighting.reflection_probes[0].position.x += 1.0;
-    assert_eq!(state.loading_rooms(&scene, 1, |_| false), [2]);
+    assert_eq!(rooms(&scene), (vec![2], true));
     scene.frame.camera.far += 1.0;
-    assert!(state.loading_rooms(&scene, 1, |_| false).is_empty());
-    assert!(!state.pending);
+    assert_eq!(rooms(&scene), (vec![], false));
+}
+
+#[test]
+fn far_rooms_do_not_hold_the_loading_screen() {
+    use glam::Vec3;
+    let mut scene = og_render::RenderScene::new();
+    let mut state = ProbeBakes::default();
+    let room = |id| ReflectionProbe::new(id, Vec3::ZERO, Vec3::ONE);
+    scene.lighting.reflection_probes = vec![room(1), room(2)];
+    let near = |p: &ReflectionProbe| p.id == 2;
+    let rooms = state.loading_rooms(&scene, 2, near, |_| false);
+    assert_eq!((rooms, state.pending), ((vec![2], vec![1]), true));
+    let rooms = state.loading_rooms(&scene, 2, near, |_| true);
+    assert_eq!((rooms, state.pending), ((vec![], vec![1]), false));
+}
+
+/// What the disk cache kept of a room is not shown once a lamp in it, the
+/// hour the game starts at or the engine is another.
+#[test]
+fn a_cached_room_is_of_its_lamps_hour_and_engine() {
+    use glam::Vec3;
+    let mut scene = og_render::RenderScene::new();
+    let room = ReflectionProbe::new(1, Vec3::ZERO, Vec3::splat(4.0));
+    let mut content = og_render::ProbeContent::default();
+    content.live_daylight = true;
+    scene.lighting.lights.push(og_render::LightDesc {
+        range: 3.0,
+        ..Default::default()
+    });
+    let mut name = |scene: &_| key(scene, &room, content.room(scene, &room).hash);
+    let lit = name(&scene);
+    assert_eq!(name(&scene), lit);
+    scene.lighting.lights[0].intensity += 1.0;
+    assert_ne!(name(&scene), lit, "a brighter lamp");
+
+    let at = |hour: f32| {
+        let (y, x) = og_core::math::sin_cos(((hour - 6.0) * 15.0).to_radians());
+        Light {
+            sky: Some(1.0),
+            sun: Vec3::new(x, y, 0.0),
+        }
+    };
+    assert!(at(9.0).stands(&room, at(9.1)), "minutes later");
+    assert!(!at(9.0).stands(&room, at(10.0)), "an hour later");
+    assert!(!at(9.0).stands(&room, at(15.0)), "as bright an afternoon");
+
+    let sums = ["a", "b"].map(|engine| check(b"room", true, engine));
+    assert_ne!(sums[0], sums[1], "another engine");
 }
 
 #[test]
@@ -595,9 +713,13 @@ fn room_cache_evicts_oldest_only_over_budget() {
 fn cached_room_preserves_light_and_rejects_bad_faces() {
     let path = std::env::temp_dir().join(format!("og-room-{}", std::process::id()));
     let pixels: Vec<_> = (0..og_render::EnvironmentMapData::texel_count(4) as u32).collect();
-    write_map(&path, Some(0.125), true, &pixels).unwrap();
+    let morning = Light {
+        sky: Some(0.125),
+        sun: glam::Vec3::new(0.5, 0.25, -1.0),
+    };
+    write_map(&path, morning, true, &pixels).unwrap();
     let (light, map) = read_map(&path, 4, true).unwrap();
-    assert_eq!(light, Some(0.125));
+    assert_eq!(light, morning);
     assert_eq!(map.texels, pixels);
     assert!(read_map(&path, 8, true).is_none());
     // Drawn in the field's light: not what a renderer without it shows.

@@ -48,6 +48,10 @@ pub(crate) struct Clock {
     pub(super) after_tick: Option<AfterTickFn>,
     /// The host's start-of-tick work ([`Probe::set_before_tick`]).
     pub(super) before_tick: Option<AfterTickFn>,
+    /// The tick whose start-of-tick work is done, its systems not run
+    /// ([`super::Probe::begin`]), with the world's restores by then: a restore
+    /// to that very tick undoes the work.
+    pub(super) begun: Option<(u64, u64)>,
     /// The host's tick gate ([`Probe::set_gate`]).
     pub(super) gate: Option<GateFn>,
     /// After a rollback's rewind (the gate moved `Time` back): the tick the

@@ -442,37 +442,6 @@ pub(crate) fn waiting(eng: &Engine, world: &World) -> Option<(Entity, String)> {
     None
 }
 
-/// Whether the next ticks bring entities of a cell the anchors want: it is
-/// loading, or its sub-scene is there or on its way. Not one refused (its
-/// group for the budget, its spawn, its file), whatever becomes of it later.
-pub(crate) fn arriving(eng: &Engine, world: &World) -> bool {
-    let Some(store) = store(eng) else {
-        return false;
-    };
-    let Some(Ok(list)) = seen(eng, world, &store, 0.0) else {
-        return false;
-    };
-    let a = eng.assets.borrow();
-    let refused = |c: &Seen| {
-        let index = assets::index_of(c.v.scene as f64);
-        let status = index.and_then(|i| a.entries.get(i)).map(|e| &e.status);
-        lock(&store).retries.contains_key(&c.cell.to_bits())
-            || !matches!(
-                status,
-                Some(assets::Status::Ready | assets::Status::Pending)
-            )
-            || (index.and_then(|i| a.stream.group_of_scene(i)))
-                .and_then(|name| a.stream.find(&name))
-                .is_some_and(|i| {
-                    matches!(
-                        a.stream.groups[i].state,
-                        super::State::Queued | super::State::Failed
-                    )
-                })
-    };
-    list.iter().any(|c| c.want && !c.v.loaded && !refused(c))
-}
-
 /// The cell groups to fetch now: each one a cell whose sub-scene it holds
 /// is loaded or loading, pinned, or wanted by an anchor `ahead` seconds
 /// further along at its maxSpeed. Presentation only: what this answers
@@ -624,6 +593,9 @@ fn step_load(
         }
     }
     let budget = match v.budget {
+        // What the opening shows is whole: the cells the first tick starts
+        // with, and those it leaves the anchors wanting.
+        _ if tick < 2 => usize::MAX,
         0 => usize::MAX,
         n => n as usize,
     };

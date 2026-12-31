@@ -347,9 +347,9 @@ pub fn og_runtime_probe_input(probe: u32, event: &[u8]) -> bool {
     if super::engine::tick_boundary(&eng).is_err() {
         return false;
     }
-    if crate::present::opening::hold(&eng, &input, at) {
+    let Some(input) = crate::present::opening::seen(&eng, input) else {
         return true;
-    }
+    };
     rprobe::with_probe(&eng, true, |p, w| p.input_at(w, &input, at)).unwrap_or(false)
 }
 
@@ -388,9 +388,8 @@ pub fn pump_input_ring(
             } else {
                 0.0
             };
-            if crate::present::opening::hold(&eng, &input, at as f32)
-                || p.input_at(w, &input, at as f32)
-            {
+            let seen = crate::present::opening::seen(&eng, input);
+            if seen.is_none_or(|input| p.input_at(w, &input, at as f32)) {
                 accepted += 1;
             }
         }

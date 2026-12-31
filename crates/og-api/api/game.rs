@@ -137,7 +137,7 @@ pub struct EngineFrameAnswer {
 pub struct EngineOpening {
     /// The last frame showed all of it, or the game does not leave its loading screen to the engine: the screen may lift.
     pub whole: bool,
-    /// The host is to take one tick now: the first has not run yet, or what it asked for (streamed terrain, buildings, cells) comes at a later one.
+    /// The host is to take the first tick now: it has not run yet. No other runs behind the loading screen.
     pub tick: bool,
     /// Parts of it that are ready: pipelines, uploads, textures, terrain tiles and streaming groups. Only goes up.
     pub made: u32,

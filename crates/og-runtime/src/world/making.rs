@@ -4,6 +4,10 @@
 //! **What is asked for is world state** ([`Asks`], in a lazy state block): a
 //! request number, the first tick it may be ready at and whether it is. What
 //! has been made is not ([`Worker`]): whatever is missing is made again.
+//!
+//! **Before the world's first tick ends nothing has been seen of it**, so
+//! what is asked for by then is waited for and answered at once: it is never
+//! an [`Ask`], and every host's world has it at that tick.
 
 use crate::engine::{Engine, engine, running};
 use crate::world::uncooked::{Completion, Due, Kind};
@@ -247,15 +251,22 @@ impl<T: Making> Maker<T> {
         }
     }
 
-    /// `key`, waited for.
-    pub fn wait(&mut self, key: T::Key, source: &T::Source) -> Made<T> {
+    /// `key`, waited for: seconds in a first tick, through which the host's
+    /// window answers its player ([`crate::RenderBackend::waiting`]).
+    pub fn wait(&mut self, eng: &Engine, key: T::Key, source: &T::Source) -> Made<T> {
         self.ask(key, source);
         self.collect();
         if !self.done.contains_key(&key) {
             #[cfg(not(target_arch = "wasm32"))]
-            let made = self.worker.as_ref().expect("asked").wait(key);
+            let made = self.worker.as_ref().expect("asked").wait(key, || {
+                if let Ok(mut rs) = eng.render.try_borrow_mut()
+                    && let Some(backend) = rs.backend.as_mut()
+                {
+                    backend.waiting();
+                }
+            });
             #[cfg(target_arch = "wasm32")]
-            let made = T::make(key, source).map(Arc::new);
+            let (made, _) = (T::make(key, source).map(Arc::new), eng);
             self.done.insert(key, made);
         }
         self.done[&key].clone()
@@ -357,7 +368,7 @@ pub(crate) fn before_tick<T: Making>(
         if !wait && !made {
             continue;
         }
-        let ok = !failed && source.is_none_or(|s| maker.wait(key, &s).is_ok());
+        let ok = !failed && source.is_none_or(|s| maker.wait(eng, key, &s).is_ok());
         if let Some(a) = lock(&desk.asks).each.get_mut(&key) {
             a.state = if ok { State::Ready } else { State::Failed };
         }
@@ -369,47 +380,6 @@ pub(crate) fn before_tick<T: Making>(
             integrity: String::new(),
         });
     }
-}
-
-/// Between ticks, behind a loading screen: the requests before `before` are
-/// made ahead of the ticks they are due at, so that none of those waits. How
-/// many are not made yet, and whether the game has any still to take. The
-/// world is as it was.
-pub(crate) fn ahead<T: Making>(
-    desk: &Desk<T>,
-    before: u32,
-    source: impl Fn(&T::Key) -> Option<T::Source>,
-) -> (usize, bool) {
-    let mut coming: Vec<(T::Key, Ask, T::Source)> = (lock(&desk.asks).each.iter())
-        .filter(|(_, a)| a.request < before)
-        .filter_map(|(k, a)| Some((*k, *a, source(k)?)))
-        .collect();
-    coming.sort_by_key(|(_, a, _)| a.request);
-    let mut maker = desk.maker.borrow_mut();
-    let mut left = 0;
-    // The web makes one a call: the page shows how far they are.
-    let mut free = cfg!(target_arch = "wasm32");
-    for (key, ask, source) in &coming {
-        if ask.state != State::Asked {
-            continue;
-        }
-        maker.ask(*key, source);
-        maker.collect();
-        if maker.done.contains_key(key) {
-            continue;
-        }
-        if std::mem::take(&mut free) {
-            let _ = maker.wait(*key, source);
-        } else {
-            left += 1;
-        }
-    }
-    (left, !coming.is_empty())
-}
-
-/// The number the next request gets.
-pub(crate) fn next<T: Making>(desk: &Desk<T>) -> u32 {
-    lock(&desk.asks).next
 }
 
 /// `put` changes the world: now between ticks, as the system returns inside
@@ -537,8 +507,10 @@ mod native {
             std::mem::take(&mut lock(&self.0.queue).done)
         }
 
-        /// `key`, asked for and not taken: made next, and waited for.
-        pub fn wait(&self, key: K) -> M {
+        /// `key`, asked for and not taken: made next, and waited for, with
+        /// `meanwhile` called once a frame's time.
+        pub fn wait(&self, key: K, mut meanwhile: impl FnMut()) -> M {
+            const FRAME: std::time::Duration = std::time::Duration::from_millis(16);
             let mut q = lock(&self.0.queue);
             if let Some(at) = q.waiting.iter().position(|(k, _)| *k == key) {
                 let job = q.waiting.remove(at).expect("just found");
@@ -548,7 +520,14 @@ mod native {
                 if let Some(made) = q.done.remove(&key) {
                     return made;
                 }
-                q = self.0.turn.wait(q).unwrap_or_else(|e| e.into_inner());
+                let (held, timeout) =
+                    (self.0.turn.wait_timeout(q, FRAME)).unwrap_or_else(|e| e.into_inner());
+                q = held;
+                if timeout.timed_out() {
+                    drop(q);
+                    meanwhile();
+                    q = lock(&self.0.queue);
+                }
             }
         }
 

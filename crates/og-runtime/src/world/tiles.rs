@@ -16,7 +16,8 @@
 //! tick is journaled ([`Kind::Tile`]) as a load's is, and a replay makes
 //! each ready at its recorded tick. A restored world's tiles come due before
 //! its game has opened their stream again: they are ready at the same tick,
-//! and made when `streamTiles` mounts them.
+//! and made when `streamTiles` mounts them. The first tick's are answered as
+//! they are asked for ([`making`]).
 //!
 //! **Making one** ([`making::Maker`]) is a thread's work, one tile at a time, its
 //! parallel stages on a quarter of the cores (`og_lanes::background`). It is
@@ -56,7 +57,7 @@ struct Stream {
 
 #[derive(Default)]
 pub(crate) struct ModuleState {
-    pub(crate) desk: making::Desk<Tiles>,
+    desk: making::Desk<Tiles>,
     streams: RefCell<Vec<Stream>>,
 }
 
@@ -200,15 +201,6 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
     });
 }
 
-/// [`making::ahead`] for the tiles asked for.
-pub(crate) fn ahead(eng: &Engine, before: u32) -> (usize, bool) {
-    let state = &eng.modules.tiles;
-    let streams = state.streams.borrow();
-    making::ahead(&state.desk, before, |key| {
-        (streams.iter().find(|s| s.key == key.0)).map(|s| s.source.clone())
-    })
-}
-
 /// Whether a tile asked for is not ready.
 pub(crate) fn busy(eng: &Engine) -> bool {
     let streams = eng.modules.tiles.streams.borrow();
@@ -308,6 +300,23 @@ pub fn og_terrain_stream_tiles(
     let mut missing: Vec<(i32, i32)> = far.keys().copied().collect();
     // Nearest first, then by row and column.
     missing.sort_by_key(|t| (far[t], t.1, t.0));
+    if tick == 0 {
+        // All the opening's ground, whatever the budget (`making.rs`).
+        let mut maker = state.desk.maker.borrow_mut();
+        let mounted = missing.iter().map(|&(x, z)| {
+            let tile = maker.wait(&eng, (stream, x, z), &source)?;
+            Ok(wire::ResidentTile {
+                x,
+                z,
+                data: (*tile).clone(),
+            })
+        });
+        return Ok(wire::TerrainChanges {
+            loaded: mounted.collect::<std::result::Result<_, String>>()?,
+            released,
+            pending: 0,
+        });
+    }
     let asks = lock(&state.desk.asks).clone();
     let mut loaded = Vec::new();
     for &(i, j) in &missing {
@@ -318,7 +327,7 @@ pub fn og_terrain_stream_tiles(
         match asks.each.get(&key).map(|a| a.state) {
             // Ready before a restore and not held here is made again now.
             Some(State::Ready) => {
-                let tile = state.desk.maker.borrow_mut().wait(key, &source)?;
+                let tile = state.desk.maker.borrow_mut().wait(&eng, key, &source)?;
                 loaded.push(wire::ResidentTile {
                     x: i,
                     z: j,
@@ -326,7 +335,7 @@ pub fn og_terrain_stream_tiles(
                 });
             }
             Some(State::Failed) => {
-                state.desk.maker.borrow_mut().wait(key, &source)?;
+                state.desk.maker.borrow_mut().wait(&eng, key, &source)?;
                 return Err(format!("tile [{i}, {j}] failed in the recorded run"));
             }
             _ => {}

@@ -183,6 +183,8 @@ pub fn og_loading_stage(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         if r.stage.is_empty() && !r.done {
             let mut rs = eng.render.borrow_mut();
             if !crate::present::display::draws_none(&rs)
+                // (A script's frames never settle them.)
+                && rs.display.kind.displayed()
                 && let Some(b) = rs.backend.as_ref()
                 && b.room_renderer().is_some()
             {

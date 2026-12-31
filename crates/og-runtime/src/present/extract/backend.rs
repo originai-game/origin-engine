@@ -185,6 +185,10 @@ pub trait RenderBackend {
     fn read_reflection_probe(&self, _id: u64) -> Option<Result<og_render::ProbeCapture, String>> {
         None
     }
+    /// The first tick waits for ground or a building a thread makes, asked
+    /// once a frame's time: a window behind its loading screen answers its
+    /// player. The world is in the middle of a tick, so nothing is to reach it.
+    fn waiting(&mut self) {}
     /// The renderer owns the readiness of its rooms, including GPU-only images.
     fn room_renderer(&self) -> Option<&og_render::Renderer> {
         None

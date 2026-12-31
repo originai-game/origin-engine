@@ -24,7 +24,7 @@ pub struct StreamCell {
     pub persist: bool,
     /// When true alongside `persist`, dynamically spawned root entities without `og.CellMember` (excluding `og.StreamCell` and `og.StreamAnchor`) that lie inside this cell's bounds on unload are captured and persisted with the cell.
     pub autoCapture: bool,
-    /// The most of its entities spawned per tick while it loads (0: all in one tick). `loaded` turns true, and CellEvent is sent, in the tick its last entity spawns; a cell unwanted before then despawns what it spawned and sends nothing.
+    /// The most of its entities spawned per tick while it loads (0: all in one tick, as every cell wanted when the world's first or second tick starts). `loaded` turns true, and CellEvent is sent, in the tick its last entity spawns; a cell unwanted before then despawns what it spawned and sends nothing.
     pub budget: u32,
     /// Written by the engine: true while the sub-scene's entities are in the world and its asset group is resident. A queued or failed group leaves the cell unloaded, logs the reason once and never holds the world's tick.
     #[og::readonly]

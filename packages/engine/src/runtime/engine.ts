@@ -535,18 +535,14 @@ export class Engine {
 
   /**
    * How far the opening scene is, after a frame drawn with the clock held (`frame(0)`): the host keeps its loading
-   * screen up, drawing such frames, until `whole`. Takes the ticks the opening needs, as they can go on.
+   * screen up, drawing such frames, until `whole`. Takes the first tick, once it can go on, and no other.
    */
   opening(): Result<EngineOpening> {
-    for (let at = -1; ; ) {
-      const value = decodeWire<EngineOpening>(abi().og_present_opening(this.id));
-      if (!value.tick) return { ok: true, value };
-      const reached = this.advance(1);
-      if (!reached.ok) return reached;
-      // Still held for a file.
-      if (reached.value === at || reached.value === 0) return { ok: true, value };
-      at = reached.value;
-    }
+    const ask = () => decodeWire<EngineOpening>(abi().og_present_opening(this.id));
+    const value = ask();
+    if (!value.tick) return { ok: true, value };
+    const reached = this.advance(1);
+    return reached.ok ? { ok: true, value: ask() } : reached;
   }
 
   /** The probe's JSON-RPC 2.0 entry: one request frame in, its answer frame out. */
