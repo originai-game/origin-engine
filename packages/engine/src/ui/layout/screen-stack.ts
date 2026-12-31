@@ -25,8 +25,8 @@ import {
 /** The input action that pauses (ScreenStackDesc.pause), in the action map `session`. */
 export const PAUSE_ACTION = "session.pause";
 
-/** How a request moves the stack: `go` leaves every screen for one, `push` opens one over the top, `replace` swaps the top, `back` closes the top. */
-export type ScreenMove = "go" | "push" | "replace" | "back";
+/** How a request moves the stack: `go` leaves every screen for one, `push` opens one over the top, `replace` swaps the top, `back` closes the top, `restart` puts the world back as it started and goes to one. */
+export type ScreenMove = "go" | "push" | "replace" | "back" | "restart";
 
 /** The audio mix a screen holds while it is up (og.AudioSnapshot), by bus: master, music, sfx, ui. */
 export interface ScreenMix {
@@ -119,7 +119,7 @@ export interface ScreenStack<Name extends string> {
   readonly router: System;
   /** The event a request is sent as (`<Id>ScreenRequest`), for a system of the game's own that reads the requests or sends one (list it among its reads or writes). */
   readonly Request: EventType<{ move: string; screen: string }>;
-  /** Asks for the stack to move at the next tick: what a control's handler and a command call, since the UI never moves the world itself (`onPress={() => screens.request(world, "go", "playing")}`). `back` closes the top screen, and at the bottom of the stack goes to `screen` (the initial screen, left out). An unknown screen throws. */
+  /** Asks for the stack to move at the next tick: what a control's handler and a command call, since the UI never moves the world itself (`onPress={() => screens.request(world, "go", "playing")}`). `back` closes the top screen, and at the bottom of the stack goes to `screen` (the initial screen, left out). `restart` is a new game: it restores the checkpoint `start`, which the game saves last in GameDesc.start (`world.saveCheckpoint("start")`), and shows `screen` once the world is back. An unknown screen throws. */
   request(world: World, move: ScreenMove, screen?: Name): void;
   /** The `show:<screen>` command, for GameDesc.commands (`commands: { ...screens.commands }`): a test or `og run --commands "show:playing"` goes to a screen. */
   readonly commands: Readonly<Record<"show", CommandHandler>>;
@@ -137,9 +137,35 @@ function must<T>(result: Result<T>): T {
 }
 
 /**
- * A game's screen stack.
+ * A game's screens and how they follow each other: title, play, pause, settings, result. It holds the world under a menu, frees the pointer, mixes the sound down, pauses on Escape and on the gamepad's Start, and begins a new game. What each screen looks like is the game's own, drawn in a `Screen` with the parts of its `Skin`; the HUD is a `Hud`.
  *
- * Also known as: title screen, pause screen, game over screen, results screen, screen navigation, menu flow, show screen, screen transition
+ * ```tsx
+ * export const screens = defineScreenStack({
+ *   id: "ui", state: "session", initial: "title",
+ *   screens: {
+ *     title: { world: "run", maps: ["menu"] },
+ *     playing: { world: "run", above: "hold", maps: ["session", "gameplay"], lock: true, hud: true },
+ *     paused: { hud: false, maps: ["menu"] },
+ *     settings: { hud: false, maps: ["menu"] },
+ *   },
+ *   pause: { from: "playing", open: "paused" },
+ * });
+ * export default og.game({
+ *   states: screens.states, commands: screens.commands, commandHelp: screens.commandHelp,
+ *   systems: [screens.router, settings.system],
+ *   start(world) {
+ *     buildWorld(world);
+ *     screens.start(world);
+ *     world.saveCheckpoint("start");
+ *   },
+ *   ui: mountUi,
+ * });
+ * // in the screens, `settings` being the game's defineSettings:
+ * screens.request(world, "restart", "playing"); // a new game
+ * screens.request(world, "push", "settings");
+ * ```
+ *
+ * Also known as: new game, restart, pause menu, title screen, pause screen, game over screen, results screen, screen navigation, menu flow, show screen, screen transition
  */
 export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Name>): ScreenStack<Name> {
   const names = Object.keys(desc.screens) as Name[];
@@ -304,8 +330,14 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
   };
   const router = defineSystem(
     `${pascal}ScreenRouter`,
-    { reads: [Request], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock, ...(cameras.length > 0 ? [og.CameraBrain] : [])] },
+    { reads: [Request, og.WorldRestored], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock, ...(cameras.length > 0 ? [og.CameraBrain] : [])] },
     (_query, _time, world) => {
+      // A restore lands at the tick's end with the screens the save had, so the screen a restart asked for comes after it.
+      const session = og.ui.scope(world, `${desc.id}.restart`, { session: true }), wanted = session.writable("screen", "");
+      if (world.events(og.WorldRestored).length > 0 && session.get(wanted) !== "") {
+        go(world, known(session.get(wanted)));
+        must(wanted.set(""));
+      }
       sync(world);
       const top = current(world).at(-1);
       const pressed = names.find((name) => {
@@ -326,6 +358,10 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
         else if (move === "push") push(world, name);
         else if (move === "replace") replace(world, name);
         else if (move === "back") back(world, name);
+        else if (move === "restart") {
+          must(world.restoreCheckpoint("start"));
+          must(wanted.set(name));
+        }
       }
       if (cameras.length > 0) frame(world);
     },

@@ -2,7 +2,7 @@ import { og, type World } from "@origingame/engine";
 import { For, Scroll, Show, Text, View, createEffect, createToastQueue, mount, setSkin, t, useClock, useRead, useResource, useStore, useWorld } from "@origingame/engine/ui";
 import { BindingList, Button, ChoiceList, DialogueBox, Hud, Listbox, MenuEntry, MenuList, MenuPage, RadialMenu, Screen, Select, SettingRow, Slider, Switch, Tab, Tabs, TextField, Toaster, defineScreenStack } from "@origingame/engine/ui/controls";
 import { SKIN } from "./skin.ts";
-import { LOCALES, Preferences, Saves, ask, figures } from "./main.ts";
+import { LOCALES, Saves, ask, figures, settings } from "./main.ts";
 
 export const screens = defineScreenStack<string>({
   id: "ui",
@@ -36,10 +36,9 @@ type Stores = ReturnType<typeof stores>;
 function SettingsPage(props: { ui: Stores }) {
   const world = useWorld();
   const open = useStore(props.ui.settings);
-  const prefs = useResource(Preferences);
+  const prefs = useStore(settings.store(world));
   const now = useRead((w) => {
-    const audio = w.resource(og.Audio);
-    return { locale: og.i18n.locale(w).active, music: audio.ok ? audio.value.music : 1, skip: og.input.glyph(w, "skip", "keyboardMouse")?.control ?? "", journal: og.input.glyph(w, "journal", "keyboardMouse")?.control ?? "" };
+    return { locale: og.i18n.locale(w).active, skip: og.input.glyph(w, "skip", "keyboardMouse")?.control ?? "", journal: og.input.glyph(w, "journal", "keyboardMouse")?.control ?? "" };
   });
   const percent = (v: number) => og.ui.formatNumber(Math.round(v * 100), { suffix: "%" });
   return (
@@ -49,21 +48,21 @@ function SettingsPage(props: { ui: Stores }) {
         <>
           <Show when={section() === "general"}>
             <SettingRow label={t("case.language")} description={t("case.language.about")}>
-              <Select id="language" label={t("case.language")} class="w-full" value={now()?.locale ?? "en"} options={LOCALES.map((l) => ({ value: l, label: NAMES[l]! }))} onValueChange={(l: string) => ask(world, "locale", l)} />
+              <Select id="language" label={t("case.language")} class="w-full" value={now()?.locale ?? "en"} options={LOCALES.map((l) => ({ value: l, label: NAMES[l]! }))} onValueChange={(l: string) => settings.set(world, { language: l })} />
             </SettingRow>
             <SettingRow label={t("case.textScale")} description={t("case.textScale.about")}>
-              <Slider id="text-scale" label={t("case.textScale")} class="w-full" min={0.85} max={1.3} step={0.05} value={prefs()?.textScale ?? 1} readout="inline" formatValue={percent} onValueChange={(v: number) => ask(world, "textScale", String(v))} />
+              <Slider id="text-scale" label={t("case.textScale")} class="w-full" min={1} max={1.5} step={0.05} value={prefs().textScale} readout="inline" formatValue={percent} onValueChange={(v: number) => settings.set(world, { textScale: v })} />
             </SettingRow>
             <SettingRow label={t("case.motion")} description={t("case.motion.about")}>
-              <Switch id="reduced-motion" label={t("case.motion")} checked={prefs()?.reducedMotion ?? false} onCheckedChange={(on: boolean) => ask(world, "motion", on ? "on" : "off")} />
+              <Switch id="reduced-motion" label={t("case.motion")} checked={prefs().reducedMotion} onCheckedChange={(on: boolean) => settings.set(world, { reducedMotion: on })} />
             </SettingRow>
             <SettingRow label={t("case.name")} description={t("case.name.about")}>
-              <TextField id="name" label={t("case.name")} class="w-full" defaultValue={prefs()?.name ?? ""} maxLength={24} onValueChange={(v: string) => ask(world, "name", v)} />
+              <TextField id="name" label={t("case.name")} class="w-full" defaultValue={prefs().name} maxLength={24} onValueChange={(v: string) => settings.set(world, { name: v })} />
             </SettingRow>
           </Show>
           <Show when={section() === "audio"}>
             <SettingRow label={t("case.music")} description={t("case.music.about")}>
-              <Slider id="music" label={t("case.music")} class="w-full" min={0} max={1.5} step={0.05} value={now()?.music ?? 1} readout="inline" formatValue={percent} onValueChange={(v: number) => ask(world, "music", String(v))} />
+              <Slider id="music" label={t("case.music")} class="w-full" min={0} max={1} step={0.05} value={prefs().music} readout="inline" formatValue={percent} onValueChange={(v: number) => settings.set(world, { music: v })} />
             </SettingRow>
           </Show>
           <Show when={section() === "controls"}>
@@ -119,7 +118,7 @@ function Journal(props: { ui: Stores }) {
 
 function Play() {
   const world = useWorld();
-  const prefs = useResource(Preferences);
+  const prefs = useStore(settings.store(world));
   const saves = useResource(Saves);
   const clock = useClock();
   const toasts = createToastQueue({ now: () => clock().tick * clock().dt, max: 1 });
@@ -135,7 +134,7 @@ function Play() {
       </Button>
     )}>
       <Toaster queue={toasts} position="top-start" dismissible={false} label={t("case.notices")} />
-      <DialogueBox speaker={t("case.speaker")} markup={t("case.line", { name: prefs()?.name ?? "" })}>
+      <DialogueBox speaker={t("case.speaker")} markup={t("case.line", { name: prefs().name })}>
         <ChoiceList actions={["file"]} onChoose={() => ask(world, "file")}
           choices={["file", "pocket"].map((id, index) => ({ index, text: t(`case.choice.${id}`), kind: "", enabled: true }))} />
       </DialogueBox>
