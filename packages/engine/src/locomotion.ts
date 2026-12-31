@@ -1,5 +1,57 @@
-import type { og } from "@origingame/engine";
-import { math, quat } from "./math.ts";
+import { og } from "./index.ts";
+import { math, quat, vec3 } from "./math.ts";
+import { refused } from "./runtime/result.ts";
+
+export const playGroup: typeof og.anim.playGroup = (world, { actors, position, heading, footIk, loop = false }) => {
+  if (!actors.length || new Set(actors.map(a => a.actor)).size !== actors.length)
+    return refused("og.anim.playGroup needs distinct actors, lead first");
+  if (![heading, position.x, position.y, position.z].every(Number.isFinite))
+    return refused("og.anim.playGroup needs a finite heading and position");
+
+  // Resolve every part before moving anyone. The lead sets one distance
+  // scale for the recording, even when the partners have different legs.
+  const parts = [];
+  let yaw = heading, scale = 1;
+  for (const { actor, id } of actors) {
+    const rig = world.get(actor, og.Skeleton);
+    if (!rig.ok) return rig;
+    const transform = world.get(actor, og.Transform);
+    if (!transform.ok) return transform;
+    const { asset, skin } = rig.value;
+    const body = og.anim.humanoid(world, { skeleton: asset, skin });
+    if (!body.ok) return body;
+    const hips = body.value.bones.find(b => b.bone === "hips");
+    if (hips?.joint == null) return refused(`og.anim.playGroup: no hip joint for '${id}'`);
+    const clip = og.anim.libraryClip(world, { id, target: asset, footIk });
+    if (!clip.ok) return clip;
+    const p = clip.value.placement;
+    if (!p) return refused(`og.anim.playGroup: '${id}' has no recorded placement`);
+    const size = transform.value.scale;
+    if (!parts.length) {
+      yaw += p.startYaw;
+      scale = p.scale * size.x;
+    }
+    const quaternion = og.transform.fromHeading(yaw + (parts.length ? p.relativeYaw : 0));
+    const offset = vec3.applyQuaternion(p.offset, og.transform.fromHeading(yaw));
+    const { x, z } = hips.restPosition;
+    const rest = vec3.applyQuaternion({ x: x * size.x, y: 0, z: z * size.z }, quaternion);
+    const at = {
+      x: position.x + offset.x * scale / p.scale - rest.x,
+      y: position.y,
+      z: position.z + offset.z * scale / p.scale - rest.z,
+    };
+    parts.push({ actor, at, quaternion, rootJoint: hips.joint, clip: clip.value });
+  }
+  for (const { actor, at, quaternion, rootJoint, clip } of parts) {
+    const moved = world.set(actor, og.Transform, { position: at, quaternion });
+    if (!moved.ok) return moved;
+    const root = world.set(actor, og.Skeleton, { rootJoint, rootMotion: "planar" });
+    if (!root.ok) return root;
+    const played = world.insert(actor, og.AnimationPlayer, { clip: clip.clip, loop, fade: 0 });
+    if (!played.ok) return played;
+  }
+  return { ok: true, value: parts.map(p => p.clip) };
+};
 
 export const gaitSpeed: typeof og.anim.gaitSpeed = (previous, velocity, dt, acceleration, scale) => {
   if (!(scale > 0)) throw new RangeError("gaitSpeed requires a positive character scale");
