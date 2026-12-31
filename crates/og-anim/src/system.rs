@@ -2167,8 +2167,6 @@ fn run(
     let frames = ctx.parent_frames()?;
     let tick = ctx.time().tick;
     let mut sh = lock(shared);
-    let held = held(ctx, &entities(ctx, 18)?)?;
-    let mut grips = std::mem::take(&mut sh.grips);
     let mut spare_states = std::mem::take(&mut sh.spare_states);
     let mut spare_outputs = std::mem::take(&mut sh.spare_outputs);
     let mut spare_scratches = std::mem::take(&mut sh.spare_scratches);
@@ -2196,11 +2194,6 @@ fn run(
                     ev.scratch = sc;
                 }
                 ev.step_default = step_default;
-                let from = held.partition_point(|h| h.0 < e.to_bits());
-                let to = from + held[from..].partition_point(|h| h.0 == e.to_bits());
-                if from < to {
-                    ev.grip = grip(ctx, &sh, &mut grips, &ev.work, &held[from..to])?;
-                }
                 let dt = ctx.group_dt(groups.as_ref(), e, dt);
                 ev.work.dt = dt;
                 ev.work.step = match ev.work.state.skipped {
@@ -2215,7 +2208,19 @@ fn run(
             }
         }
     }
-    sh.grips = grips;
+    let held = held(ctx, &entities(ctx, 18)?)?;
+    if !held.is_empty() {
+        let mut grips = std::mem::take(&mut sh.grips);
+        for ev in &mut evals {
+            let e = ev.work.entity.to_bits();
+            let from = held.partition_point(|h| h.0 < e);
+            let to = from + held[from..].partition_point(|h| h.0 == e);
+            if from < to {
+                ev.grip = grip(ctx, &sh, &mut grips, &ev.work, &held[from..to])?;
+            }
+        }
+        sh.grips = grips;
+    }
     og_lanes::for_each_mut(og_lanes::Site::Anim, &mut evals, GRAIN, |ev| {
         let dt = ev.work.dt;
         ev.out = evaluate(ev, dt)
