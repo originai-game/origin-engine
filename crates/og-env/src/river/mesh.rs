@@ -133,6 +133,9 @@ pub struct Mesh {
     codes: Vec<u64>,
     levels: Vec<u8>,
     coarsest: u8,
+    /// Cardinal neighbours, then diagonals, in stencil order. A missing
+    /// neighbour keeps its slot so four-sided reads never take a diagonal.
+    neighbours: Vec<[u32; 8]>,
 }
 
 fn spread(v: u32) -> u64 {
@@ -455,13 +458,16 @@ impl Mesh {
             })
             .map(|(&at, tile)| (at, tile.level))
             .unzip();
-        Mesh {
+        let mut mesh = Mesh {
             spacing,
             first,
             coarsest: levels.iter().copied().max().unwrap_or(0),
             codes,
             levels,
-        }
+            neighbours: Vec::new(),
+        };
+        mesh.neighbours = (0..mesh.len()).map(|i| mesh.neighbours_of(i)).collect();
+        mesh
     }
 
     pub fn len(&self) -> usize {
@@ -550,6 +556,14 @@ impl Mesh {
     /// The cells `i`'s own width from it across its four edges and, with 8
     /// `sides`, its corners.
     pub fn beside(&self, i: usize, sides: usize) -> impl Iterator<Item = usize> + '_ {
+        self.neighbours[i][..sides]
+            .iter()
+            .copied()
+            .filter(|&j| j != u32::MAX)
+            .map(|j| j as usize)
+    }
+
+    fn neighbours_of(&self, i: usize) -> [u32; 8] {
         let size = 1i64 << self.levels[i];
         let low = corner(self.codes[i]);
         let middle = size / 2;
@@ -564,9 +578,10 @@ impl Mesh {
             (-1, 1),
             (1, 1),
         ]
-        .into_iter()
-        .take(sides)
-        .filter_map(move |(a, b)| self.find(x + a * size, y + b * size))
+        .map(|(a, b)| {
+            self.find(x + a * size, y + b * size)
+                .map_or(u32::MAX, |j| j as u32)
+        })
     }
 
     /// Every edge between two cells once, as long as `open` finds a bed under
