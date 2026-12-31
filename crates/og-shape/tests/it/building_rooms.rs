@@ -39,6 +39,7 @@ fn no_wall_between_rooms_stands_across_the_stairs() {
                 .map(DVec2::from_array)
                 .to_vec(),
             plot: Vec::new(),
+            faces: Vec::new(),
             seed,
             ground: None,
             foundation: Foundation {

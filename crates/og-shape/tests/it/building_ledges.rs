@@ -26,6 +26,7 @@ fn house() -> Building {
             .map(DVec2::from_array)
             .to_vec(),
         plot: vec![],
+        faces: Vec::new(),
         seed: 1,
         ground: None,
         foundation: Foundation {

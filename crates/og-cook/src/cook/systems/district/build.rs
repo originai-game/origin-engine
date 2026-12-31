@@ -311,7 +311,7 @@ fn level_at(m: Mesh, relief: Option<&Relief>, lift: f64) -> Mesh {
 
 /// The ground round `q` as a building stands on it: the heights `height`
 /// gives on a lattice `step` metres apart, two samples past it.
-fn lattice(q: &[DVec2], step: f64, height: &dyn Fn(DVec2) -> f64) -> Ground {
+pub(super) fn lattice(q: &[DVec2], step: f64, height: &dyn Fn(DVec2) -> f64) -> Ground {
     let lo = q.iter().fold(DVec2::INFINITY, |a, p| a.min(*p));
     let hi = q.iter().fold(DVec2::NEG_INFINITY, |a, p| a.max(*p));
     let (i0, j0) = ((lo.x / step).floor() - 2.0, (lo.y / step).floor() - 2.0);
@@ -606,12 +606,13 @@ pub(super) fn build(
             Place {
                 name: format!("lot {k}"),
                 footprint: lot.footprint.clone(),
+                sides: lot.sides.clone(),
                 slope: 0.0,
                 seed: lot.seed,
             },
         ));
-        let (rule, desc, made) = match raise(&fits, &lot.footprint, 0.0, draw.0, lot.seed, &ground)
-        {
+        let (q, sides) = (&lot.footprint, &lot.sides);
+        let (rule, desc, made) = match raise(&fits, q, sides, 0.0, draw.0, lot.seed, &ground) {
             Ok(built) => built,
             Err(why) => {
                 if !why.is_empty() {

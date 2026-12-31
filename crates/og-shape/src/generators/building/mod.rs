@@ -192,7 +192,7 @@ pub struct FacadePart {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sides {
     All,
-    /// The footprint's first edge.
+    /// The footprint's first edge, and any other on a street.
     Front,
     /// The edges facing away from the front.
     Back,
@@ -260,6 +260,10 @@ pub struct Building {
     /// The plot it stands on, its corners in x and z, either way round:
     /// its outdoor steps stay inside it (empty: no bound).
     pub plot: Vec<DVec2>,
+    /// What lies before its walls that face each of these ways (in x and z),
+    /// where that is known: a street, the house next door. Empty: a wall's
+    /// place about the first edge says.
+    pub faces: Vec<(DVec2, Sides)>,
     pub seed: u64,
     pub ground: Option<Ground>,
     pub foundation: Foundation,
@@ -280,6 +284,15 @@ pub struct Building {
     pub courses: Vec<Course>,
     /// Blocks up every storey's convex corners.
     pub quoins: Option<Quoins>,
+}
+
+impl Building {
+    /// What [`Building::faces`] says lies before a wall whose outside is
+    /// `out` (in x and z).
+    pub fn facing(&self, out: DVec2) -> Option<Sides> {
+        let face = self.faces.iter().find(|(way, _)| way.dot(out) > 0.9999);
+        face.map(|(_, side)| *side)
+    }
 }
 
 /// A piece placed: a kind at a position, turned `yaw` radians about +y
@@ -1399,7 +1412,9 @@ fn facade(
         let (a, bq) = (l.outer[w.edge], l.outer[(w.edge + 1) % n]);
         let out_n = -(bq - a).normalize().perp();
         let len = w.length();
-        let side = if w.edge == 0 {
+        let side = if let Some(side) = b.facing(DVec2::new(out_n.x, -out_n.y)) {
+            side
+        } else if w.edge == 0 {
             Sides::Front
         } else if out_n.dot(front_out) < -0.7 {
             Sides::Back

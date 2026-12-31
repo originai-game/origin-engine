@@ -21,6 +21,7 @@ fn a_landing_before_a_door_is_as_wide_clear_as_the_steps_straight_out() {
         plot: [[-4.0, -2.0], [12.0, -2.0], [12.0, 10.0], [-4.0, 10.0]]
             .map(DVec2::from_array)
             .to_vec(),
+        faces: Vec::new(),
         seed: 1,
         ground: Some(Ground {
             spacing: DVec2::ONE,

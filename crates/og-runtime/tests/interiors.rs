@@ -37,6 +37,7 @@ fn building(footprint: Vec<DVec2>, stone: bool, rooms: &[f64], stairs: Option<St
     Building {
         footprint,
         plot: Vec::new(),
+        faces: Vec::new(),
         seed: 3,
         ground: None,
         foundation: Foundation {

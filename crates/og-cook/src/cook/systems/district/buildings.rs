@@ -52,26 +52,35 @@ fn area(q: &[DVec2]) -> f64 {
         / 2.0
 }
 
-/// `q` with edge 0 moved in `front`, edge 2 `back` and the others `side`
-/// (each edge's line moved toward the middle, then met with its
+/// What edge `i` of a plot faces: what `sides` says, or of a plot that knows
+/// none (a terrain's, four corners from its frontage on) its place.
+fn faces(sides: &[b::Sides], i: usize) -> b::Sides {
+    sides.get(i).copied().unwrap_or(match i {
+        0 => b::Sides::Front,
+        2 => b::Sides::Back,
+        _ => b::Sides::Sides,
+    })
+}
+
+/// `q` with each edge moved in by what it faces ([`faces`]): `front`, `side`
+/// or `back` (its line moved toward the middle, then met with its
 /// neighbours').
-fn setback(q: &[DVec2], [front, side, back]: [f64; 3]) -> Result<Vec<DVec2>, String> {
+fn setback(
+    q: &[DVec2],
+    sides: &[b::Sides],
+    [front, side, back]: [f64; 3],
+) -> Result<Vec<DVec2>, String> {
     let n = q.len();
-    let mid = q.iter().copied().sum::<DVec2>() / n as f64;
     let lines: Vec<(DVec2, DVec2)> = (0..n)
         .map(|i| {
             let (a, c) = (q[i], q[(i + 1) % n]);
             let e = (c - a).normalize_or_zero();
-            let mut inward = e.perp();
-            if inward.dot(mid - a) < 0.0 {
-                inward = -inward;
-            }
-            let d = match i {
-                0 => front,
-                2 => back,
+            let d = match faces(sides, i) {
+                b::Sides::Front => front,
+                b::Sides::Back => back,
                 _ => side,
             };
-            (a + inward * d, e)
+            (a - outward(q, i) * d, e)
         })
         .collect();
     let out: Vec<DVec2> = (0..n)
@@ -96,6 +105,14 @@ fn setback(q: &[DVec2], [front, side, back]: [f64; 3]) -> Result<Vec<DVec2>, Str
         ));
     }
     Ok(out)
+}
+
+/// The way out of `q` over its edge `i`.
+fn outward(q: &[DVec2], i: usize) -> DVec2 {
+    let (a, c) = (q[i], q[(i + 1) % q.len()]);
+    let mid = q.iter().copied().sum::<DVec2>() / q.len() as f64;
+    let out = (c - a).normalize_or_zero().perp();
+    if out.dot(mid - a) > 0.0 { -out } else { out }
 }
 
 /// `outline` (metres along the frontage of plot `q` from its middle, and in
@@ -166,16 +183,17 @@ impl Rule {
     }
 }
 
-/// The building that stands on plot `q` (its first edge its frontage) of
-/// `slope`°: among the rules (each with its index) that take it, the one
-/// `draw` picks by weight first, then the others in their order; the
-/// first whose building fits (its setback leaves a footprint, its own lies
+/// The building that stands on plot `q` (its first edge its frontage, each
+/// edge facing what `sides` says; empty: see [`faces`]) of `slope`°: among
+/// the rules (each with its index) that take it, the one `draw` picks by
+/// weight first, then the others in their order; the first whose building fits (its setback leaves a footprint, its own lies
 /// inside that, and it builds on the `ground` under it) stands, seeded `seed`,
 /// returned with its rule's index. Err: no rule's fits, with why each rule's
 /// building would not build there (empty: no rule takes the plot).
 pub(crate) fn raise(
     rules: &[(usize, &Rule)],
     q: &[DVec2],
+    sides: &[b::Sides],
     slope: f64,
     draw: u64,
     seed: u64,
@@ -202,7 +220,7 @@ pub(crate) fn raise(
     let mut why = Vec::new();
     for (i, rule) in (0..accepted.len()).map(|k| accepted[(first + k) % accepted.len()]) {
         let mut footprint = match rule.setback {
-            Some(sb) => match setback(q, sb) {
+            Some(sb) => match setback(q, sides, sb) {
                 Ok(f) => f,
                 Err(e) => {
                     why.push(format!("rule {i}'s building: {e}"));
@@ -224,6 +242,9 @@ pub(crate) fn raise(
         desc.ground = Some(ground(&footprint));
         desc.footprint = footprint;
         desc.plot = q.to_vec();
+        desc.faces = (sides.iter().enumerate())
+            .map(|(i, side)| (outward(q, i), *side))
+            .collect();
         desc.seed = seed;
         match b::build(&desc) {
             Ok(made) => return Ok((i, desc, made)),
@@ -237,6 +258,7 @@ pub(crate) fn raise(
 pub(crate) struct Place {
     pub name: String,
     pub footprint: Vec<DVec2>,
+    pub sides: Vec<b::Sides>,
     pub slope: f64,
     pub seed: u64,
 }
@@ -279,7 +301,7 @@ pub(crate) fn misfit(
     const STEP: f64 = 0.1;
     let on = |p: &Place, more: [f64; 2]| {
         let (_, q) = resized(&p.footprint, more);
-        raise(&[(i, rule)], &q, p.slope, 0, p.seed, ground)
+        raise(&[(i, rule)], &q, &p.sides, p.slope, 0, p.seed, ground)
     };
     if rule.weight <= 0.0 || places.iter().any(|p| on(p, [0.0; 2]).is_ok()) {
         return None;
@@ -805,12 +827,14 @@ fn make(
         places.push(Place {
             name: whose.clone(),
             footprint: q.clone(),
+            sides: Vec::new(),
             slope: f64::from(plot.slope),
             seed: splitmix64(draw),
         });
         let (rule, desc, made) = match raise(
             &rules,
             &q,
+            &[],
             f64::from(plot.slope),
             draw,
             splitmix64(draw),
