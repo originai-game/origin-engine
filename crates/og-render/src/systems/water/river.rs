@@ -317,9 +317,17 @@ struct Sweep {
     /// The ground under those off the channel, where it is known.
     ground: Vec<Option<f32>>,
     reaches: Vec<Reach>,
-    /// Per row, the parts of the water it was last made from
-    /// ([`Surface::parts`]).
-    parts: Vec<Vec<u32>>,
+    parts: Vec<Section>,
+}
+
+/// The cells each vertex reads, including both probes for the normal. A
+/// section shares one allocation and changes its stencil only as probes move.
+#[derive(Clone, Default)]
+struct Section {
+    cells: Vec<u32>,
+    ends: [usize; SECTION],
+    /// A wet vertex can be copied unchanged, but its bed still sets the skirt.
+    wet_bed: [Option<f32>; SECTION],
 }
 
 /// Where a vertex reads the water.
@@ -838,7 +846,7 @@ fn sweep(river: &River, course: Course) -> Sweep {
         });
     }
     Sweep {
-        parts: vec![Vec::new(); n],
+        parts: vec![Section::default(); n],
         course,
         vertices,
         indices,
@@ -901,7 +909,7 @@ fn lay(
         } else {
             from + usize::from(course.station[from].1 == 1.0)
         };
-        let stale = |i: usize| all || i >= first && surface.moved(&parts[i]);
+        let stale = |i: usize| all || i >= first && surface.moved(&parts[i].cells);
         let stale: Vec<bool> = (from..to).map(stale).collect();
         if !stale.contains(&true) {
             continue;
@@ -916,8 +924,9 @@ fn lay(
             }
             let mut next = swept[i - from];
             let mut texels = [[0; 4]; ACROSS as usize];
+            let old = &mut flow[i * ACROSS as usize..][..ACROSS as usize];
             let parts = &mut parts[i];
-            parts.clear();
+            let mut changed = all;
             let mut sampled = [false; SECTION];
             let mut ground = *beside;
             // The water lies on over low ground that higher ground further
@@ -931,11 +940,19 @@ fn lay(
             let mut bed = *beside;
             // At a lip it runs to, it draws down onto the water that leaves.
             let lip = course.ends_at_lip(i, to);
-            for (k, (vertex, spot)) in next.iter_mut().zip(spots).enumerate() {
-                let water = spot.as_ref().map(|spot| {
-                    surface.parts(&spot.at, parts);
-                    surface.at(river, &spot.at)
-                });
+            for (k, (vertex, spot)) in next.iter_mut().zip(spots.iter_mut()).enumerate() {
+                if !all
+                    && let Some(bottom) = parts.wet_bed[k]
+                    && !surface.moved(&parts.cells[parts.ends[k - 1]..parts.ends[k]])
+                {
+                    sampled[k] = true;
+                    bed[k] = Some(bottom);
+                    *vertex = row[k];
+                    texels[k - 1] = old[k - 1];
+                    continue;
+                }
+                let water = spot.as_ref().map(|spot| surface.at(river, &spot.at));
+                parts.wet_bed[k] = None;
                 // A bank is dry from the course's own level up: what stands
                 // higher lies on over it, as where it has met none.
                 let low = water.filter(|w| w.dry.is_some_and(|bed| bed <= w.level));
@@ -945,6 +962,7 @@ fn lay(
                     water.filter(|water| water.dry.is_none()).zip(spot.as_mut())
                 {
                     sampled[k] = true;
+                    parts.wet_bed[k] = bed[k];
                     vertex.position[1] = if lip {
                         super::fall::brink_level(&water)
                     } else {
@@ -962,11 +980,11 @@ fn lay(
                             river.place(p + water.tangent * (way * run), reach.segments.clone())
                         };
                         spot.beside = Some((steps as u32, [find(-1.0), find(1.0)]));
+                        changed = true;
                     }
                     let [before, after] = spot.beside.as_ref().map_or([None; 2], |(_, beside)| {
                         beside.each_ref().map(|place| {
                             let place = place.as_ref()?;
-                            surface.parts(place, parts);
                             let water = surface.at(river, place);
                             water.dry.is_none().then_some(water.level)
                         })
@@ -995,8 +1013,21 @@ fn lay(
                     vertex.position[1] = ground - SKIRT_DEPTH;
                 }
             }
+            if changed {
+                parts.cells.clear();
+                for (spot, end) in spots.iter().zip(&mut parts.ends) {
+                    if let Some(spot) = spot {
+                        surface.parts(&spot.at, &mut parts.cells);
+                        if let Some((_, probes)) = &spot.beside {
+                            for probe in probes.iter().flatten() {
+                                surface.parts(probe, &mut parts.cells);
+                            }
+                        }
+                    }
+                    *end = parts.cells.len();
+                }
+            }
             extend_banks(&mut next, &sampled, &bed, &ground, lip);
-            let old = &mut flow[i * ACROSS as usize..][..ACROSS as usize];
             let start = if i == first { from } else { i };
             if start == i && !all && *row == next && old == texels {
                 continue;
