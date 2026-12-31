@@ -238,3 +238,115 @@ fn a_looks_texture_shows_on_the_frame_after_it_is_replaced() {
     let darkened = mean(&mut s);
     assert!(darkened < graded - 5.0, "plain {graded}, dark {darkened}");
 }
+
+/// How far the slopes of `maps`' height that face up the image (or, `aside`,
+/// to its right) are the lit ones under a light from there: 1 all, -1 none.
+fn lit_slopes(
+    renderer: &mut og_render::Renderer,
+    maps: &og_api::wire::SurfaceMaps,
+    aside: bool,
+) -> f64 {
+    use glam::Vec3;
+    use og_render::{Background, Camera, ColorSpace, Exposure, Mips, Projection, TextureData};
+    let mut scene = og_render::RenderScene::new();
+    let normals = scene.add_texture(TextureData {
+        width: maps.side,
+        height: maps.side,
+        rgba: maps.normal.clone(),
+        color_space: ColorSpace::Linear,
+        mips: Mips::Generate,
+    });
+    let material = scene.add_standard_material(StandardMaterial {
+        normalMap: normals.slot(),
+        roughness: 1.0,
+        ..Default::default()
+    });
+    let sheet = scene.add_mesh(og_render::shapes::plane_xy(1.0, 1.0));
+    scene.add_instance(sheet, material, glam::Mat4::IDENTITY);
+    // The image upright, a texel to the pixel.
+    scene.frame.camera = Camera {
+        position: Vec3::Z * 2.0,
+        target: Vec3::ZERO,
+        up: Vec3::Y,
+        projection: Projection::Orthographic { height: 1.0 },
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.atmosphere.fog = None;
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    scene.look.post.tonemap = og_render::Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    let light = &mut scene.lighting.light;
+    light.direction_to_light = (Vec3::Z + if aside { Vec3::X } else { Vec3::Y }).normalize();
+    light.color = Vec3::ONE;
+    light.intensity = 1.0;
+    for _ in 0..6 {
+        scene.frame.tick += 1;
+        renderer
+            .render_capture(&scene, &og_render::RenderTarget::Offscreen)
+            .expect("render");
+    }
+    let seen = renderer.read_offscreen().expect("the frame");
+    let side = maps.side as usize;
+    let height = |x: usize, y: usize| f64::from(maps.albedo[4 * (y * side + x) + 3]);
+    let inner = || (8..side - 8).flat_map(|y| (8..side - 8).map(move |x| (x, y)));
+    let lit = |(x, y)| (f64::from(seen.pixels[4 * (y * side + x) + 1]) / 255.0).powf(2.2);
+    let mean = inner().map(lit).sum::<f64>() / inner().count() as f64;
+    let (mut both, mut a, mut b) = (0.0, 0.0, 0.0);
+    for (x, y) in inner() {
+        let falls = if aside {
+            height(x - 1, y) - height(x + 1, y)
+        } else {
+            height(x, y + 1) - height(x, y - 1)
+        };
+        let lit = lit((x, y)) - mean;
+        both += lit * falls;
+        a += lit * lit;
+        b += falls * falls;
+    }
+    both / (a * b).sqrt().max(1e-9)
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn a_made_surfaces_bumps_are_lit_on_the_side_the_light_is() {
+    use og_api::wire::{MaterialCut, SurfaceDesc, SurfacePattern};
+    const SIDE: u32 = 256;
+    let mut renderer = og_render::Renderer::new_blocking(&og_render::RenderDesc {
+        width: SIDE,
+        height: SIDE,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let made = |pattern, cut| {
+        og_generation::surface(&SurfaceDesc {
+            pattern,
+            side: SIDE,
+            size: glam::Vec2::ONE,
+            relief: 0.03,
+            seed: 9,
+            cut,
+            ..Default::default()
+        })
+        .expect("a surface")
+    };
+    let surfaces = [
+        ("a repeat", made(SurfacePattern::Alluvium, None)),
+        (
+            "a cut",
+            made(SurfacePattern::Stone, Some(MaterialCut::default())),
+        ),
+    ];
+    let wrong: Vec<_> = surfaces
+        .iter()
+        .flat_map(|(what, maps)| [(what, maps, false), (what, maps, true)])
+        .map(|(what, maps, aside)| (what, aside, lit_slopes(&mut renderer, maps, aside)))
+        .inspect(|(what, aside, lit)| println!("{what}, aside {aside}: {lit:.2}"))
+        .filter(|(.., lit)| *lit < 0.3)
+        .collect();
+    assert!(wrong.is_empty(), "lit from the wrong side: {wrong:?}");
+}

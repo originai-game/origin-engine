@@ -696,7 +696,8 @@ pub fn surface(d: &SurfaceDesc) -> Result<SurfaceMaps, String> {
         let t = height[p - stride];
         let b = height[p + stride];
         let dx = f64::from(l - r) * sx;
-        let dy = f64::from(t - b) * sy;
+        // Rows run down the image and green points up it.
+        let dy = f64::from(b - t) * sy;
         let length = (dx * dx + dy * dy + 1.).sqrt();
         normal.extend([dx, dy, 1.].map(|v| byte(0.5 + 0.5 * (v / length) as f32)));
         normal.push(255);

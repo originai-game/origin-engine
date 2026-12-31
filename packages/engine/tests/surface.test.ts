@@ -198,7 +198,8 @@ test("the normal follows the albedo height across both wrapped edges in metres",
   for (let i = 0; i < side; i++) {
     for (const [x, y] of [[0, i], [i, 0], [side - 1, i], [i, side - 1]]) {
       const a = (height(x - 1, y) - height(x + 1, y)) / (2 * size.x / side);
-      const b = (height(x, y - 1) - height(x, y + 1)) / (2 * size.y / side);
+      // Green is up the image, whose rows run down.
+      const b = (height(x, y + 1) - height(x, y - 1)) / (2 * size.y / side);
       const j = 4 * (y * side + x);
       const n = [0, 1, 2].map(k => normal[j + k] / 127.5 - 1);
       expect(Math.abs(Math.hypot(...n) - 1)).toBeLessThan(0.007);
