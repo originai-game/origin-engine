@@ -1,0 +1,28 @@
+walk.glb: standing, setting off, walking, stopping and turning
+
+The 100STYLE Dataset - Ian Mason
+https://www.ianxmason.com/100style/
+https://doi.org/10.5281/zenodo.8127870
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Origin Engine adapted Neutral_ID (standing) and Neutral_FW (everything
+else). Each clip is one stretch of one recording. We trimmed it, faced it
+forward, took out the travel of the walk, the start and the stop, closed the
+loops and renamed the joints.
+
+run.glb: running
+
+Booca All Sports, Booca, Inc. (c) 2026
+https://booca.org
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The data used in this project was obtained from mocap.cs.cmu.edu. The
+database was created with funding from NSF EIA-0196217.
+
+Origin Engine adapted la_lauf: we kept 22 joints and renamed them, and
+centred the hips over the loop.
+
+Both adaptations are distributed under CC BY 4.0. None of the authors
+endorses Origin Engine or games made with it.

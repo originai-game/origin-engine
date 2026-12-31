@@ -133,9 +133,6 @@ pub struct AnimSettings {
     /// after its own clips (a clip of its own wins over a library's of the
     /// same name).
     pub libraries: Vec<String>,
-    /// Retargeting solves the legs so planted feet stay on the ground.
-    pub foot_ik: bool,
-    pub foot_ik_by_clip: std::collections::BTreeMap<String, bool>,
     /// Clips written again mirrored (`og_anim::mirror`), after the
     /// library's: (the clip, the mirrored clip's name).
     pub mirrors: Vec<(String, String)>,
@@ -164,8 +161,6 @@ impl Default for AnimSettings {
             events: Vec::new(),
             rig: None,
             libraries: Vec::new(),
-            foot_ik: true,
-            foot_ik_by_clip: Default::default(),
             mirrors: Vec::new(),
             clips: Vec::new(),
             moves: Vec::new(),
@@ -184,14 +179,9 @@ impl AnimSettings {
         a.rate = d.rate;
         a.compress = d.compress.unwrap_or(a.compress);
         a.tolerance = d.tolerance.unwrap_or(a.tolerance);
-        a.foot_ik = d.foot_ik.unwrap_or(a.foot_ik);
-        a.foot_ik_by_clip.clone_from(&d.foot_ik_by_clip);
         a.rig = d.rig.as_ref().map(|r| r.id.clone());
         a.libraries = d.libraries.iter().map(|r| r.id.clone()).collect();
         a.moves = d.moves.iter().map(|r| r.id.clone()).collect();
-        if a.libraries.is_empty() && !a.foot_ik_by_clip.is_empty() {
-            return Err("footIkByClip requires animation libraries".into());
-        }
         a.events = d
             .events
             .iter()
@@ -243,10 +233,7 @@ impl AnimSettings {
             s.push_str(&format!(" rig {r:?}"));
         }
         for l in &self.libraries {
-            s.push_str(&format!(" library {l:?} retarget footIk {}", self.foot_ik));
-        }
-        for (clip, enabled) in &self.foot_ik_by_clip {
-            s.push_str(&format!(" footIkByClip {clip:?} {enabled}"));
+            s.push_str(&format!(" library {l:?} retarget rotations"));
         }
         for (c, n) in &self.mirrors {
             s.push_str(&format!(" mirror {c:?} {n:?} mirror"));
@@ -1194,7 +1181,6 @@ fn additional_clips(
     let own = og_anim::cooked::CookedAnimation::from_bytes("model#anim", &own_blob)
         .map_err(|e| CookError(e.to_string()))?;
     let mut extra: Vec<og_anim::ClipAsset> = Vec::new();
-    let mut solved = std::collections::BTreeSet::new();
     let mut notes = Vec::new();
     let target_map = if settings.libraries.is_empty() && settings.moves.is_empty() {
         None
@@ -1241,32 +1227,15 @@ fn additional_clips(
                 &own.skeleton,
                 target_map,
                 c,
-                &og_anim::RetargetOptions {
-                    foot_ik: settings
-                        .foot_ik_by_clip
-                        .get(&c.name)
-                        .copied()
-                        .unwrap_or(settings.foot_ik),
-                    ..Default::default()
-                },
+                &og_anim::RetargetOptions::default(),
             )
             .map_err(|e| fail(format!("clip '{}': {}", c.name, e.reason())))?;
             notes.push(format!(
-                "library '{lib}': clip '{}' retargeted ({} -> {} names, {} bones, {} legs solved, {} twist bones, travel x{:.3}{})",
-                c.name, source_map.scheme, target_map.scheme, r.bones, r.legs, r.twists, r.scale,
+                "library '{lib}': clip '{}' retargeted ({} -> {} names, {} bones, {} twist bones, travel x{:.3}{})",
+                c.name, source_map.scheme, target_map.scheme, r.bones, r.twists, r.scale,
                 if r.turn == 0 { String::new() } else { format!(", turned {}° to face as the model does", r.turn) }
             ));
-            if r.legs > 0 {
-                solved.insert(r.clip.name.clone());
-            }
             extra.push(r.clip);
-        }
-    }
-    for clip in settings.foot_ik_by_clip.keys() {
-        if !extra.iter().any(|c| c.name == *clip) {
-            return Err(CookError(format!(
-                "footIkByClip: '{clip}' is not a retargeted library clip"
-            )));
         }
     }
     for id in &settings.moves {
@@ -1306,11 +1275,13 @@ fn additional_clips(
         if own.clip(name).is_some() || extra.iter().any(|c| c.name == *name) {
             return Err(fail(format!("a clip is already called '{name}'")));
         }
-        let mut m = if let Some(map) = target_map.as_ref().filter(|_| solved.contains(from)) {
-            solved.insert(name.clone());
-            og_anim::mirror_with_foot_ik(&own.skeleton, clip, map)
-        } else {
-            og_anim::mirror(&own.skeleton, clip)
+        let mut m = match &target_map {
+            Some(map) => og_anim::mirror(&own.skeleton, clip, map),
+            None => og_anim::mirror(
+                &own.skeleton,
+                clip,
+                &og_anim::HumanoidMap::detect(&own.skeleton),
+            ),
         }
         .map_err(|e| fail(e.reason().to_string()))?;
         m.name = name.clone();

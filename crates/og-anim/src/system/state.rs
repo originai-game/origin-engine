@@ -25,8 +25,6 @@ fn read_phase(r: &mut ByteReader<'_>) -> Result<Phase> {
 const SECTION_LOCKS: u32 = 1;
 /// Set in a lock's mode where a controller's foot was down ([`LockState`]).
 const DOWN: u8 = 0x80;
-/// Set where the foot's `shoe` follows.
-const SHOE: u8 = 0x40;
 /// Graph layers whose fade a transition's `interrupt` guards.
 const SECTION_GUARDS: u32 = 2;
 /// Spring bones' tails.
@@ -130,8 +128,7 @@ fn encode(
                 Lock::Held(at, point) => (if point == 0 { 1 } else { 3 }, at, l.gait_speed),
                 Lock::Releasing(from, t) => (2, from, t),
             };
-            let down = if l.down { DOWN } else { 0 };
-            w.u8(mode | down | l.shoe.map_or(0, |_| SHOE));
+            w.u8(mode | if l.down { DOWN } else { 0 });
             w.vec3(at);
             w.f32(t);
             if let Lock::Turning(_, _, _, delta) | Lock::Stepping(_, _, _, delta) = l.lock {
@@ -139,9 +136,6 @@ fn encode(
             }
             if let Some(offset) = l.roll_offset {
                 w.vec3(offset);
-            }
-            for v in l.shoe.into_iter().flatten() {
-                w.f32(v);
             }
         }
     }
@@ -415,8 +409,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     let e = r.u64()?;
                     let skeleton = r.u64()?;
                     let mode = r.u8()?;
-                    let (down, shoe) = (mode & DOWN != 0, mode & SHOE != 0);
-                    let mode = mode & !(DOWN | SHOE);
+                    let (mode, down) = (mode & !DOWN, mode & DOWN != 0);
                     let at = r.vec3()?;
                     let t = r.f32()?;
                     let lock = match mode {
@@ -448,11 +441,6 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                                 0.
                             },
                             roll_offset: matches!(mode, 9 | 10).then(|| r.vec3()).transpose()?,
-                            shoe: if shoe {
-                                Some([r.f32()?, r.f32()?, r.f32()?])
-                            } else {
-                                None
-                            },
                             body: None,
                             sample: None,
                             down,
@@ -875,9 +863,6 @@ impl StateBlock for AnimState {
             }
             if let Some(yaw) = l.facing {
                 record = record.field("facing", Field::of(&yaw));
-            }
-            if let Some(shoe) = l.shoe {
-                record = record.field("shoe", Field::of(&shoe));
             }
             if let Some(body) = l.body {
                 record = record.field("support", Field::Entity(body.to_bits()));

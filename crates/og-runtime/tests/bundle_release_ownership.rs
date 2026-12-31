@@ -101,16 +101,16 @@ fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
     let first = walk();
     let src = og_load_animation(engine, "base/pack/library".into()).unwrap();
     let rig = og_load_rig(engine, "base/rig".into()).unwrap();
-    let adapt = |source, clip, foot_ik| {
+    let adapt = |source, clip| {
         og_anim_retarget(
             engine,
             Some(&encode(
-                json!({"source":source,"clip":clip,"target":target,"targetRig":rig,"footIk":foot_ik}),
+                json!({"source":source,"clip":clip,"target":target,"targetRig":rig}),
             )),
         )
     };
     let clip = src.clips.iter().find(|c| c.name == "walk").unwrap().clip;
-    assert_eq!(first, adapt(src.skeleton, clip, true).unwrap());
+    assert_eq!(first, adapt(src.skeleton, clip).unwrap());
     let implicit = og_anim_retarget(
         engine,
         Some(&encode(
@@ -119,13 +119,12 @@ fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
     )
     .unwrap();
     assert_eq!(first, implicit);
-    assert_ne!(first.clip, adapt(src.skeleton, clip, false).unwrap().clip);
     let mirror = og_anim_mirror(
         engine,
         Some(&encode(json!({"clip":first.clip,"skeleton":target}))),
     )
     .unwrap();
-    let derived = adapt(target, mirror.clip, true).unwrap();
+    let derived = adapt(target, mirror.clip).unwrap();
     let player = og_world_spawn(engine, None).unwrap() as f64;
     og_world_insert(
         engine,

@@ -51,13 +51,9 @@ pub fn mirror_name(name: &str) -> Option<String> {
     None
 }
 
-/// Pair resolved humanoid roles first. Other nodes use [`mirror_name`]:
+/// Pair the humanoid roles of `map` first. Other nodes use [`mirror_name`]:
 /// themselves for unsided names, [`NONE`] for unmatched sided names.
-pub fn mirror_pairs(skeleton: &SkeletonAsset) -> Vec<u32> {
-    pairs_for_rig(skeleton, &HumanoidMap::detect(skeleton))
-}
-
-fn pairs_for_rig(skeleton: &SkeletonAsset, map: &HumanoidMap) -> Vec<u32> {
+fn mirror_pairs(skeleton: &SkeletonAsset, map: &HumanoidMap) -> Vec<u32> {
     let mut pairs: Vec<u32> = (0..skeleton.nodes.len())
         .map(|i| match mirror_name(&skeleton.nodes[i].name) {
             None => i as u32,
@@ -100,7 +96,8 @@ fn reflect_rotation(q: Quat) -> Quat {
 
 /// `clip` (made for `skeleton`) played on the other side: every frame
 /// reflected in the model's x = 0 plane, each node taking its
-/// counterpart's motion ([`mirror_pairs`]). Rotations move in model space
+/// counterpart's motion: the bone `map` gives the same role on the other
+/// side, else the node of the mirrored name ([`mirror_name`]). Rotations move in model space
 /// (a node's model rotation is its counterpart's change from rest,
 /// reflected, applied to its own rest), so left and right bone frames need
 /// not mirror each other; translations are the counterpart's travel from
@@ -110,17 +107,7 @@ fn reflect_rotation(q: Quat) -> Quat {
 /// when it or its counterpart is animated; a sided node without a
 /// counterpart gets none (it keeps its rest pose). Mirroring twice gives
 /// the clip back. Same name, duration, rate and markers.
-pub fn mirror(skeleton: &SkeletonAsset, clip: &ClipAsset) -> Result<ClipAsset> {
-    mirror_clip(skeleton, clip, None)
-}
-
-/// Mirror a retarget with solved legs. On an asymmetric rig, reflecting
-/// joint rotations alone loses the ankle trajectory that IK solved for.
-pub fn mirror_with_foot_ik(
-    skeleton: &SkeletonAsset,
-    clip: &ClipAsset,
-    map: &HumanoidMap,
-) -> Result<ClipAsset> {
+pub fn mirror(skeleton: &SkeletonAsset, clip: &ClipAsset, map: &HumanoidMap) -> Result<ClipAsset> {
     if map
         .nodes
         .iter()
@@ -128,19 +115,8 @@ pub fn mirror_with_foot_ik(
     {
         return Err(invalid("the mirror map names a missing node".into()));
     }
-    mirror_clip(skeleton, clip, Some(map))
-}
-
-fn mirror_clip(
-    skeleton: &SkeletonAsset,
-    clip: &ClipAsset,
-    ik: Option<&HumanoidMap>,
-) -> Result<ClipAsset> {
     clip.validate()?;
-    let pairs = ik.map_or_else(
-        || mirror_pairs(skeleton),
-        |map| pairs_for_rig(skeleton, map),
-    );
+    let pairs = mirror_pairs(skeleton, map);
     let binding = bind(skeleton, clip);
     let n = skeleton.nodes.len();
     let animated = |node: u32, path: ChannelPath| {
@@ -163,16 +139,6 @@ fn mirror_clip(
     );
     let rest_pose = skeleton.rest_pose();
     let rest = model(skeleton, &rest_pose);
-    let legs = ik.filter(|map| {
-        (0..3).all(|i| {
-            let [a, b] = LEG.map(|l| map.nodes[l + i]);
-            a != NONE && b != NONE && pairs[a as usize] == b && rot[a as usize]
-        }) && (map.foot_height.is_some_and(|[a, b]| (a - b).abs() > 1e-5)
-            || (0..3).any(|i| {
-                let [a, b] = LEG.map(|l| rest[map.nodes[l + i] as usize].translation);
-                a.distance(reflect(b)) > 1e-5
-            }))
-    });
     let mut samples: Vec<[Vec<f32>; 3]> = vec![Default::default(); n];
     for i in 0..clip.frames {
         let t = (i as f32 / clip.rate).min(clip.duration);
@@ -199,37 +165,6 @@ fn mirror_clip(
                 samples[j][2].extend_from_slice(&pose[j].scale.to_array());
             }
             mt.push(parent.mul(&pose[j]));
-        }
-        if let Some(map) = legs {
-            for (side, l) in LEG.into_iter().enumerate() {
-                let chain = [l, l + 1, l + 2].map(|b| map.nodes[b] as usize);
-                let foot = chain[2];
-                let other = pairs[foot] as usize;
-                let mut goal = rest[foot].translation
-                    + reflect(ms[other].translation - rest[other].translation);
-                let height = foot_y(&rest, map, side);
-                goal.y = height + (ms[other].translation.y - foot_y(&rest, map, 1 - side));
-                let toe = map.nodes[l + 3];
-                if toe != NONE && height > 0. {
-                    let toe = toe as usize;
-                    let delta = |i: usize| mt[i].rotation * rest[i].rotation.conjugate();
-                    let ball = rest[toe].translation - rest[foot].translation;
-                    goal.y = goal.y.max(sole_height(
-                        height,
-                        ball,
-                        toe_tip(skeleton, &rest, toe),
-                        delta(foot),
-                        delta(toe),
-                    ));
-                }
-                let rotation = mt[foot].rotation;
-                // A fore/aft offset in the receiving bind can put the FK
-                // knee on the wrong side of the hip-to-ankle line. Reflect
-                // the solved knee's bend, independent of that offset.
-                let mirrored = chain.map(|j| reflect(ms[pairs[j] as usize].translation));
-                let hint = crate::ik::bend_hint(mirrored, goal - mt[chain[0]].translation);
-                solve_leg(skeleton, &mut pose, &mut mt, chain, goal, rotation, hint);
-            }
         }
         for j in 0..n {
             if rot[j] {
@@ -399,26 +334,11 @@ impl FootPlants {
     }
 }
 
-/// How [`retarget`] aligns the rest pose and solves the legs.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// How [`retarget`] pairs the joints.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RetargetOptions {
-    /// Solve each leg so the foot lands where the source's foot does,
-    /// scaled by the leg ratio (planted feet stay on the target's ground).
-    pub foot_ik: bool,
-    /// Use the first spine segment, shoulder elevation and hip-width stance.
-    pub natural_stance: bool,
     /// Non-humanoid source=target pairs. Other joints match by name.
     pub bones: Vec<String>,
-}
-
-impl Default for RetargetOptions {
-    fn default() -> Self {
-        RetargetOptions {
-            foot_ik: true,
-            natural_stance: false,
-            bones: Vec::new(),
-        }
-    }
 }
 
 /// What [`retarget`] made.
@@ -426,12 +346,10 @@ impl Default for RetargetOptions {
 pub struct Retargeted {
     /// The clip for the target skeleton (same name, duration, rate and markers).
     pub clip: ClipAsset,
-    /// The leg-height ratio target / source the hips' travel was scaled by.
+    /// The leg-length ratio target / source the hips' travel was scaled by.
     pub scale: f32,
     /// Standard bones mapped on both rigs.
     pub bones: u32,
-    /// Legs solved for the feet (0, 1 or 2).
-    pub legs: u32,
     /// Twist bones of the target driven from their limb segments.
     pub twists: u32,
     /// The quarter turn about +Y, in degrees counter-clockwise seen from
@@ -496,11 +414,6 @@ fn toe_tip(skeleton: &SkeletonAsset, rest: &[Trs], toe: usize) -> Vec3 {
         })
 }
 
-fn sole_height(height: f32, ball: Vec3, tip: Vec3, foot: Quat, toe: Quat) -> f32 {
-    let [heel, front] = sole_depths(height, ball, tip, foot, toe);
-    heel.max(front)
-}
-
 /// Depth below the ankle at the heel and forefoot (ball or toe tip).
 /// The skeleton has no vertices: approximate the heel
 /// by a disk of radius half the ankle height. The toe can bend separately.
@@ -512,34 +425,6 @@ fn sole_depths(height: f32, ball: Vec3, tip: Vec3, foot: Quat, toe: Quat) -> [f3
     let under_ball = at_ball - up.y * depth;
     let under_tip = at_ball + (toe * tip.with_y(-depth)).y;
     [heel, -under_ball.min(under_tip)]
-}
-
-/// Interpolating a fast swing into a stationary key carries the ankle
-/// sideways through touchdown. Ease its last horizontal step into the
-/// preceding three keys, keeping the vertical arc and the landing point.
-/// A passing foot (an in-place walk) has no stationary key to land on.
-fn approach(positions: &[Vec3], ground: f32, first_plant: Option<f32>) -> Vec3 {
-    let at = positions[0];
-    for (i, step) in positions.windows(2).take(3).enumerate() {
-        let (start, end) = (step[0], step[1]);
-        let travel = (end - start).with_y(0.);
-        if start.y > ground + 2. * PLANT_HEIGHT
-            || start.y <= end.y
-            || end.y > ground + PLANT_HEIGHT
-            || travel.length() <= PLANT_HEIGHT
-        {
-            continue;
-        }
-        // At a loop seam the first step supplies the outgoing velocity.
-        let stops = match positions.get(i + 2) {
-            Some(&p) => (p - end).with_y(0.).length() <= PLANT_HEIGHT,
-            None => first_plant.is_some_and(|y| (end.y - y).abs() < PLANT_HEIGHT),
-        };
-        if stops {
-            return at + travel * ((3 - i) as f32 / 3.);
-        }
-    }
-    at
 }
 
 /// A twist bone of the target (a node no standard bone maps whose name
@@ -764,30 +649,18 @@ fn model(skeleton: &SkeletonAsset, pose: &[Trs]) -> Vec<Trs> {
 }
 
 /// The parent's model transform of node `n` (identity at a root).
-fn parent_model(skeleton: &SkeletonAsset, m: &[Trs], n: usize) -> Trs {
+pub(super) fn parent_model(skeleton: &SkeletonAsset, m: &[Trs], n: usize) -> Trs {
     match skeleton.nodes[n].parent {
         NONE => Trs::IDENTITY,
         p => m[p as usize],
     }
 }
 
-/// Turns node `n` (in `pose`) so that its model rotation becomes `rotation`.
-fn set_model_rotation(
-    skeleton: &SkeletonAsset,
-    pose: &mut [Trs],
-    m: &[Trs],
-    n: usize,
-    rotation: Quat,
-) {
-    let p = parent_model(skeleton, m, n);
-    pose[n].rotation = unit(p.rotation.conjugate() * rotation);
-}
-
 /// Rewrites `clip` (made for `source`) for `target`. Humanoid maps need
 /// hips; other rigs match joints by name or explicit pairs. Target nodes no
 /// mapped bone covers keep their rest pose. A target bone gets a channel
-/// when the clip animates its source bone (and both legs' bones when their
-/// feet are solved), so a partial clip (a wave) stays partial. Visibility
+/// when the clip animates its source bone (the hips also when it animates a
+/// leg), so a partial clip (a wave) stays partial. Visibility
 /// channels follow their bone, else their node's name.
 pub fn retarget(
     source: &SkeletonAsset,
@@ -814,7 +687,6 @@ pub fn retarget(
         clip: out,
         scale: prepared.k,
         bones: prepared.bones,
-        legs: prepared.legs.len() as u32,
         twists: prepared.twists.len() as u32,
         turn: prepared.turn,
     })
@@ -823,7 +695,7 @@ pub fn retarget(
 /// A [`retarget`] prepared once for a source rig, a target rig and the
 /// channels of the clips it rewrites: the clip's binding to the source,
 /// both rest poses in model space, the facing turn, the leg ratio, each
-/// bone's rest correction, the solved legs, the target's twist bones and
+/// bone's rest correction, the target's twist bones and
 /// the output clip's channels. [`PreparedRetarget::apply`] then does only
 /// the per-frame work, and gives the bits [`retarget`] gives.
 #[derive(Clone, Debug)]
@@ -843,12 +715,9 @@ pub struct PreparedRetarget {
     face: Quat,
     k: f32,
     correction: [Quat; HUMAN_BONE_COUNT],
-    stance: [(Vec3, Vec3); 2],
-    /// How much higher the hips stand than in the target's bind pose.
+    /// How much higher the hips stand on legs held as the source's are at
+    /// rest than in the target's bind pose.
     raise: f32,
-    source_tips: [Vec3; 2],
-    toe_tips: [Vec3; 2],
-    legs: Vec<usize>,
     twists: Vec<TwistBone>,
     /// Human role by target node, or a direct source joint for other rigs.
     by_node: Vec<Option<usize>>,
@@ -1046,46 +915,27 @@ impl PreparedRetarget {
             facing(&pairs)
         };
         let s_rest = faced(turn, face, s_rest);
-        let (hs, ht) = (
-            leg_height(&s_rest, source_map),
-            leg_height(&t_rest, target_map),
-        );
-        let k = if generic {
-            let a = s_rest[source_map.nodes[HIPS] as usize].translation.y;
-            let b = t_rest[target_map.nodes[HIPS] as usize].translation.y;
-            if a > 1e-4 && b > 1e-4 { b / a } else { 1. }
-        } else if hs.abs() > 1e-6 && ht.abs() > 1e-6 {
-            ht / hs
-        } else {
-            1.0
-        };
-
         // The rest correction of each bone: the target's rest bone direction
         // turned onto the source's; inherited by bones with no child but the
         // head. The head looks where the source's looks: inheriting the
         // correction of a neck leaning at rest (SOMA's, 17°) would
         // pitch it by the lean.
-        // By default preserve collarbone slope and pelvis orientation.
+        // The pelvis keeps its own tilt and the collarbones their own slope.
+        // Both soles are level at rest: aligning the ankle-to-toe bones would
+        // pitch the shoe by the difference between their slopes.
         let mut correction = [Quat::IDENTITY; HUMAN_BONE_COUNT];
         for b in 0..HUMAN_BONE_COUNT {
-            if !both(b) || (!options.natural_stance && (b == HIPS || ARM.contains(&b))) {
+            let own =
+                b == HIPS || ARM.contains(&b) || LEG.iter().any(|&l| b == l + 2 || b == l + 3);
+            if own || !both(b) {
                 continue;
             }
             let (sb, tb) = (source_map.nodes[b] as usize, target_map.nodes[b] as usize);
-            let next = if b == HIPS { &[SPINE][..] } else { children(b) };
-            correction[b] = match next.iter().find(|&&c| both(c)) {
+            correction[b] = match children(b).iter().find(|&&c| both(c)) {
                 Some(&c) => {
                     let (sc, tc) = (source_map.nodes[c] as usize, target_map.nodes[c] as usize);
                     let dst = t_rest[tc].translation - t_rest[tb].translation;
-                    let mut src = s_rest[sc].translation - s_rest[sb].translation;
-                    if ARM.contains(&b) {
-                        // The inner collar joint can sit far in front of the
-                        // chest. Copy elevation, not that rig-specific sweep.
-                        let Some(out) = dst.with_y(0.).try_normalize() else {
-                            continue;
-                        };
-                        src = (out * src.with_y(0.).length()).with_y(src.y);
-                    }
+                    let src = s_rest[sc].translation - s_rest[sb].translation;
                     let swing = rotation_arc(dst, src);
                     // A single finger direction leaves roll unconstrained. Resolve
                     // it about the aligned finger, even for opposite palm normals.
@@ -1120,32 +970,52 @@ impl PreparedRetarget {
             };
         }
 
-        // Which bones get channels, and which legs are solved.
+        // Legs held as the source's are at rest are as tall as their bones
+        // reach that way, not as in a bind pose that slants or spreads them.
+        let raised: Vec<f32> = LEG
+            .into_iter()
+            .filter(|&l| !generic && [l, l + 1, l + 2].iter().all(|&b| both(b)))
+            .map(|l| {
+                let along = |b: usize| {
+                    t_rest[target_map.nodes[b + 1] as usize].translation
+                        - t_rest[target_map.nodes[b] as usize].translation
+                };
+                [l, l + 1]
+                    .map(|b| along(b).y - (correction[b] * along(b)).y)
+                    .iter()
+                    .sum()
+            })
+            .collect();
+        let raise = raised.iter().sum::<f32>() / raised.len().max(1) as f32;
+        let k = if generic {
+            let a = s_rest[source_map.nodes[HIPS] as usize].translation.y;
+            let b = t_rest[target_map.nodes[HIPS] as usize].translation.y;
+            if a > 1e-4 && b > 1e-4 { b / a } else { 1. }
+        } else {
+            let hs = leg_height(&s_rest, source_map);
+            let ht = leg_height(&t_rest, target_map) + raise;
+            if hs.abs() > 1e-6 && ht.abs() > 1e-6 {
+                ht / hs
+            } else {
+                1.0
+            }
+        };
+
+        // Which bones get channels.
         let mut emit = [false; HUMAN_BONE_COUNT];
         for (b, e) in emit.iter_mut().enumerate() {
             *e = both(b) && animated(source_map.nodes[b], None);
         }
-        let hips_travel = animated(source_map.nodes[HIPS], Some(ChannelPath::Translation));
-        let mut legs: Vec<usize> = Vec::new();
-        if options.foot_ik {
-            for &l in &LEG {
-                let chain = [l, l + 1, l + 2];
-                if chain.iter().all(|&b| both(b)) && (emit[HIPS] || chain.iter().any(|&b| emit[b]))
-                {
-                    for b in chain {
-                        emit[b] = true;
-                    }
-                    // Both soles are level at rest. Aligning the ankle-to-toe
-                    // bones would pitch the boot by the difference between
-                    // their slopes even when the source stands still.
-                    correction[l + 2] = Quat::IDENTITY;
-                    correction[l + 3] = Quat::IDENTITY;
-                    legs.push(l);
-                }
+        // Each joint of a leg is corrected on its own: a clip that turns one
+        // has the others stand as the source's do, too.
+        for l in LEG {
+            let leg = [l, l + 1, l + 2];
+            if leg.iter().any(|&b| emit[b]) {
+                leg.iter().for_each(|&b| emit[b] = both(b));
             }
         }
-        // The hips move when the clip moves them or a solved leg may lower them.
-        let moves_hips = hips_travel || !legs.is_empty();
+        let hips_travel = animated(source_map.nodes[HIPS], Some(ChannelPath::Translation));
+        let moves_hips = hips_travel || LEG.iter().any(|&l| emit[l]);
         if moves_hips {
             emit[HIPS] = true;
         }
@@ -1233,47 +1103,6 @@ impl PreparedRetarget {
             });
             visibility.push(i);
         }
-        let tips = |skeleton: &SkeletonAsset, map: &HumanoidMap, rest: &[Trs]| {
-            LEG.map(|l| match map.nodes[l + 3] {
-                NONE => Vec3::ZERO,
-                toe => toe_tip(skeleton, rest, toe as usize),
-            })
-        };
-        let source_tips = tips(source, source_map, &s_rest);
-        let toe_tips = tips(target, target_map, &t_rest);
-        let mut stance = [(Vec3::ZERO, Vec3::ZERO); 2];
-        for &l in &legs {
-            let side = usize::from(l == LEG[1]);
-            let spread = !options.natural_stance;
-            stance[side] = (
-                source_map.stance_origin(&s_rest, side, Quat::IDENTITY, spread),
-                target_map.stance_origin(&t_rest, side, correction[HIPS], spread),
-            );
-        }
-        // Legs swung from their slant in the bind pose to stand as the
-        // source's do carry the hips higher at the same extension, as far as
-        // both allow.
-        let gained = [0, 1].map(|side| {
-            let l = LEG[side];
-            if ![l, l + 1, l + 2].iter().all(|&b| both(b)) {
-                return f32::INFINITY;
-            }
-            let slant = |rest: &[Trs], map: &HumanoidMap, pelvis| {
-                let ankle = rest[map.nodes[l + 2] as usize].translation;
-                let origin = map.stance_origin(rest, side, pelvis, !options.natural_stance);
-                (ankle - origin).with_y(0.).length_squared()
-            };
-            let height = t_rest[target_map.nodes[l] as usize].translation.y
-                - t_rest[target_map.nodes[l + 2] as usize].translation.y;
-            let stood = height * height + slant(&t_rest, target_map, correction[HIPS])
-                - slant(&s_rest, source_map, Quat::IDENTITY) * k * k;
-            stood.max(0.).sqrt() - height
-        });
-        let raise = if legs.is_empty() {
-            0.
-        } else {
-            gained[0].min(gained[1])
-        };
         Ok(PreparedRetarget {
             source_nodes: source.nodes.len(),
             target_nodes: target.nodes.len(),
@@ -1288,11 +1117,7 @@ impl PreparedRetarget {
             face,
             k,
             correction,
-            stance,
             raise,
-            source_tips,
-            toe_tips,
-            legs,
             twists,
             by_node,
             bones: if generic {
@@ -1368,16 +1193,11 @@ impl PreparedRetarget {
         for c in &mut out.channels[..first_twist + self.twists.len()] {
             emptied(&mut c.samples);
         }
-        let mut frames = (0..clip.frames).map(|i| {
+        for i in 0..clip.frames {
             let t = (i as f32 / clip.rate).min(clip.duration);
             let mut ps = Pose::rest(source);
             sample(source, clip, &self.binding, t, NONE, &mut ps);
-            faced(self.turn, self.face, model(source, &ps.nodes))
-        });
-        let mut window: [_; 5] = std::array::from_fn(|_| frames.next());
-        let mut first_plant = [None; 2];
-        for i in 0..clip.frames {
-            let ms = window[0].as_ref().unwrap();
+            let ms = faced(self.turn, self.face, model(source, &ps.nodes));
             let desired = |b: usize| -> Quat {
                 let s = source_map.nodes[b] as usize;
                 let tb = target_map.nodes[b] as usize;
@@ -1424,111 +1244,6 @@ impl PreparedRetarget {
                 }
                 mt.push(p.mul(&pt[n]));
             }
-            // A leg too short for its foot's goal (a straight source leg on a
-            // rig with other proportions) lowers the hips until it reaches.
-            // On the ground the rigs stand on: each foot's height above it is
-            // the rig's `footHeight`, else its rest pose's.
-            let mut goals = [Vec3::ZERO; 2];
-            let mut swing = [0.; 2];
-            let mut floor = [0.; 2];
-            for &l in &self.legs {
-                let side = (l == LEG[1]) as usize;
-                let sf = source_map.nodes[l + 2] as usize;
-                let ft = target_map.nodes[l + 2] as usize;
-                let (from, base) = self.stance[side];
-                let positions = window
-                    .each_ref()
-                    .map(|p| p.as_ref().map_or(Vec3::ZERO, |m| m[sf].translation));
-                let count = ((clip.frames - i) as usize).min(positions.len());
-                let at = if i == 0 {
-                    if count > 1
-                        && (positions[1] - positions[0]).with_y(0.).length() <= PLANT_HEIGHT
-                    {
-                        first_plant[side] = Some(positions[0].y);
-                    }
-                    positions[0]
-                } else {
-                    approach(&positions[..count], from.y, first_plant[side])
-                };
-                let mut goal = base + (at - from) * k;
-                floor[side] = base.y;
-                let toe = target_map.nodes[l + 3];
-                if toe != NONE && base.y > 0. {
-                    let toe = toe as usize;
-                    let ball = t_rest[toe].translation - t_rest[ft].translation;
-                    let turn = desired(l + 2) * t_rest[ft].rotation.conjugate();
-                    let bend = if self.by_node[toe].is_some() {
-                        desired(l + 3) * t_rest[toe].rotation.conjugate()
-                    } else {
-                        turn
-                    };
-                    let support = sole_height(base.y, ball, self.toe_tips[side], turn, bend);
-                    floor[side] = support;
-                    // Transfer clearance, not the ankle lift needed to roll
-                    // over a differently proportioned source shoe.
-                    let source_toe = source_map.nodes[l + 3];
-                    if source_toe != NONE && from.y > 0. {
-                        let st = source_toe as usize;
-                        let depth = sole_height(
-                            from.y,
-                            s_rest[st].translation - s_rest[sf].translation,
-                            self.source_tips[side],
-                            ms[sf].rotation * s_rest[sf].rotation.conjugate(),
-                            ms[st].rotation * s_rest[st].rotation.conjugate(),
-                        );
-                        goal.y = support + (at.y - depth).max(0.) * k;
-                    } else {
-                        goal.y = goal.y.max(support);
-                    }
-                }
-                // Only a supported foot should drive the pelvis. In flight the
-                // corrected FK already transfers both segment directions; a
-                // bind-relative ankle offset would straighten a bent knee.
-                let clearance = goal.y - floor[side];
-                let band = ((t_rest[th].translation.y - base.y).abs() * 0.1).max(PLANT_HEIGHT);
-                // Keep the first quarter of the band for toe roll and low steps.
-                let t = ((clearance / band - 0.25) / 0.75).clamp(0., 1.);
-                swing[side] = t * t * (3. - 2. * t);
-                goals[side] = goal.lerp(mt[ft].translation, swing[side]);
-                goals[side].y = goals[side].y.max(floor[side]);
-            }
-            let mut drop = 0f32;
-            for &l in &self.legs {
-                let side = usize::from(l == LEG[1]);
-                if swing[side] == 1. {
-                    continue;
-                }
-                let (up, lo, ft) = (
-                    target_map.nodes[l] as usize,
-                    target_map.nodes[l + 1] as usize,
-                    target_map.nodes[l + 2] as usize,
-                );
-                let (a, b, c) = (mt[up].translation, mt[lo].translation, mt[ft].translation);
-                let reach = (b - a).length() + (c - b).length() - 1e-4;
-                let v = goals[side] - a;
-                if v.length() > reach {
-                    // The hips at a + d·y reach the goal: |v - d·y| = reach.
-                    drop = drop.min(-crate::ik::support_drop(v, reach, Vec3::NEG_Y));
-                }
-            }
-            if drop < 0.0 {
-                let p = parent_model(target, &mt, th);
-                pt[th].translation = p.inverse_transform_point(hips_at + Vec3::Y * drop);
-                mt = model(target, &pt);
-            }
-            for &l in &self.legs {
-                let chain = [l, l + 1, l + 2].map(|b| target_map.nodes[b] as usize);
-                let side = usize::from(l == LEG[1]);
-                let mut goal = goals[side];
-                goal.y = (goal.y + drop * swing[side]).max(floor[side]);
-                if swing[side] == 1. && mt[chain[2]].translation.y >= floor[side] {
-                    continue;
-                }
-                let source_leg =
-                    [l, l + 1, l + 2].map(|b| ms[source_map.nodes[b] as usize].translation);
-                let hint = crate::ik::bend_hint(source_leg, goal - mt[chain[0]].translation);
-                solve_leg(target, &mut pt, &mut mt, chain, goal, desired(l + 2), hint);
-            }
             // Twist bones: a linear share of the segment's twist, from none
             // relative to the segment's parent at its head to the next bone's at
             // its end; every other node keeps its model rotation.
@@ -1553,8 +1268,6 @@ impl PreparedRetarget {
                     emptied_push(&mut c.samples, &local.rotation.to_array());
                 }
             }
-            window.rotate_left(1);
-            window[4] = frames.next();
         }
         let start = first_twist + self.twists.len();
         for (o, &i) in out.channels[start..].iter_mut().zip(&self.visibility) {
@@ -1565,42 +1278,6 @@ impl PreparedRetarget {
         }
         Ok(())
     }
-}
-
-/// Bend in the existing knee plane without changing the foot orientation.
-fn solve_leg(
-    target: &SkeletonAsset,
-    pt: &mut [Trs],
-    mt: &mut Vec<Trs>,
-    [up, lo, ft]: [usize; 3],
-    goal: Vec3,
-    rotation: Quat,
-    hint: Vec3,
-) {
-    let (a, b, c) = (mt[up].translation, mt[lo].translation, mt[ft].translation);
-    let (l1, l2) = ((b - a).length(), (c - b).length());
-    let to = goal - a;
-    let dist = to.length();
-    if l1 < 1e-6 || l2 < 1e-6 || dist < 1e-6 {
-        return;
-    }
-    let dir = to / dist;
-    let fallback = if dir.z.abs() < 0.9999 {
-        Vec3::Z
-    } else {
-        Vec3::Y
-    };
-    let [_, knee, tip] =
-        crate::ik::two_bone_positions(a, [l1, l2], dir, dist, hint, fallback, 1e-6);
-    let r_up = unit(rotation_arc(b - a, knee - a) * mt[up].rotation);
-    set_model_rotation(target, pt, mt, up, r_up);
-    let mt2 = model(target, pt);
-    let (b2, c2) = (mt2[lo].translation, mt2[ft].translation);
-    let r_lo = unit(rotation_arc(c2 - b2, tip - b2) * mt2[lo].rotation);
-    set_model_rotation(target, pt, &mt2, lo, r_lo);
-    let mt3 = model(target, pt);
-    set_model_rotation(target, pt, &mt3, ft, rotation);
-    *mt = model(target, pt);
 }
 
 /// Appends `values` to a channel's f32 samples ([`emptied`] made them f32).

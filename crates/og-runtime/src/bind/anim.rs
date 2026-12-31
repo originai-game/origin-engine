@@ -81,7 +81,7 @@ pub(crate) struct AnimAssets {
     /// What og.anim.retarget answered per (clip, source, target, source rig,
     /// target rig, options), so asking again answers the same clip.
     retargeted: BTreeMap<(u64, u64, u64, u64, u64, og_anim::RetargetOptions), ClipInfo>,
-    solved: IdMap<u64, (u64, Arc<og_anim::FootRig>)>,
+    worn: IdMap<u64, (u64, Arc<og_anim::FootRig>)>,
     foot_rigs: BTreeMap<(u64, u64), Arc<og_anim::FootRig>>,
     /// What og.anim.crowdMakeup answered per desc, as it was given.
     makeups: BTreeMap<Vec<u8>, u64>,
@@ -183,7 +183,7 @@ impl AnimAssets {
             .retain(|(s, r), _| !skeletons.contains(s) && !rigs.contains(r));
         for h in &clips {
             self.clips.remove(h);
-            self.solved.remove(h);
+            self.worn.remove(h);
         }
         self.retargeted
             .retain(|_, info| !clips.contains(&info.clip));
@@ -213,7 +213,7 @@ impl AnimAssets {
             let _ = system.add_skeleton(*h, s.clone());
         }
         for (h, c) in &self.clips {
-            let _ = system.add_clip_with_rig(*h, c.clone(), self.solved.get(h).cloned());
+            let _ = system.add_clip_with_rig(*h, c.clone(), self.worn.get(h).cloned());
         }
         for (h, g) in &self.graphs {
             let _ = system.add_graph(*h, g.clone());
@@ -1099,7 +1099,6 @@ fn library_clip(eng: &Engine, d: &wire::LibraryClipDesc) -> Result<ClipInfo, Str
             clip: clip.clip,
             source: source.skeleton,
             target: d.target,
-            foot_ik: d.foot_ik,
             ..Default::default()
         },
     )
@@ -1207,8 +1206,6 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
     let source_rig = effective_rig(eng, source_h, d.source_rig)?;
     let target_rig = effective_rig(eng, target_h, d.target_rig)?;
     let options = og_anim::RetargetOptions {
-        foot_ik: d.foot_ik,
-        natural_stance: d.natural_stance,
         bones: d.bones.clone(),
     };
     let key = (
@@ -1234,7 +1231,8 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
         warn_of_missing_limbs(&mut st, source_h, &source_map, &target_map);
     }
     let assets = &mut st.anim_assets;
-    let solved = if out.legs > 0 {
+    // A clip of a person reads its contacts from the soles the target wears.
+    let worn = if options.bones.is_empty() && target_map.node("leftFoot").is_some() {
         let key = (target_h, target_rig);
         let rig = if let Some(rig) = assets.foot_rigs.get(&key) {
             rig.clone()
@@ -1248,10 +1246,10 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
         None
     };
     let h = assets.mint();
-    sys.add_clip_with_rig(h, out.clip.clone(), solved.clone())
+    sys.add_clip_with_rig(h, out.clip.clone(), worn.clone())
         .map_err(|e| format!("og.anim.retarget: {}", e.reason()))?;
-    if let Some(rig) = solved {
-        assets.solved.insert(h, rig);
+    if let Some(rig) = worn {
+        assets.worn.insert(h, rig);
     }
     let answer = clip_info(h, &out.clip);
     assets.clips.insert(h, out.clip);
@@ -1283,14 +1281,13 @@ fn mirror(eng: &Engine, desc: &MirrorDesc) -> Result<ClipInfo, String> {
         .state
         .borrow()
         .anim_assets
-        .solved
+        .worn
         .get(&clip_h)
         .filter(|(target, _)| *target == skeleton_h)
         .cloned();
-    let out = if let Some((_, solved)) = &rig {
-        og_anim::mirror_with_foot_ik(&skeleton, &clip, solved.map())
-    } else {
-        og_anim::mirror(&skeleton, &clip)
+    let out = match &rig {
+        Some((_, rig)) => og_anim::mirror(&skeleton, &clip, rig.map()),
+        None => og_anim::mirror(&skeleton, &clip, &HumanoidMap::detect(&skeleton)),
     }
     .map_err(|e| format!("og.anim.mirror: {}", e.reason()))?;
     let mut st = eng.state.borrow_mut();
@@ -1303,7 +1300,7 @@ fn mirror(eng: &Engine, desc: &MirrorDesc) -> Result<ClipInfo, String> {
     // Re-solving a shorter leg can clamp its reach. A second reflection
     // must recover the original solved clip, not the clamped trajectory.
     if let Some(rig) = rig {
-        assets.solved.insert(h, rig);
+        assets.worn.insert(h, rig);
         assets
             .mirrored
             .insert((h, skeleton_h), clip_info(clip_h, &clip));

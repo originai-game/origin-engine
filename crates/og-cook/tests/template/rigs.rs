@@ -302,7 +302,7 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
     let before = bundle.load_animation("base/models/strider").unwrap();
     write(
         model,
-        &import.replace("libraries:", "footIkByClip:{walk:false},mirrors:[{clip:'walk',name:'walkMirror'},{clip:'run',name:'runMirror'}],libraries:"),
+        &import.replace("libraries:", "mirrors:[{clip:'walk',name:'walkMirror'},{clip:'run',name:'runMirror'}],libraries:"),
     );
     let report = cook_project(&root, &options).unwrap();
     assert!(report.ok(), "{:?}", report.errors());
@@ -310,19 +310,11 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
         .unwrap()
         .load_animation("base/models/strider")
         .unwrap();
-    assert_ne!(before.clip("walk").unwrap(), after.clip("walk").unwrap());
+    assert_eq!(before.clip("walk").unwrap(), after.clip("walk").unwrap());
     assert_eq!(before.clip("run").unwrap(), after.clip("run").unwrap());
     let map = changed.map(&after.skeleton).unwrap();
-    for (name, expected) in [
-        (
-            "walkMirror",
-            og_anim::mirror(&after.skeleton, after.clip("walk").unwrap()),
-        ),
-        (
-            "runMirror",
-            og_anim::mirror_with_foot_ik(&after.skeleton, after.clip("run").unwrap(), &map),
-        ),
-    ] {
+    for (name, from) in [("walkMirror", "walk"), ("runMirror", "run")] {
+        let expected = og_anim::mirror(&after.skeleton, after.clip(from).unwrap(), &map);
         let pose = |clip: &og_anim::ClipAsset, time| {
             let s = &after.skeleton;
             let mut p = og_anim::Pose::rest(s);
@@ -348,12 +340,6 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
             }
         }
     }
-    write(
-        model,
-        &import.replace("libraries:", "footIkByClip:{missing:false},libraries:"),
-    );
-    let report = cook_project(&root, &options).unwrap();
-    assert!(format!("{:?}", report.errors()).contains("footIkByClip: 'missing'"));
     write(model, &import);
     for (from, to, expected) in [
         ("'mixamo'", "'unknown'", "scheme"),

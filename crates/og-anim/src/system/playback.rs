@@ -9,7 +9,7 @@ use super::*;
 fn phase_leaf<'a>(
     handle: u64,
     clip: &'a ClipAsset,
-    binding: &'a [u32],
+    binding: &'a Binding,
     looping: bool,
     before: Phase,
     after: Phase,
@@ -168,7 +168,7 @@ pub(super) fn eval_graph(
                 };
                 let c = pre.clip(clip).ok_or_else(|| missing(e, "clip", clip))?;
                 let b = pre.binding(clip).ok_or_else(|| missing(e, "clip", clip))?;
-                let (c, b): (&ClipAsset, &[u32]) = match mirrored {
+                let (c, b): (&ClipAsset, &Binding) = match mirrored {
                     Some(m) => (&m.0, &m.1),
                     None => (c, b),
                 };

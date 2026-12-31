@@ -2,7 +2,7 @@ import { og } from "./index.ts";
 import { math, quat, vec3 } from "./math.ts";
 import { refused } from "./runtime/result.ts";
 
-export const playGroup: typeof og.anim.playGroup = (world, { actors, position, heading, footIk, loop = false }) => {
+export const playGroup: typeof og.anim.playGroup = (world, { actors, position, heading, loop = false }) => {
   if (!actors.length || new Set(actors.map(a => a.actor)).size !== actors.length)
     return refused("og.anim.playGroup needs distinct actors, lead first");
   if (![heading, position.x, position.y, position.z].every(Number.isFinite))
@@ -22,7 +22,7 @@ export const playGroup: typeof og.anim.playGroup = (world, { actors, position, h
     if (!body.ok) return body;
     const hips = body.value.bones.find(b => b.bone === "hips");
     if (hips?.joint == null) return refused(`og.anim.playGroup: no hip joint for '${id}'`);
-    const clip = og.anim.libraryClip(world, { id, target: asset, footIk });
+    const clip = og.anim.libraryClip(world, { id, target: asset });
     if (!clip.ok) return clip;
     const p = clip.value.placement;
     if (!p) return refused(`og.anim.playGroup: '${id}' has no recorded placement`);
@@ -53,42 +53,146 @@ export const playGroup: typeof og.anim.playGroup = (world, { actors, position, h
   return { ok: true, value: parts.map(p => p.clip) };
 };
 
-export const stride: typeof og.anim.stride = (idle, first, walk, run) => {
-  const speed = (clip: typeof walk) => {
-    const v = clip.placement?.velocity;
+/** The base layer's states, in the order the graph numbers them. */
+const STATES = ["still", "start", "move", "stopLeft", "stopRight", "turnLeft", "turnRight"] as const;
+const [STILL, START, MOVE] = [0, 1, 2];
+/** How long the recorded turn still moves the body while it fades into the walk, seconds. */
+const TURN_OUT = 0.14;
+
+export const stride: typeof og.anim.stride = (clips, { walk = 1.4, run = 3.6 } = {}) => {
+  const speed = (name: keyof typeof clips) => {
+    const v = clips[name].placement?.velocity;
     return v ? Math.hypot(v.x, v.z) : 0;
   };
-  const starting = speed(first), walking = speed(walk), running = speed(run);
-  if (!(starting > 0 && walking > 0 && running > walking && Number.isFinite(starting + running)))
-    throw new RangeError("stride needs a first step with a placement speed, and increasing walk and run placement speeds");
-  const moving = [{ param: "speed", op: "gt", value: 0 }] as const;
-  const stopped = [{ param: "speed", op: "le", value: 0 }] as const;
+  const [starting, walking, running] = [speed("start"), speed("walk"), speed("run")];
+  if (!(starting > 0 && walking > 0 && running > 0))
+    throw new RangeError("og.anim.stride needs a start, a walk and a run with a placement speed");
+  if (!(walk > 0 && run > walk && Number.isFinite(run)))
+    throw new RangeError("og.anim.stride needs a positive walk pace and a faster run pace");
+  const is = (param: string, op: "gt" | "le" | "lt", value = 0) => ({ param, op, value });
+  const play = (name: keyof typeof clips, rest: { looping?: boolean; speed?: number; mirror?: boolean } = {}) =>
+    ({ kind: "clip", clip: clips[name].name, ...rest }) as const;
   return {
-    clips: [idle, first, walk, run], params: ["speed"],
+    clips: [clips.still, clips.start, clips.walk, clips.run, clips.stop, clips.turnLeft, clips.turnRight],
+    params: ["speed", "stop", "turn", "ahead", "go"],
     motions: {
-      idle: { kind: "clip", clip: idle.name },
-      first: { kind: "clip", clip: first.name, looping: false },
-      walk: { kind: "clip", clip: walk.name },
-      run: { kind: "clip", clip: run.name },
+      still: play("still"),
+      start: play("start", { looping: false }),
+      walk: play("walk", { speed: walk / walking }),
+      run: play("run", { speed: run / running }),
+      stopLeft: play("stop", { looping: false, speed: 1.5, mirror: true }),
+      stopRight: play("stop", { looping: false, speed: 1.5 }),
+      turnLeft: play("turnLeft", { looping: false, speed: 1.3 }),
+      turnRight: play("turnRight", { looping: false, speed: 1.3 }),
       travel: { kind: "blend1d", param: "speed", children: [
-        { motion: "idle", threshold: 0 }, { motion: "walk", threshold: walking }, { motion: "run", threshold: running },
+        { motion: "still", threshold: 0 }, { motion: "walk", threshold: walk }, { motion: "run", threshold: run },
       ] },
       // One child, so the step plays as far as the body has really moved.
-      launch: { kind: "blend1d", param: "speed", children: [{ motion: "first", threshold: starting }] },
+      launch: { kind: "blend1d", param: "speed", children: [{ motion: "start", threshold: starting }] },
     },
-    layers: [{ name: "base", entry: "idle", states: [
-      { name: "idle", motion: "idle" }, { name: "first", motion: "launch", gait: true },
-      { name: "move", motion: "travel", gait: true, sync: "stride" },
-    ], transitions: [
-      { from: "idle", to: "first", conditions: moving, fade: 0.1 },
-      // Taken while a stride still fades out: it goes on instead of starting over.
-      { from: "idle", to: "move", conditions: moving, fade: 0.18 },
-      { from: "first", to: "idle", conditions: stopped, fade: 0.18 },
-      { from: "first", to: "move", exit: 1, fade: 0.08 },
-      { from: "move", to: "idle", conditions: stopped, fade: 0.18 },
+    layers: [{ name: "base", entry: "still", states: STATES.map(name =>
+      name === "start" ? { name, motion: "launch", gait: true }
+        : name === "move" ? { name, motion: "travel", gait: true, sync: "stride" }
+          : { name, motion: name }), transitions: [
+      { from: "still", to: "turnLeft", conditions: [is("turn", "gt")], fade: 0.15 },
+      { from: "still", to: "turnRight", conditions: [is("turn", "lt")], fade: 0.15 },
+      { from: "still", to: "start", conditions: [is("speed", "gt")], fade: 0.12 },
+      { from: "start", to: "move", exit: 1, fade: 0.1 },
+      ...["turnLeft", "turnRight"].map(from => ({ from, to: "move", exit: 1, fade: 0.12 })),
+      ...["start", "move"].flatMap(from => [
+        { from, to: "stopLeft", conditions: [is("stop", "gt")], fade: 0.16 },
+        { from, to: "stopRight", conditions: [is("stop", "lt")], fade: 0.16 },
+        // Driven by speed alone, it still comes to stand.
+        { from, to: "still", conditions: [is("speed", "le")], fade: 0.18 },
+      ]),
+      ...["stopLeft", "stopRight"].flatMap(from => [
+        { from, to: "start", conditions: [is("go", "gt")], fade: 0.15 },
+        { from, to: "still", exit: 1, fade: 0.3 },
+      ]),
     ] }],
   };
 };
+
+type Joints = { hips: number; left: number; right: number };
+const joints = new WeakMap<object, Map<number, Joints>>();
+
+/** The hips' place in the skin and the feet's nodes, looked up once for a skeleton. */
+function person(world: Parameters<typeof og.anim.travel>[0], { asset, skin }: { asset: number; skin: number }) {
+  let known = joints.get(world);
+  if (!known) joints.set(world, known = new Map());
+  const found = known.get(asset);
+  if (found) return { ok: true, value: found } as const;
+  const body = og.anim.humanoid(world, { skeleton: asset as never, skin });
+  if (!body.ok) return body;
+  const bone = (name: string) => body.value.bones.find(b => b.bone === name);
+  const [hips, left, right] = [bone("hips")?.joint, bone("leftFoot")?.nodeIndex, bone("rightFoot")?.nodeIndex];
+  if (hips == null || left == null || right == null)
+    return refused("og.anim.travel needs a person: a skeleton with hips and two feet");
+  const value = { hips, left, right };
+  known.set(asset, value);
+  return { ok: true, value } as const;
+}
+
+export const travel: typeof og.anim.travel = (world, actor, { heading, velocity, dt, acceleration = 8, scale = 1 }) => {
+  if (![heading, velocity.x, velocity.z, dt, acceleration, scale].every(Number.isFinite) || !(scale > 0))
+    return refused("og.anim.travel needs finite numbers and a positive scale");
+  const graph = world.get(actor, og.AnimationGraph);
+  if (!graph.ok) return graph;
+  const skeleton = world.get(actor, og.Skeleton);
+  if (!skeleton.ok) return skeleton;
+  const body = person(world, skeleton.value);
+  if (!body.ok) return body;
+  const { state, stateTime, params } = graph.value;
+  let [speed = 0, , turn = 0] = params;
+  const before = params[3] ?? 0;
+  const wanted = Math.hypot(velocity.x, velocity.z) / scale;
+  const aside = wanted > 0 ? wrap(math.atan2(velocity.x, velocity.z) - heading) : 0;
+  const move = (heading: number, speed: number) =>
+    ({ ok: true, value: { heading, velocity: { x: speed * math.sin(heading), y: 0, z: speed * math.cos(heading) } } }) as const;
+  const set = (values: Record<string, number>) => og.anim.setParams(world, actor, { stop: 0, turn: 0, ahead: 0, go: Number(wanted > 0), ...values });
+
+  if (turn !== 0) {
+    const { rootDelta, rootYawDelta } = skeleton.value;
+    const gone = dt > 0 ? Math.hypot(rootDelta.x, rootDelta.z) / dt : 0;
+    if (state !== MOVE || stateTime < TURN_OUT) {
+      const done = set({ turn, speed: wanted || speed });
+      if (!done.ok) return done;
+      return { ok: true, value: {
+        heading: heading + rootYawDelta,
+        velocity: dt > 0 ? { x: rootDelta.x / dt, y: 0, z: rootDelta.z / dt } : { x: 0, y: 0, z: 0 },
+      } };
+    }
+    const held = world.set(actor, og.Skeleton, { rootMotion: "off" });
+    if (!held.ok) return held;
+    speed = gone / scale;
+  } else if (state === STILL && wanted > 0 && speed === 0 && Math.abs(aside) > Math.PI / 4) {
+    turn = Math.sign(aside);
+    const led = world.set(actor, og.Skeleton, { rootMotion: "planar", rootMotionMode: "report", rootJoint: body.value.hips });
+    if (!led.ok) return led;
+    const done = set({ turn, speed: 0 });
+    return done.ok ? move(heading, 0) : done;
+  }
+
+  // Within a walk's speed of standing, the recorded stop takes over.
+  const stopping = wanted === 0 && speed > 0 && speed <= 1.5;
+  const step = Math.max(0, dt) * Math.max(0, stopping ? Math.min(acceleration, 4.5) : acceleration) / scale;
+  let ahead = 0, stop = 0;
+  if (stopping && (state === START || state === MOVE)) {
+    const at = [body.value.left, body.value.right].map(node => og.anim.getNodeMatrix(world, actor, node));
+    const [left, right] = at;
+    if (!left!.ok) return left!;
+    if (!right!.ok) return right!;
+    ahead = left!.value.elements[14]! - right!.value.elements[14]! || 1e-6;
+    // The foot that will be in front in a tenth of a second lands the stop.
+    if (before !== 0 && dt > 0) stop = ahead + (ahead - before) / dt * 0.1 > 0 ? 1 : -1;
+  }
+  speed = Math.max(speed - step, Math.min(speed + step, wanted));
+  const yaw = heading + Math.max(-2.4 * dt, Math.min(2.4 * dt, aside));
+  const done = set({ speed, stop, ahead });
+  return done.ok ? move(yaw, speed * scale) : done;
+};
+
+const wrap = (angle: number) => angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
 
 export const gaitSpeed: typeof og.anim.gaitSpeed = (previous, velocity, dt, acceleration = 8, scale = 1) => {
   if (!(scale > 0)) throw new RangeError("gaitSpeed requires a positive character scale");

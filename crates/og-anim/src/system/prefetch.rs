@@ -8,14 +8,13 @@
 //! inside `og_lanes`.
 
 use super::*;
-use crate::pose::sample;
 
 /// Cached pre-resolved `Arc`s for one `(skeleton, graph, mesh)` pair, built once
 /// and shared across all entities and ticks until an asset is invalidated.
 #[derive(Default)]
 pub(super) struct BoundGraph {
     pub clips: IdMap<u64, Arc<ClipAsset>>,
-    pub bindings: IdMap<u64, Arc<Vec<u32>>>,
+    pub bindings: IdMap<u64, Arc<Binding>>,
     pub mirrors: IdMap<u64, std::result::Result<Mirrored, String>>,
     pub masks: Vec<Option<Arc<Vec<f32>>>>,
     pub references: BTreeMap<(u64, bool), Arc<Pose>>,
@@ -94,8 +93,8 @@ impl BoundGraph {
                         out.mirrors.get(&clip).and_then(|res| {
                             let m = res.as_ref().ok()?;
                             Some(sh.reference(skeleton_handle, (clip, true), mesh, || {
-                                let mut pose = Pose::rest(asset);
-                                sample(asset, &m.0, &m.1, 0.0, mesh, &mut pose);
+                                let mut pose = Pose::empty();
+                                m.1.pose(asset, &m.0, 0.0, mesh, &mut pose);
                                 pose
                             }))
                         })
@@ -105,8 +104,8 @@ impl BoundGraph {
                             .zip(out.bindings.get(&clip))
                             .map(|(c, b)| {
                                 sh.reference(skeleton_handle, (clip, false), mesh, || {
-                                    let mut pose = Pose::rest(asset);
-                                    sample(asset, c, b, 0.0, mesh, &mut pose);
+                                    let mut pose = Pose::empty();
+                                    b.pose(asset, c, 0.0, mesh, &mut pose);
                                     pose
                                 })
                             })
@@ -149,7 +148,7 @@ impl BoundGraph {
     }
 }
 
-type PlayerClipEntry = (u64, Option<Arc<ClipAsset>>, Option<Arc<Vec<u32>>>);
+type PlayerClipEntry = (u64, Option<Arc<ClipAsset>>, Option<Arc<Binding>>);
 
 /// Pre-resolved `Arc`s for one skeleton entity's tick evaluation (0 heap
 /// allocations per entity once the `(skeleton, graph, mesh)` pair is cached).
@@ -222,15 +221,15 @@ impl Prefetched {
             .and_then(|bg| bg.clips.get(&h).map(Arc::as_ref))
     }
 
-    pub(super) fn binding(&self, h: u64) -> Option<&[u32]> {
+    pub(super) fn binding(&self, h: u64) -> Option<&Binding> {
         for (ch, _, b) in &self.player_clips[..self.player_len] {
             if *ch == h {
-                return b.as_deref().map(Vec::as_slice);
+                return b.as_deref();
             }
         }
         self.graph
             .as_ref()
-            .and_then(|bg| bg.bindings.get(&h).map(|b| b.as_slice()))
+            .and_then(|bg| bg.bindings.get(&h).map(Arc::as_ref))
     }
 
     pub(super) fn mirrored(&self, h: u64) -> Result<Option<&Mirrored>> {

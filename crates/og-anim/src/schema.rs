@@ -24,6 +24,10 @@ pub const ROOT_MOTION_OFF: u32 = 0;
 pub const ROOT_MOTION_PLANAR: u32 = 1;
 /// `Skeleton.rootMotion`: the root's whole translation and rotation move the entity's Transform.
 pub const ROOT_MOTION_FULL: u32 = 2;
+/// `rootMotionMode`: extracted motion goes to the CharacterController.
+pub const ROOT_MOTION_CONTROLLER: u32 = 1;
+/// `rootMotionMode`: extracted motion is only written to `rootDelta`.
+pub const ROOT_MOTION_REPORT: u32 = 2;
 
 /// A posed skeleton: the entity is drawn skinned by the joint palette the
 /// animation system writes each tick. The pose itself (every node's local

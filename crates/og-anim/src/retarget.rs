@@ -16,11 +16,8 @@
 //!   correction that turns the target's rest bone direction onto the
 //!   source's (so a T-posed rig plays an A-posed rig's clip); the target
 //!   keeps its own bone lengths; the hips travel by the source's travel
-//!   scaled by the ratio of leg heights (root motion preserved, hip height
-//!   scaled); and, with `foot_ik`, each leg is solved (two bones, the
-//!   knee's bend plane kept) so the foot lands where the source's foot,
-//!   scaled the same way, does: a planted source foot stays planted on the
-//!   target's ground.
+//!   scaled by the ratio of leg lengths (root motion preserved, hip height
+//!   scaled). No joint is solved: the legs bend as the recording's do.
 //!
 //! The cook uses it for a model's `animation { library … }` (clips of an
 //! animation library glTF written into the model's `#anim` blob) and the
@@ -28,12 +25,14 @@
 //! `+ - * /` and `sqrt` on f32, in node order.
 
 mod detect;
+mod hands;
 mod limits;
 mod motion;
 
+use motion::parent_model;
 pub use motion::{
     FootPlants, PLANT_HEIGHT, PreparedRetarget, RetargetOptions, Retargeted, mirror, mirror_name,
-    mirror_pairs, mirror_with_foot_ik, retarget,
+    retarget,
 };
 pub(crate) use motion::{TwistBone, share_twist, twist_bones};
 
@@ -637,22 +636,6 @@ pub struct HumanRest {
 }
 
 impl HumanoidMap {
-    // Where a leg stands: ahead and behind, a step is measured from the hip,
-    // because an ankle modelled behind it is part of the bind pose and would
-    // set every step back. `spread` keeps the bind pose's distance sideways.
-    // The height is the rig's own ground calibration.
-    fn stance_origin(&self, rest: &[Trs], side: usize, pelvis: Quat, spread: bool) -> Vec3 {
-        let at = |b: usize| rest[self.nodes[b] as usize].translation;
-        let hip = at(HIPS) + pelvis * (at(LEG[side]) - at(HIPS));
-        let across = (at(LEG[0]) - at(LEG[1])).with_y(0.).normalize_or_zero();
-        let aside = if spread {
-            across * (at(LEG[side] + 2) - hip).dot(across)
-        } else {
-            Vec3::ZERO
-        };
-        (hip + aside).with_y(motion::foot_y(rest, self, side))
-    }
-
     fn palm(&self, rest: &[Trs], hand: usize) -> Option<Vec3> {
         let side = ARM.iter().position(|a| a + 3 == hand)?;
         let base = FINGERS[side];

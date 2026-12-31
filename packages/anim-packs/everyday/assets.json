@@ -1,0 +1,19 @@
+{
+  "libraries": {
+    "walk": {
+      "sha256": "d3b66eb748424ff02b1402f7b195341cd8557af7ae93f73cf6328f1bdb12ec48",
+      "variants": { "in-place": "walk.glb" },
+      "categories": {
+        "idle": ["still"],
+        "locomotion": ["start", "stop", "turnLeft", "turnRight", "walk"]
+      }
+    },
+    "run": {
+      "sha256": "87e99be51a467115745251aa39d0248967df601152b9f30eb7b257d5231cbad9",
+      "variants": { "in-place": "run.glb" },
+      "categories": {
+        "locomotion": ["run"]
+      }
+    }
+  }
+}

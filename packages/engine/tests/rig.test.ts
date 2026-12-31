@@ -81,7 +81,7 @@ test("a library pair turns in the lead's frame and uses the lead's legs for spac
         must(w.insert(actor, og.Skeleton, { asset: must(og.load.animation(w, `base/${model}`)).skeleton }));
         return { actor, id: i ? "base/pair#run" : "base/pair#walk" };
       });
-      must(og.anim.playGroup(w, { actors, position: { x: 4, y: 0, z: 7 }, heading: Math.PI / 3, footIk: false }));
+      must(og.anim.playGroup(w, { actors, position: { x: 4, y: 0, z: 7 }, heading: Math.PI / 3 }));
       const partner = must(w.get(actors[1]!.actor, og.Transform));
       // Lead faces +X. Leg lengths: source 0.90, lead 1.14, partner 0.62 metres.
       expect(partner.position.x).toBeCloseTo(4 - 2 * 1.14 / 0.9, 5);
@@ -93,71 +93,71 @@ test("a library pair turns in the lead's frame and uses the lead's legs for spac
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test("the everyday stride keeps planted feet still through takeoffs, a hard restart and a turn", () => {
+test("og.anim.travel walks, stops and turns a person with still feet and level hips", () => {
   const root = testTempDir("stride-");
-  const repo = fileURLToPath(new URL("../../../", import.meta.url));
-  const pack = join(repo, "packages/anim-packs/100style"), content = join(root, "content/anim/100style");
+  const pack = fileURLToPath(new URL("../../anim-packs/everyday", import.meta.url));
   try {
-    for (const dir of ["assets/anim/100style", "content/anim/100style", "src"]) mkdirSync(join(root, dir), { recursive: true });
+    for (const dir of ["assets/anim/everyday", "content/anim/everyday", "src"]) mkdirSync(join(root, dir), { recursive: true });
     writeFileSync(join(root, "src/main.ts"), "export {};");
     writeFileSync(join(root, "og-project.json"), '{"engine":"0.1.1"}');
     writeFileSync(join(root, "project.ts"), `import { defineProject } from "@origingame/engine/author"; export default defineProject({ name: "Stride", id: "stride", entry: "src/main.ts" });`);
-    copyFileSync(join(pack, "everyday.glb"), join(root, "assets/anim/100style/everyday.glb"));
-    for (const file of ["everyday.ts", "rig.ts"]) copyFileSync(join(pack, "content", file), join(content, file));
-    // A body with real shoes: a stick figure's toe joint tells little of where its sole rests.
+    for (const name of ["walk", "run"]) {
+      copyFileSync(join(pack, `${name}.glb`), join(root, `assets/anim/everyday/${name}.glb`));
+      copyFileSync(join(pack, `content/${name}.ts`), join(root, `content/anim/everyday/${name}.ts`));
+    }
     writeFileSync(join(root, "content/woman.ts"), `import { file } from "@origingame/engine/author"; export default file.model({ kind: "geometry", desc: { items: [
       { name: "cloth", input: { kind: "material", desc: {} } },
       { name: "woman", input: { kind: "human", desc: { height: 1.6, sex: 1, suit: {}, materials: { suit: "cloth" } } } },
     ] } });`);
     cookProject(root, root);
-    // Seconds from which each speed is asked for: straight into a run, down
-    // to a walk, a 67 ms stop and off again, a rest, then a turning start.
-    const plan = [[0, 0], [0.5, 3.6], [1.6, 1.4], [2.5, 0], [2.567, 1.4], [4, 0], [5.3, 1.4], [6.8, 1.4]] as const;
-    for (const tick of [30, 60]) {
-      const engine = must(createEngine(og.game({ tick }) as unknown as GameToken, { root }));
-      try {
-        const w = engine.world;
-        const ground = must(w.spawn({ position: { x: 0, y: -0.25, z: 0 } }));
-        must(w.insert(ground, og.Collider, { shape: "box", size: { x: 100, y: 0.5, z: 100 } }));
-        const { skeleton, nodes } = must(og.load.animation(w, "base/woman"));
-        const [idle, first, walk, run] = ["still", "first", "walk", "run"].map(name =>
-          must(og.anim.libraryClip(w, { id: `base/anim/100style/everyday#${name}`, target: skeleton, footIk: true })));
-        const actor = must(w.spawn({ name: "walker" }));
-        must(w.insert(actor, og.Skeleton, { asset: skeleton }));
-        must(w.insert(actor, og.AnimationGraph, { asset: must(og.anim.graph(w, og.anim.stride(idle!, first!, walk!, run!))) }));
-        const bones = must(og.anim.humanoid(w, { skeleton })).bones;
-        const node = (bone: string) => bones.find(b => b.bone === bone)!.node;
-        // The automatic locks' own values, spelled out to read `locked` back.
-        const feet = ["left", "right"].map(side => {
-          const lock = must(w.spawn({ parent: actor }));
-          must(w.insert(lock, og.FootLock, { skeleton: actor, bone: node(side + "Foot"), pelvisDrop: 0.06, maxPlantSpeed: 1.4, maxDistance: 0.55, release: 0.2 }));
-          return { lock, toe: nodes.indexOf(node(side + "Toes")), last: null as null | { x: number; z: number } };
+    // From each second on, the speed and the heading asked for.
+    const plan = [[0, 0, 0], [0.5, 1.4, 0], [3, 3.6, 0], [5, 0, 0], [7, 1.4, Math.PI / 2], [10, 0, Math.PI / 2]] as const;
+    const engine = must(createEngine(og.game({ tick: 60 }) as unknown as GameToken, { root }));
+    try {
+      const w = engine.world;
+      const ground = must(w.spawn({ position: { x: 0, y: -0.25, z: 0 } }));
+      must(w.insert(ground, og.Collider, { shape: "box", size: { x: 100, y: 0.5, z: 100 } }));
+      const { skeleton } = must(og.load.animation(w, "base/woman"));
+      const clip = (id: string) => must(og.anim.libraryClip(w, { id: `base/anim/everyday/${id}`, target: skeleton }));
+      const actor = must(w.spawn({ name: "walker" }));
+      must(w.insert(actor, og.Skeleton, { asset: skeleton }));
+      must(w.insert(actor, og.AnimationGraph, { asset: must(og.anim.graph(w, og.anim.stride({
+        still: clip("walk#still"), start: clip("walk#start"), walk: clip("walk#walk"), run: clip("run#run"),
+        stop: clip("walk#stop"), turnLeft: clip("walk#turnLeft"), turnRight: clip("walk#turnRight"),
+      }))) }));
+      const bones = must(og.anim.humanoid(w, { skeleton })).bones;
+      const node = (bone: string) => bones.find(b => b.bone === bone)!.nodeIndex;
+      const states = new Set<string>();
+      let last: { x: number; z: number }[] = [];
+      for (let i = 1; i <= 12 * 60; i++) {
+        const t = i / 60, [, speed, way] = plan.filter(p => t >= p[0]).at(-1)!;
+        const at = must(w.get(actor, og.Transform));
+        const { heading, velocity } = must(og.anim.travel(w, actor, {
+          heading: og.transform.heading(at.quaternion), velocity: { x: speed * Math.sin(way), y: 0, z: speed * Math.cos(way) }, dt: 1 / 60,
+        }));
+        const position = { x: at.position.x + velocity.x / 60, y: 0, z: at.position.z + velocity.z / 60 };
+        must(w.set(actor, og.Transform, { position, quaternion: og.transform.fromHeading(heading) }));
+        must(engine.advance(1));
+        states.add(must(og.anim.stateName(w, actor))!);
+        const hips = must(og.anim.getNodeMatrix(w, actor, node("hips"))).elements;
+        expect(hips[13]! / bones[0]!.restPosition.y, `hips at ${t} s`).toBeGreaterThan(0.93);
+        const toes = ["left", "right"].map(side => {
+          const e = must(og.anim.getNodeMatrix(w, actor, node(`${side}Toes`))).elements;
+          return { x: position.x + e[12]! * Math.cos(heading) + e[14]! * Math.sin(heading), z: position.z + e[14]! * Math.cos(heading) - e[12]! * Math.sin(heading) };
         });
-        const slips: number[] = [];
-        let speed = 0, x = 0, z = 0;
-        for (let i = 1; i <= plan.at(-1)![0] * tick; i++) {
-          const t = i / tick, target = plan.filter(p => t >= p[0]).at(-1)![1];
-          speed = og.anim.gaitSpeed(speed, { x: 0, y: 0, z: target }, 1 / tick);
-          const yaw = Math.PI / 2 * Math.min(1, Math.max(0, (t - 5.4) / 0.75));
-          x += speed * Math.sin(yaw) / tick;
-          z += speed * Math.cos(yaw) / tick;
-          must(w.set(actor, og.Transform, { position: { x, y: 0, z }, quaternion: og.transform.fromHeading(yaw) }));
-          must(og.anim.setParams(w, actor, { speed }));
-          must(engine.advance(1));
-          for (const foot of feet) {
-            const e = must(og.anim.getNodeMatrix(w, actor, foot.toe)).elements;
-            const at = { x: x + e[12]! * Math.cos(yaw) + e[14]! * Math.sin(yaw), z: z + e[14]! * Math.cos(yaw) - e[12]! * Math.sin(yaw) };
-            const held = must(w.get(foot.lock, og.FootLock)).locked;
-            if (held && foot.last) slips.push(Math.hypot(at.x - foot.last.x, at.z - foot.last.z) * 1000);
-            foot.last = held ? at : null;
-          }
+        // In a steady walk and run one shoe or none carries: the stiller.
+        if ((t > 2 && t < 3) || (t > 9 && t < 10)) {
+          const slip = toes.map((p, k) => Math.hypot(p.x - last[k]!.x, p.z - last[k]!.z) * 1000);
+          expect(Math.min(...slip), `a shoe stands at ${t} s, mm a tick`).toBeLessThan(5);
         }
-        slips.sort((a, b) => a - b);
-        expect(slips.length).toBeGreaterThan(tick * 3);
-        expect(slips[Math.ceil(slips.length * 0.95) - 1], `P95 at ${tick} Hz, mm a tick`).toBeLessThan(5);
-        expect(slips.at(-1), `peak at ${tick} Hz, mm a tick`).toBeLessThan(15);
-      } finally { engine.destroy(); }
-    }
+        last = toes;
+      }
+      expect([...states]).toEqual(["still", "start", "move", expect.stringMatching(/^stop/), "turnLeft", expect.stringMatching(/^stop/)].slice(0, states.size));
+      expect(states.has("turnLeft")).toBe(true);
+      const end = must(w.get(actor, og.Transform));
+      expect(og.transform.heading(end.quaternion)).toBeCloseTo(Math.PI / 2, 2);
+      expect(must(og.anim.stateName(w, actor))).toBe("still");
+    } finally { engine.destroy(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 60_000);
 

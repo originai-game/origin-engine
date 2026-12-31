@@ -46,9 +46,9 @@ export default og.game({tick:hz,seed:1,systems:[drive,cam],start(w){
   const id='base/models/'+key,dst=ok(og.load.animation(w,id)),e=ok(w.instantiate(ok(og.load.gltf(w,id)),{name:key})),off=key==='man'?-.6:.6;
   ok(w.insert(e,og.Skeleton,{asset:dst.skeleton,rootMotion:'off',rootJoint:ok(og.anim.humanoid(w,{skeleton:dst.skeleton})).bones.find((b:any)=>b.bone==='hips').joint}));ok(w.set(e,og.Transform,{position:{x:side?0:off,y:0,z:side?off*1.4:0}}));
   const bones=ok(og.anim.humanoid(w,{skeleton:dst.skeleton})).bones.slice(0,22);
-  const clip=(n:string)=>ok(og.anim.libraryClip(w,{id:'base/anim/100style/everyday#'+n,target:dst.skeleton,footIk:false}));
-  if(SOLO){const c=ok(og.anim.libraryClip(w,{id:'base/anim/booca/runs#'+SOLO,target:dst.skeleton,footIk:false}));ok(w.set(e,og.Skeleton,{rootMotion:'planar'}));ok(w.insert(e,og.AnimationPlayer,{clip:c.clip,loop:false,fade:0}));bodies.push({e,key,off,k:1,speed:0,yaw:0,state:'idle',t:0,feet:[],idx:[0],turnFrom:0,fore:0,left:0,was:{x:0,z:0},taps:[]});continue}
-  const idle=clip('still'),start=clip('start'),walk=clip(WALK),run=RUN?ok(og.anim.libraryClip(w,{id:'base/anim/booca/runs#'+RUN,target:dst.skeleton,footIk:false})):clip('run'),stop=clip('stop'),turn=clip('turn'),v=(c:any)=>Math.hypot(c.placement.velocity.x,c.placement.velocity.z);
+  const clip=(n:string)=>ok(og.anim.libraryClip(w,{id:'base/anim/100style/everyday#'+n,target:dst.skeleton}));
+  if(SOLO){const c=ok(og.anim.libraryClip(w,{id:'base/anim/booca/runs#'+SOLO,target:dst.skeleton}));ok(w.set(e,og.Skeleton,{rootMotion:'planar'}));ok(w.insert(e,og.AnimationPlayer,{clip:c.clip,loop:false,fade:0}));bodies.push({e,key,off,k:1,speed:0,yaw:0,state:'idle',t:0,feet:[],idx:[0],turnFrom:0,fore:0,left:0,was:{x:0,z:0},taps:[]});continue}
+  const idle=clip('still'),start=clip('start'),walk=clip(WALK),run=RUN?ok(og.anim.libraryClip(w,{id:'base/anim/booca/runs#'+RUN,target:dst.skeleton})):clip('run'),stop=clip('stop'),turn=clip('turn'),v=(c:any)=>Math.hypot(c.placement.velocity.x,c.placement.velocity.z);
   if(PROBE)console.log('RATE '+JSON.stringify([key,'walk',v(walk),1.4/v(walk),'run',v(run),3.6/v(run),'start',v(start)*start.duration,'bones',bones.map((b:any)=>b.bone)]));
   const is=(param:string,op:string,value:number)=>({param,op,value});
   const asset=ok(og.anim.graph(w,{clips:[idle,start,walk,run,stop,turn],params:['speed','go','stop','turn'],motions:{
