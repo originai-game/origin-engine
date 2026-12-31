@@ -140,9 +140,14 @@ impl Renderer {
         let skipped = crate::deferred::skipped_now() > 0;
         if skipped {
             self.shadows.shadow_cache.forget_layers();
-            // The meter may have seen a partial scene, or the adapt pass
-            // never wrote its slot. Meter the next complete frame afresh.
-            self.post.forget_exposure();
+            // Before the first whole frame the meter may have seen a partial
+            // scene, or the adapt pass never wrote its slot: the next frame
+            // meters afresh. In play the exposure goes on: with it would go
+            // the scale the frame's image is stored in, which the next one's
+            // reflections and bounced light read it by.
+            if self.awaiting_display || scene.frame.prepare_scripted {
+                self.post.forget_exposure();
+            }
         }
         // The shelter and ground height maps hold what they were drawn
         // from once the frame that drew them is submitted, and nothing
