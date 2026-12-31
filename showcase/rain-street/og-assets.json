@@ -386,8 +386,8 @@
     },
     {
       "path": "assets/textures/asphalt-n.png",
-      "sha256": "1e5f4b93dfe5f3a74b4a565bb96f6328b469b2a80c2558225d10cbef33556a0e",
-      "size": 2101726,
+      "sha256": "ef3b310a9f824f3a516b37ae9240d7cd4898344f9866f2b54a90853a38b939fc",
+      "size": 2102108,
       "visibility": "public",
       "source": "tools/surfaces.ts (og.procgen.surface)"
     },
@@ -407,8 +407,8 @@
     },
     {
       "path": "assets/textures/concrete-n.png",
-      "sha256": "33183e878796ce5d9d0a8d59889d770f307a4d27be2a7f3d259adf2b9fc15176",
-      "size": 1563065,
+      "sha256": "3683cb3c669eeb4d6e2822fc09e71fb0191e02432282d1d5a6f9464deaa5de44",
+      "size": 1563920,
       "visibility": "public",
       "source": "tools/surfaces.ts (og.procgen.surface)"
     },
@@ -659,8 +659,8 @@
     },
     {
       "path": "assets/textures/wood-n.png",
-      "sha256": "c1af3f2a0b3e3360376bb0928452dff73288d5ac3d2c94155d0e62a7043b2251",
-      "size": 581255,
+      "sha256": "445440c46e80255013bec4da403f15f3151c773644bbf5e3d7232f7565f604a1",
+      "size": 581238,
       "visibility": "public",
       "source": "tools/surfaces.ts (og.procgen.surface)"
     },
