@@ -43,21 +43,9 @@ pub(super) fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<Gait> {
     })
 }
 
-/// Whether the base layer strides, or stands in the pose its gait stands in:
-/// a foot let go as the stop has faded out would jump to the clip's.
-pub(super) fn walks(w: &Work, asset: &GraphAsset) -> bool {
-    let states = &asset.layers[0].states;
-    let standing = |motion: usize| {
-        states.iter().filter(|s| s.gait).any(|s| {
-            matches!(&asset.nodes[s.motion].motion, Motion::Blend1D { children, .. }
-                if children.first() == Some(&(0., motion)))
-        })
-    };
-    let now = w.state.graph.layers.first().map(|l| l.state as usize);
-    gait_speed(w, asset).is_some()
-        || now
-            .and_then(|i| states.get(i))
-            .is_some_and(|s| standing(s.motion))
+/// Whether the base layer is a walker's: one of its states strides.
+pub(super) fn walks(asset: &GraphAsset) -> bool {
+    asset.layers[0].states.iter().any(|s| s.gait)
 }
 
 /// How far a planted foot turns under its leg, from the clip's heading.

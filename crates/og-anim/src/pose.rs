@@ -289,7 +289,8 @@ impl Blend {
 
 /// How a skeleton's root motion is extracted. With `off` nothing is
 /// extracted: the root's horizontal travel is pinned to its rest place, so
-/// a travelling clip plays in place, and the entity does not move.
+/// a travelling clip plays in place, and the entity does not move. A clip
+/// already made in place ([`ClipAsset::in_place`]) keeps its root's sway.
 #[derive(Clone, Debug)]
 pub struct RootMotion {
     pub mode: u32,
@@ -414,7 +415,7 @@ impl RootMotion {
         // Restore travel in recording space before changing to the moving
         // root's frame. Signed spans already account for speed and wrapping.
         let p = clip.placement;
-        if self.mode == ROOT_MOTION_PLANAR && (p.velocity_x != 0. || p.velocity_z != 0.) {
+        if self.mode == ROOT_MOTION_PLANAR && clip.in_place() {
             pb.translation += Vec3::new(p.velocity_x, 0., p.velocity_z) * (b - a);
         }
         let r = &self.reference;
@@ -552,7 +553,9 @@ impl Leaf<'_> {
     ) {
         out.set_rest(skeleton);
         sample(skeleton, self.clip, self.binding, t, mesh, out);
-        if let Some(r) = root {
+        // What moves the root of a clip made in place is the body's sway over
+        // its feet, not travel: holding it would slide a planted foot.
+        if let Some(r) = root.filter(|r| r.mode != ROOT_MOTION_OFF || !self.clip.in_place()) {
             r.pin(&mut out.nodes);
         }
     }

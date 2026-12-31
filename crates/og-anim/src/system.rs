@@ -7,6 +7,7 @@ mod constraints;
 mod fan;
 mod gait;
 mod morph;
+mod plant;
 pub use morph::{DrivenMorph, MorphDriver};
 mod playback;
 mod prefetch;
@@ -2333,7 +2334,7 @@ fn run(
             .graph
             .filter(|g| g.weight > 0.)
             .and_then(|g| sh.graphs.get(&g.asset))
-            .is_some_and(|asset| constraints::walks(w, asset));
+            .is_some_and(|asset| constraints::walks(asset));
         if !gait
             && (step_height.is_none() || explicit.range((e, 0)..=(e, u32::MAX)).next().is_some())
         {
@@ -2390,17 +2391,25 @@ fn run(
         let mut max_drop = 0.0f32;
         let mut pelvis = NONE;
         for (i, (key, fl, prev)) in feet.into_iter().enumerate() {
-            let p = prepare_foot_lock(
-                ctx,
-                &frames,
-                &sh,
-                w,
-                key,
-                fl,
-                prev,
-                turns.get(i).copied().flatten(),
-                &mut scratch,
-            )?;
+            let own = key != lock_entity(key);
+            let foot = constraints::resolve_bone(w, &fl.bone, fl.foot, "og.FootLock.foot")?;
+            let leg = ik::chain(&w.asset, foot, 2);
+            let p = if let Some(leg) = leg.filter(|_| own) {
+                let leg = [leg[0], leg[1], leg[2]];
+                plant::prepare(&sh, w, key, fl, prev, foot, leg, &mut scratch)
+            } else {
+                prepare_foot_lock(
+                    ctx,
+                    &frames,
+                    &sh,
+                    w,
+                    key,
+                    fl,
+                    prev,
+                    turns.get(i).copied().flatten(),
+                    &mut scratch,
+                )?
+            };
             if p.fl.weight > 0. {
                 let down = p.key != lock_entity(p.key) && (p.fl.planted || p.fl.locked);
                 locks.insert(p.key, LockState { down, ..p.state });
