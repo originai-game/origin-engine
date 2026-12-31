@@ -1821,7 +1821,7 @@ pub struct GroupAction {
     pub r#loop: bool,
 }
 
-/// Place actors hip to hip at the lead's scale, enable planar root motion and start their AnimationPlayers together. Keeps each Skeleton's rootMotionMode. Call before ticking, with library clips that carry placement.
+/// Place partners with similar leg lengths hip to hip at the lead's scale, enable planar root motion and start their AnimationPlayers together. Keeps each Skeleton's rootMotionMode. Call before ticking, with library clips that carry placement.
 #[og::host(false)]
 #[og::returns("Clips in actor order. Refused for duplicate actors, missing placement or missing hip joints.")]
 pub fn playGroup(
