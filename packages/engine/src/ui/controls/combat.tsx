@@ -20,7 +20,11 @@ export interface IconMeterProps {
   class?: string | undefined;
 }
 
-/** A discrete resource shown as hearts, charges or ammo pips. */
+/**
+ * What is counted in whole pictures: hearts, charges, ammunition, foes left in a wave.
+ *
+ * Also known as: hearts, pips, lives, ammo counter, wave counter, charges
+ */
 export function IconMeter(props: IconMeterProps) {
   const look = usePart("icon-meter", () => props.part);
   const count = () => (Number.isFinite(props.max) ? Math.min(20, Math.max(0, Math.floor(props.max))) : 0);
@@ -46,8 +50,8 @@ export function IconMeter(props: IconMeterProps) {
 export interface BossBarProps {
   /** Localized enemy name, also the accessible label of the health bar. */
   name: string;
-  /** Localized current action or phase announced as it changes. */
-  phase: string;
+  /** Localized current action or phase, announced as it changes; left out, none is drawn. */
+  phase?: string | undefined;
   /** Enemy portrait texture or asset id, drawn beside the meters. */
   portrait?: Texture | string | undefined;
   /** Current health in the same units as `max`. */
@@ -70,7 +74,17 @@ export interface BossBarProps {
   class?: string | undefined;
 }
 
-/** Encounter header with a phase callout, health and optional secondary meter. Mount while engaged. */
+/**
+ * A boss's name and life, with what it is doing and a second meter where the
+ * game has them. Mount it while the fight is on. A part with a picture (`art`)
+ * draws it whole, and its openings say where each goes.
+ *
+ * ```tsx
+ * <BossBar part="king" healthPart="blood" width={680} name={t("king.name")} value={hp()} max={max()} trail />
+ * ```
+ *
+ * Also known as: boss bar, boss health bar, enemy health bar, encounter header, posture bar
+ */
 export function BossBar(props: BossBarProps) {
   const look = usePart("boss-bar", () => props.part);
   const name = () => <Text class={look().piece("name")}>{props.name}</Text>;
@@ -88,7 +102,7 @@ export function BossBar(props: BossBarProps) {
           <View class="flex-1 min-w-0 flex-col gap-y-1">
             <View class="flex-row items-center justify-between gap-x-2">
               {name()}
-              {phase()}
+              <Show when={props.phase}>{phase()}</Show>
             </View>
             {health()}
             <Show when={props.secondary}>
@@ -103,7 +117,7 @@ export function BossBar(props: BossBarProps) {
         <Opening name="health">{health()}</Opening>
         <Show when={props.secondary}><Opening name="secondary"><Progress size="sm" {...props.secondary!} /></Opening></Show>
         <Opening name="name" class="place-items-center">{name()}</Opening>
-        <Opening name="phase" class="place-items-center">{phase()}</Opening>
+        <Show when={props.phase}><Opening name="phase" class="place-items-center">{phase()}</Opening></Show>
       </Plate>
     </Show>
   );

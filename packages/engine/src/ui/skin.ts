@@ -105,11 +105,11 @@ export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
  *
  * Design it before the first HUD or menu is written, from the whole screen down:
  *
- * **1. A frame.** Capture a real moment of play: `og run . --headless --size 1920x1080 --commands "wait:3;screenshot:play.png;quit"`.
+ * **1. A frame**, once the game runs; the design need not wait for it. Capture a real moment of play: `og run . --headless --size 1920x1080 --commands "wait:3;screenshot:play.png;quit"`.
  *
  * **2. An idea.** Say in a line what the interface is in this game's world: a co-driver's pace notes, a harbour's painted boards, a thief's cut paper, light on a visor, bare numerals in one fine face. Its lettering, shapes, colours and motion follow from that line; a game of another kind has another.
  *
- * **3. The whole screen.** `og brief uiScreen "<each element and its words>" --reference og-out/play.png` writes the request for an image model, which takes the frame with it. Draw two or three that differ in idea, look at them, keep one in the project and name it in `designs` (`playing: "design/hud.png"`). The pause menu, the title, the settings and the result are drawn the same way, with the kept one as a further `--reference`, and named there too. With no image model, lay the screen out over the frame as shapes and lettering (an SVG) and look at that.
+ * **3. The whole screen.** `og brief uiScreen "<each element and its words>" --reference og-out/play.png` writes the request for an image model, which takes the frame with it; without `--reference` it asks for a scene of this game behind. Draw two or three that differ in idea, look at them, keep one in the project and name it in `designs` (`playing: "design/hud.png"`). The pause menu, the title, the settings and the result are drawn the same way, with the kept one as a further `--reference`, and named there too. A game may start with its pieces instead: the first one kept is the `--reference` of the others, so that they are one set. With no image model, lay the screen out over the frame as shapes and lettering (an SVG) and look at that.
  *
  * **4. Its pieces.** Take the design apart. Each piece is made in the way that suits it, and one skin mixes them. Painted, for ornament, wear and illustration: `og brief uiPart "<piece>" --reference design/hud.png`, its other states with `og brief uiState`, then `og process cut` trims them alike. Built, for plates, rails, sockets, dials and keys: `file:ui-part` makes them at cook from solids of metal, wood, stone, paper, leather, cloth, glass or enamel, with no image model. Drawn by classes, for flat shapes, gradients, lines and lettering, with `Path` and `file:uiMaterial` for what classes cannot say.
  *

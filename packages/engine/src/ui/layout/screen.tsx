@@ -30,7 +30,9 @@ export interface ScreenProps {
 /**
  * One screen of a screen stack, filling the display while it is the top: it
  * owns the focus (a modal group that remembers where the focus was), keeps
- * its content inside the safe area and plays the screen's transition.
+ * its content inside the safe area and plays the screen's transition. It gives
+ * the screen no look: `og brief uiScreen` starts the game's own and says how to
+ * build it.
  *
  * ```tsx
  * <Screen stack={screens} name="paused" scrim class="items-start justify-center ps-8" onBack={() => screens.request(world, "go", "playing")}>
