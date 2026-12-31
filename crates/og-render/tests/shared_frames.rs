@@ -1,7 +1,8 @@
 //! Shared frames (`og_render::shared_frames`): a host on the other end of
 //! the socket, playing Origin Desktop's part with a device of its own,
-//! sees in each ready slot exactly the frame the renderer drew offscreen;
-//! a resize it asks for reallocates the slots at that size.
+//! sees in each ready slot exactly the frame the renderer drew offscreen,
+//! after the loading screen shown in place of the first; a resize it asks
+//! for reallocates the slots at that size.
 
 use glam::{Mat4, Vec3};
 use og_render::shared_frames::{
@@ -239,7 +240,11 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
         engine
             .render(scene, &og_render::RenderTarget::Offscreen)
             .unwrap();
-        if let Presented::Slot { seq, .. } = link.present(&engine) {
+        let shown = match frame {
+            0 => link.present_loading(&mut engine, 0.5),
+            _ => link.present(&engine),
+        };
+        if let Presented::Slot { seq, .. } = shown {
             drawn.insert(
                 seq,
                 (engine.size(), engine.read_offscreen().unwrap().pixels),
@@ -253,7 +258,10 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
     }
     h.join().unwrap();
     assert_eq!(got.len(), frames, "the frames reached the host");
-    for s in &got {
+    // The loading screen's ink at the corner, and its mark on it.
+    assert_eq!(got[0].pixels[..4], [20, 22, 27, 255]);
+    assert!(got[0].pixels.iter().any(|&v| v > 100 && v < 255));
+    for s in &got[1..] {
         let ((w, _), pixels) = &drawn[&s.seq];
         assert_eq!(s.width, *w, "frame {} at its generation's size", s.seq);
         assert!(
@@ -264,7 +272,7 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
         );
     }
     // The two scenes differ, so a slot holding another frame would fail.
-    assert_ne!(got[0].pixels, got[1].pixels);
+    assert_ne!(got[1].pixels, got[2].pixels);
     assert_eq!(got[0].generation, 0);
     assert_eq!((got[0].width, got.last().unwrap().width), (96, 80));
     assert_eq!(
