@@ -963,10 +963,11 @@ pub enum QualityPreset {
 pub struct QualityPreset;
 
 /// The frame's look after lighting: environment light, sky, bloom, exposure metering and tone mapping, and what the frame may cost: the quality fields (shadowFilter to upscaler) that og.render.applyQuality sets from a graphics preset. Read after each tick; it never feeds back into the simulation. Camera.exposure is the manual exposure.
+#[og::aliases("dark room, closed room, cellar without daylight, turn off the sky light, no sun indoors")]
 #[og::resource]
 pub struct RenderSettings {
     #[og::group("Sky")]
-    /// Draw the procedural sky behind the scene instead of Camera.background (with an og.Environment map set, the map). Initially false in a 2D project.
+    /// Draw the procedural sky behind the scene instead of Camera.background (with an og.Environment map set, the map). Initially false in a 2D project. Off, it is only not drawn: the light of a clear sky and the default sun still light the scene. A closed room or a cellar lit by its own lamps takes all three: sky false, og.Environment.intensity 0 and one og.DirectionalLight of intensity 0.
     #[og::default(true)]
     pub sky: bool,
     #[og::group("Bloom")]
