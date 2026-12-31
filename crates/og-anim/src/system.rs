@@ -2043,12 +2043,13 @@ fn grips(
         let Some(asset) = sh.skeletons.get(&s.asset) else {
             continue;
         };
-        let Ok(node) = asset.resolve_bone(s.skin, &a.bone, a.node, true, "og.BoneAttachment")
-        else {
-            continue;
-        };
         let rig = sh.twist_rig(s.asset, asset);
-        let holds = |h: &Option<Hand>| h.as_ref().is_some_and(|h| h.node == node);
+        let holds = |h: &Option<Hand>| {
+            h.as_ref().is_some_and(|h| match a.bone.as_str() {
+                "" => h.node == a.node,
+                bone => asset.nodes[h.node as usize].name == bone,
+            })
+        };
         let Some(side) = rig.hands.iter().position(holds) else {
             continue;
         };

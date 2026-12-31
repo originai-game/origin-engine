@@ -244,8 +244,7 @@ pub fn connect_animation_physics(
         Some(s) => {
             world.grant(og_anim::SYSTEM_NAME, &["og.Mesh", "og.Model"])?;
             Some(Drawn {
-                mesh: world.id_by_name("og.Mesh")?,
-                model: world.id_by_name("og.Model")?,
+                ids: [world.id_by_name("og.Mesh")?, world.id_by_name("og.Model")?],
                 surfaces: s,
             })
         }
@@ -281,16 +280,21 @@ fn controller(
 /// The triangles of a drawn asset.
 type Triangles = Box<dyn Fn(og_anim::Surface) -> Option<Vec<[glam::Vec3; 3]>> + Send + Sync>;
 
-/// What a hand closes on: the records that draw it, and their surfaces.
+/// A record that draws something, and where in it stand what and whether.
+struct Draws {
+    layout: crate::host::codec::Layout,
+    what: crate::host::codec::Slot,
+    visible: crate::host::codec::Slot,
+}
+
+/// What a hand closes on: og.Mesh and og.Model, and their surfaces.
 pub struct Surfaces {
-    pub(crate) mesh: crate::host::codec::Layout,
-    pub(crate) model: crate::host::codec::Layout,
-    pub(crate) triangles: Triangles,
+    draws: [Draws; 2],
+    triangles: Triangles,
 }
 
 struct Drawn {
-    mesh: og_ecs::SchemaId,
-    model: og_ecs::SchemaId,
+    ids: [og_ecs::SchemaId; 2],
     surfaces: Surfaces,
 }
 
@@ -300,10 +304,18 @@ pub(crate) fn surfaces(
     engine_id: u32,
     layouts: &BTreeMap<String, crate::host::codec::Layout>,
 ) -> Option<Surfaces> {
-    let layout = |name: &str| layouts.get(name).cloned();
+    let draws = |name: &str, what| {
+        let layout = layouts.get(name)?.clone();
+        let slot = |key| crate::host::codec::Slot::of(&layout, key);
+        let (what, visible) = (slot(what), slot("visible"));
+        Some(Draws {
+            layout,
+            what,
+            visible,
+        })
+    };
     Some(Surfaces {
-        mesh: layout("og.Mesh")?,
-        model: layout("og.Model")?,
+        draws: [draws("og.Mesh", "geometry")?, draws("og.Model", "asset")?],
         triangles: Box::new(move |of| {
             let eng = engine(engine_id).ok()?;
             let rs = eng.render.try_borrow().ok()?;
@@ -381,11 +393,12 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         ctx: &og_ecs::SystemContext<'_>,
         held: og_ecs::Entity,
     ) -> og_core::Result<Vec<(og_anim::Surface, glam::Mat4)>> {
-        use crate::host::wire::record;
+        use crate::host::codec::Rec;
         let mut out = Vec::new();
         let Some(drawn) = &self.1 else {
             return Ok(out);
         };
+        let mut bytes = Vec::new();
         let mut places: BTreeMap<u64, glam::Mat4> = BTreeMap::new();
         for e in ctx.descendants_of(held) {
             let own = ctx.try_get::<og_ecs::transform::Transform>(e)?;
@@ -396,19 +409,18 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
                 * own.map_or_else(Default::default, |t| t.matrix());
             places.insert(e.to_bits(), place);
             let has = ctx.components_of(e)?;
-            if has.contains(&drawn.mesh)
-                && let Ok(m) =
-                    (drawn.surfaces.mesh).read::<record::Mesh>(&ctx.get_bytes(e, drawn.mesh)?)
-                && m.visible
-            {
-                out.push((og_anim::Surface::Geometry(m.geometry), place));
-            }
-            if has.contains(&drawn.model)
-                && let Ok(m) =
-                    (drawn.surfaces.model).read::<record::Model>(&ctx.get_bytes(e, drawn.model)?)
-                && m.visible
-            {
-                out.push((og_anim::Surface::Model(m.asset), place));
+            let kinds = [og_anim::Surface::Geometry, og_anim::Surface::Model];
+            for ((id, d), kind) in drawn.ids.iter().zip(&drawn.surfaces.draws).zip(kinds) {
+                if !has.contains(id) {
+                    continue;
+                }
+                ctx.get_bytes_into(e, *id, &mut bytes)?;
+                let row = crate::host::codec::Row::new(&d.layout, &bytes);
+                if row.flag(&d.visible) != Some(false)
+                    && let Some(what) = row.num(&d.what)
+                {
+                    out.push((kind(what as u64), place));
+                }
             }
         }
         Ok(out)
