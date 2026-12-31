@@ -23,6 +23,7 @@ pub(crate) mod lens;
 pub(crate) mod light2d_at;
 pub(crate) mod loading;
 pub(crate) mod look;
+pub(crate) mod opening;
 pub(crate) mod pacing;
 pub(crate) mod presentation;
 pub(crate) mod probes;

@@ -354,6 +354,10 @@ pub fn og_present_fullscreen(engine: u32, on: bool) {
     set_fullscreen(engine, on)
 }
 
+pub fn og_present_opening(engine: u32) -> og_api::wire::EngineOpening {
+    present::opening::opening(engine)
+}
+
 pub fn og_engine_write_resource(world: u32, resource: String, value: &[u8]) -> Result<(), String> {
     write_resource(world, &resource, value)
 }

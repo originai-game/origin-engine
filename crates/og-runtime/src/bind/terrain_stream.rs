@@ -430,7 +430,13 @@ impl Streamer {
 
     /// Whether any terrain does, or the light waits for those drawn.
     pub(crate) fn any_arriving(&self) -> bool {
-        !self.arriving.is_empty() || self.light_waits()
+        self.left() > 0
+    }
+
+    /// How many tiles and light traces the terrains not drawn yet wait for.
+    pub(crate) fn left(&self) -> usize {
+        let tiles = |t: &Option<BTreeSet<u32>>| t.as_ref().map_or(1, |t| t.len().max(1));
+        self.arriving.values().map(tiles).sum::<usize>() + usize::from(self.light_waits())
     }
 
     /// Forgets a freed terrain whole: its tiles, its requests, and the

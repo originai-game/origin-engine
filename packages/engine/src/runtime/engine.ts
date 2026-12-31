@@ -2,6 +2,7 @@ import type * as Api from "@origingame/engine";
 import type * as Internal from "../../types/internal.d.ts";
 import { type Custom, EngineProbe, RuntimeProbe } from "../generated/calls.ts";
 import { DISPATCH_COMMAND, DISPATCH_CONDITION, DISPATCH_FACTS, DISPATCH_HOOK, DISPATCH_PLATFORM, DISPATCH_SYSTEM, DISPATCH_UI, DISPATCH_UI_CHECKPOINT_CAPTURE, type Dispatcher } from "../generated/abi.ts";
+import type { EngineOpening } from "../../types/index.d.ts";
 import type { A11yUpdate } from "../web/a11y.ts";
 import { type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink, type PlatformNotice, noPlatform } from "../platform-local.ts";
 import { type ServerAnswer, type ServerCall, type ServerHost, type ServerLink, type ServerNoticePayload, noServer } from "../server-host.ts";
@@ -530,6 +531,22 @@ export class Engine {
   /** The host's window went fullscreen or left it: og.render.display's `fullscreen`, which the player's setting follows. */
   presentFullscreen(on: boolean): void {
     abi().og_present_fullscreen(this.id, on);
+  }
+
+  /**
+   * How far the opening scene is, after a frame drawn with the clock held (`frame(0)`): the host keeps its loading
+   * screen up, drawing such frames, until `whole`. Takes the ticks the opening needs, as they can go on.
+   */
+  opening(): Result<EngineOpening> {
+    for (let at = -1; ; ) {
+      const value = decodeWire<EngineOpening>(abi().og_present_opening(this.id));
+      if (!value.tick) return { ok: true, value };
+      const reached = this.advance(1);
+      if (!reached.ok) return reached;
+      // Still held for a file.
+      if (reached.value === at || reached.value === 0) return { ok: true, value };
+      at = reached.value;
+    }
   }
 
   /** The probe's JSON-RPC 2.0 entry: one request frame in, its answer frame out. */

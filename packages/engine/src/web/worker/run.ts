@@ -70,6 +70,8 @@ export class Run {
   ready = false;
   crashed = false;
   firstFrame = false;
+  /** The opening scene is all there, or no loading screen waits for it (Engine.opening, asked by the gate). */
+  whole = true;
   /** The last drawn display frame's timestamp (0: none since play began). */
   last = 0;
   /** Real time not yet simulated after the last frame (its answer's `behind`), ms. */
@@ -219,6 +221,8 @@ export class Run {
       this.bitmapPending++;
     }
     if (this.firstFrame || this.assetsWaiting()) return;
+    // Behind the gate the screen lifts on the whole scene; a clock that runs meets it in play.
+    if (!this.whole && !this.playing && !this.driven) return;
     this.firstFrame = true;
     this.boot.phase("present");
     post(this.boot.firstFrame(pipelineStats(this.glue)));

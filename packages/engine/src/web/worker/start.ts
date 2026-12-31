@@ -282,6 +282,8 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
         const first = engine.advance(1);
         if (!first.ok) throw new Error(first.reason);
         primed = true;
+        // The screen lifts on what this tick left before the camera, all of it.
+        run.whole = false;
       }
       run.boot.phase("prime");
       progress(1, "prime");

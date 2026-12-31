@@ -998,6 +998,7 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
         "EngineCreateOptions",
         "EngineAdvanceAnswer",
         "EngineFrameAnswer",
+        "EngineOpening",
         "EngineCommandOutput",
         "EngineLogLine",
         "InspectorPanelEvent",

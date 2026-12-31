@@ -747,6 +747,12 @@ const PRESENT: &[LifecycleMember] = &[
         "()",
         "The host's window went fullscreen or left it (the page's fullscreenchange, the desktop window): DisplayInfo.fullscreen, and the player's setting follows it, so a player who leaves with Escape finds Fullscreen off. The frame answer's `fullscreen` is what the player asks for, which the host carries out.",
     ),
+    (
+        "og_present_opening",
+        &[("engine", "u32", "number")],
+        "Self::Bytes",
+        "How far the opening scene is, after a frame drawn with the clock held (og_engine_frame with 0 ms): OGWire EngineOpening. A host keeps its loading screen up, drawing frames and taking the ticks it asks for, until `whole`.",
+    ),
 ];
 
 /// The host traits written beside the modules': name, doc and members.
