@@ -61,7 +61,7 @@ export function giveBody(world: World, e: Entity, who: string, model: string, sp
   }));
   must(world.insert(e, og.AnimationGraph, { asset }));
   must(world.insert(e, Takeoff, {}));
-  for (const bone of ["foot_l", "foot_r"]) {
+  for (const bone of ["leftFoot", "rightFoot"]) {
     must(world.insert(must(world.spawn({ parent: e, name: `${who}/${bone}` })), og.FootLock, { skeleton: e, bone, pelvisDrop: 0.06, maxPlantSpeed: 0.65, maxDistance: 0.55, release: 0 }));
   }
 }
@@ -81,7 +81,7 @@ export function giveFace(world: World, e: Entity, model: string, held: Readonly<
 
 /** Each tick: how fast he goes (m/s) and whether he means to stop. */
 export function steer(world: World, e: Entity, who: string, speed: number, stopping: boolean): void {
-  const l = world.find(`${who}/foot_l`)!, r = world.find(`${who}/foot_r`)!;
+  const l = world.find(`${who}/leftFoot`)!, r = world.find(`${who}/rightFoot`)!;
   const left = must(world.get(l, og.FootLock)), right = must(world.get(r, og.FootLock));
   // Which foot closes: the other one stands.
   const stop = stopping && speed > 0.05 ? (left.alwaysGround || (!right.alwaysGround && left.locked) ? 2 : 1) : 0;
@@ -94,8 +94,8 @@ export function steer(world: World, e: Entity, who: string, speed: number, stopp
   if (settle === 1 && !gather && left.locked && right.locked) {
     const { nodes } = must(og.load.animation(world, `base/models/${who}`));
     const z = (name: string) => must(og.anim.getNodeMatrix(world, e, nodes.indexOf(name))).elements[14]!;
-    const rest = z("pelvis") - 0.01;
-    const dl = Math.abs(z("foot_l") - rest), dr = Math.abs(z("foot_r") - rest);
+    const rest = z("hips") - 0.01;
+    const dl = Math.abs(z("leftFoot") - rest), dr = Math.abs(z("rightFoot") - rest);
     if (Math.max(dl, dr) > 0.04) {
       gather = dl > dr ? 1 : 2;
       settle = 22;
