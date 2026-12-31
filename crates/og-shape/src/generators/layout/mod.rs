@@ -11,11 +11,18 @@
 //!   street's width plus its pavement from its centre line), each edge
 //!   knowing the street it fronts.
 //! - **Lots.** A block (cut into convex parts first) is given a depth
-//!   drawn for it; each street edge at least a lot wide takes the ground
+//!   drawn for it. Each street edge at least a lot wide takes the ground
 //!   within that depth of its line that is nearer its line than any other
-//!   front's (so two strips meet on the bisector at a corner), and the
-//!   strip is cut across into lots of widths drawn between the least and
-//!   the greatest; what lies behind the ring is the block's yard. Every lot fronts a street by construction, the access rule of
+//!   front's, and the strip is cut across into lots of widths drawn between
+//!   the least and the greatest; what lies behind the ring is the block's
+//!   yard. One lot stands at a corner and fronts both its streets. Where
+//!   they meet at 70 to 110 degrees it is the last of one street's strip,
+//!   which runs on to the other's; else it is a lot of its own, about as
+//!   wide on each street as leaves the lots beside it whole. Where they meet
+//!   at less than 60 it is cut flat across its tip and fronts the street
+//!   there too; the tip is pavement. (Where the block is too small for a
+//!   corner's lot, two strips meet there on the bisector.)
+//!   Every lot fronts a street by construction, the access rule of
 //!   Vanegas, Kelly, Weber, Halatsch, Aliaga and Müller, *Procedural
 //!   Generation of Parcels in Urban Modeling* (Eurographics 2012), whose
 //!   offset subdivision this follows.
@@ -40,7 +47,7 @@ mod geom;
 mod lots;
 mod props;
 
-pub use geom::Poly;
+pub use geom::{Poly, grown};
 
 use super::building::Sides;
 use glam::DVec2;
@@ -131,12 +138,14 @@ pub struct Street {
 }
 
 /// A block: its ground, convex and counter-clockwise (each edge naming the
-/// street it fronts), and its pavement, the ground out to the roadways'
-/// edges.
+/// street it fronts), its pavement, the ground out to the roadways' edges,
+/// and what of it its lots and yards take: all but the tips cut off its
+/// sharp corners, which are pavement.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     pub poly: Poly,
     pub pavement: Vec<DVec2>,
+    pub yard: Vec<DVec2>,
 }
 
 /// A lot.
@@ -147,8 +156,9 @@ pub struct Lot {
     pub street: usize,
     /// Its corners, counter-clockwise, its front edge first.
     pub footprint: Vec<DVec2>,
-    /// What each of its edges faces: a street, the lot beside it or the
-    /// ground behind.
+    /// What each of its edges faces: a street (a corner's lot has two that
+    /// do, and a third where its tip is cut), the lot beside it or the ground
+    /// behind.
     pub sides: Vec<Sides>,
     /// Its front edge's length.
     pub frontage: f64,
@@ -322,7 +332,7 @@ pub fn layout(desc: &LayoutDesc) -> Result<Layout, String> {
     for (id, s) in streets.iter().enumerate().take(named) {
         polys = blocks::cut(polys, s, id)?;
     }
-    let blocks: Vec<Block> = polys
+    let mut blocks: Vec<Block> = polys
         .into_iter()
         .flat_map(geom::convex_parts)
         .map(|poly| {
@@ -333,12 +343,17 @@ pub fn layout(desc: &LayoutDesc) -> Result<Layout, String> {
                 .collect();
             let pavement =
                 geom::grown(&poly.points, &out).map_or_else(|| poly.points.clone(), |p| p.points);
-            Block { poly, pavement }
+            let yard = poly.points.clone();
+            Block {
+                poly,
+                pavement,
+                yard,
+            }
         })
         .collect();
     let mut lots = Vec::new();
-    for (b, block) in blocks.iter().enumerate() {
-        notes.extend(lots::lots(b, &block.poly, &desc.lots, desc.seed, &mut lots));
+    for (b, block) in blocks.iter_mut().enumerate() {
+        notes.extend(lots::lots(b, block, &desc.lots, desc.seed, &mut lots));
     }
     let sites = props::sites(&blocks, &streets, &desc.props, desc.seed)?;
     Ok(Layout {

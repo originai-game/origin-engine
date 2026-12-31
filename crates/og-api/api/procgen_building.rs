@@ -359,7 +359,7 @@ pub struct BuildingFacade {
 pub enum BuildingSides {
     /// Every wall.
     all,
-    /// The footprint's first edge.
+    /// The footprint's first edge; on a district's corner lot, every edge on a street.
     front,
     /// The edges facing away from the front.
     back,

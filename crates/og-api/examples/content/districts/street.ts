@@ -2,11 +2,11 @@ import { file, ref } from "@origingame/engine/author";
 
 // Two streets of a town, meeting: a roadway between kerbs and pavements, and
 // along them lots a house wide, each built up to the pavement and to its
-// neighbours. A street may bend or end inside a block: the lots follow it round
-// the bend. Four kinds of house share the lots by `weight`; the walls, roof and
-// paint of each are its own draw from base/materials/street. A lot too narrow
-// for a rule takes one of the others, and the cook warns of a rule no lot has
-// room for.
+// neighbours, one house at each corner with a front on both streets. A street
+// may bend or end inside a block: the lots follow it round the bend. Four kinds
+// of house share the lots by `weight`; the walls, roof and paint of each are its
+// own draw from base/materials/street. A lot too narrow for a rule takes one of
+// the others, and the cook warns of a rule no lot has room for.
 const frame = {
   frame: 0.07, frameDepth: 0.1, inset: 0.12, bar: 0.035,
   lintel: { height: 0.2, projection: 0.05, overhang: 0.12 }, canopy: null,

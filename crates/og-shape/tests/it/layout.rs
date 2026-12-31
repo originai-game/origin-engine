@@ -1,6 +1,8 @@
 //! A town's named streets through its blocks (`generators::layout`).
 
 use glam::DVec2;
+use og_core::math::double::{acos, sin};
+use og_shape::generators::building::Sides;
 use og_shape::generators::layout::{Layout, LayoutDesc, LotsDesc, Region, StreetDesc, layout};
 
 /// Half the street with its pavements.
@@ -163,4 +165,83 @@ fn a_bend_too_tight_for_its_street_is_an_error_naming_the_place() {
         short.contains("`s0`") && short.contains("3.6 m long"),
         "{short}"
     );
+}
+
+/// Where two streets meet at whatever angle one lot fronts both, cut flat
+/// where they meet sharply, and the lots line every street edge without a gap
+/// or an overlap.
+#[test]
+fn one_lot_fronts_both_streets_at_a_corner() {
+    for (degrees, slant) in [(90, 0.0), (65, 18.65), (50, 33.56), (30, 69.28)] {
+        let name = format!("{degrees} degrees");
+        let plan = plan(&[
+            &[[-60.0, 0.0], [60.0, 0.0]],
+            &[[-slant, -40.0], [slant, 40.0]],
+        ])
+        .unwrap();
+        let mut flat = 0;
+        for (b, block) in plan.blocks.iter().enumerate() {
+            let (p, tags) = (&block.poly.points, &block.poly.streets);
+            let n = p.len();
+            let lots: Vec<_> = plan.lots.iter().filter(|l| l.block == b).collect();
+            // Its lots' edges that face a street, along an edge of its own.
+            let lined = |i: usize| -> f64 {
+                let (a, c) = (p[i], p[(i + 1) % n]);
+                let e = (c - a).normalize();
+                let on = |q: DVec2| e.perp_dot(q - a).abs() < 1e-6;
+                (lots.iter())
+                    .flat_map(|l| {
+                        let m = l.footprint.len();
+                        (0..m).map(move |k| (l.footprint[k], l.footprint[(k + 1) % m], l.sides[k]))
+                    })
+                    .filter(|(q, r, side)| *side == Sides::Front && on(*q) && on(*r))
+                    .map(|(q, r, _)| (r - q).dot(e))
+                    .sum()
+            };
+            let corner = (0..n)
+                .find(|&i| tags[i].is_some() && tags[(i + 1) % n].is_some())
+                .expect("a block at the crossing");
+            let at = p[(corner + 1) % n];
+            let ways = [p[corner] - at, p[(corner + 2) % n] - at].map(DVec2::normalize);
+            let between = acos(ways[0].dot(ways[1])).to_degrees();
+            let theirs: Vec<_> = (lots.iter())
+                .filter(|l| l.sides.iter().filter(|s| **s == Sides::Front).count() > 1)
+                .collect();
+            assert_eq!(
+                theirs.len(),
+                1,
+                "{name}: lots at the corner of {between:.0}"
+            );
+            let fronts = theirs[0]
+                .sides
+                .iter()
+                .filter(|s| **s == Sides::Front)
+                .count();
+            // A tip is cut half a lot's width across.
+            let cut = if between < 60.0 {
+                assert_eq!(fronts, 3, "{name}: the tip is cut");
+                flat += 1;
+                3.5 / 2.0 / sin((between / 2.0).to_radians())
+            } else {
+                assert_eq!(fronts, 2, "{name}: at {between:.0} it is not");
+                0.0
+            };
+            for i in [corner, (corner + 1) % n] {
+                let long = p[i].distance(p[(i + 1) % n]);
+                assert!(
+                    (lined(i) + cut - long).abs() < 1e-6,
+                    "{name}: lots line {} m of {long}",
+                    lined(i)
+                );
+            }
+            for i in 0..200 {
+                for j in 0..200 {
+                    let q = DVec2::new(-59.9 + f64::from(i) * 0.6, -39.9 + f64::from(j) * 0.4);
+                    let over = lots.iter().filter(|l| holds(&l.footprint, q)).count();
+                    assert!(over <= 1, "{name}: {over} lots at {q}");
+                }
+            }
+        }
+        assert_eq!(flat, if degrees < 60 { 2 } else { 0 }, "{name}");
+    }
 }

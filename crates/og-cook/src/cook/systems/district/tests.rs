@@ -164,3 +164,35 @@ fn houses_meet_at_the_street_and_open_on_no_neighbour() {
     }
     assert!(met > 500, "{met} shared walls");
 }
+
+/// The house at a corner has a door on each of its streets and rooms behind
+/// them, whatever the corner's angle.
+#[test]
+fn a_corners_house_opens_on_both_its_streets() {
+    let mut corners = 0;
+    for (seed, slant) in (1..=6).flat_map(|s| [(s, 0.0), (s, 45.0)]) {
+        let plan = town(seed, slant);
+        for (k, (lot, stood)) in plan.lots.iter().zip(stand(&plan)).enumerate() {
+            let (q, n) = (&lot.footprint, lot.footprint.len());
+            let long = |i: &usize| q[*i].distance(q[(i + 1) % n]) > 6.0;
+            let fronts: Vec<usize> = (0..n)
+                .filter(|&i| lot.sides[i] == b::Sides::Front)
+                .collect();
+            if fronts.len() < 2 {
+                continue;
+            }
+            let name = format!("seed {seed}, slant {slant}: corner lot {k}");
+            let (_, made) = stood.unwrap_or_else(|| panic!("{name} stands empty"));
+            assert!(!made.rooms.is_empty(), "{name} has no rooms");
+            for i in fronts.into_iter().filter(long) {
+                let door = made.outward.iter().any(|o| {
+                    o.r#use == b::OutwardUse::Door
+                        && away(o.position.xz(), q[i], q[(i + 1) % n]) < 0.05
+                });
+                assert!(door, "{name} has no door on its edge {i}");
+            }
+            corners += 1;
+        }
+    }
+    assert!(corners > 60, "{corners} corners");
+}

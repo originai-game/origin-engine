@@ -179,10 +179,11 @@ fn every_front_door_of_a_town_leads_in_whatever_its_seed() {
             let deep = (q.iter().map(|p| (*p - q[0]).perp_dot(q[1] - q[0]).abs()))
                 .fold(0.0, f64::max)
                 / lot.frontage;
-            if q.len() != 4 || lot.frontage < 7.0 || deep < 8.0 {
+            if q.len() < 4 || lot.frontage < 7.0 || deep < 8.0 {
                 continue;
             }
-            let ends = [(q[1] - q[0], q[3] - q[0]), (q[0] - q[1], q[2] - q[1])];
+            let last = q[q.len() - 1];
+            let ends = [(q[1] - q[0], last - q[0]), (q[0] - q[1], q[2] - q[1])];
             let acute = ends.map(|(a, b)| a.normalize().dot(b.normalize()) > 0.5);
             if acute == [true, true] && lot.frontage < 10.0 {
                 continue;
@@ -197,7 +198,8 @@ fn every_front_door_of_a_town_leads_in_whatever_its_seed() {
                 assert!(near >= BODY, "seed {seed}: door {at}, {near} m: {q:?}");
             }
             houses += 1;
-            corners += u32::from(acute.contains(&true));
+            let fronts = lot.sides.iter().filter(|s| **s == Sides::Front).count();
+            corners += u32::from(fronts > 1);
         }
     }
     assert!(houses > 1000 && corners > 100, "{houses} {corners}");

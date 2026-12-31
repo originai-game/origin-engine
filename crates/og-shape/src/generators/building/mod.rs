@@ -1430,6 +1430,9 @@ fn facade(
                     && (u.sides == Sides::All || u.sides == side)
             })
             .map(|u| &b.facades[u.facade]);
+        // Its first wall lets one in; on a lot's others, some as short as its
+        // corners leave them, an opening without room is left out.
+        let spare = w.edge != 0 && !b.faces.is_empty();
         let mut holes = Vec::new();
         if let Some(fac) = fac {
             let parts: Vec<(Size, f64)> = fac
@@ -1453,6 +1456,9 @@ fn facade(
                 let Some(oi) = fac[pi].opening else { continue };
                 let o = &b.openings[oi];
                 if o.width > s1 - s0 + 1e-9 {
+                    if spare {
+                        continue;
+                    }
                     return Err(format!(
                         "storey {k} wall {i}: opening {oi} is {} m wide, its part {:.3} m",
                         o.width,
@@ -1470,6 +1476,9 @@ fn facade(
                 if k == 0 && o.sill == 0.0 {
                     let deep = hall(mid, o.width);
                     if deep < HALL - 1e-6 {
+                        if spare {
+                            continue;
+                        }
                         return Err(format!(
                             "storey {k} wall {i}: nowhere along it can one walk in at opening {oi}, a door: the floor behind it is {deep:.1} m deep at most, {HALL} m needed"
                         ));

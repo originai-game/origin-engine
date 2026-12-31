@@ -24,6 +24,7 @@ use og_core::hash::splitmix64;
 use og_render_data::instances::{Instance, InstanceSet};
 use og_shape::generators::Mesh;
 use og_shape::generators::building::{self as b, Ground};
+use og_shape::generators::layout::{Poly, grown};
 use serde_json::json;
 
 use super::build::{Acc, Library, add_mesh};
@@ -62,49 +63,39 @@ fn faces(sides: &[b::Sides], i: usize) -> b::Sides {
     })
 }
 
-/// `q` with each edge moved in by what it faces ([`faces`]): `front`, `side`
-/// or `back` (its line moved toward the middle, then met with its
-/// neighbours').
+/// `q` (convex) with each edge moved in by what it faces ([`faces`]): `front`,
+/// `side` or `back`, its first edge first still. One the others leave nothing
+/// of is gone.
 fn setback(
     q: &[DVec2],
     sides: &[b::Sides],
     [front, side, back]: [f64; 3],
 ) -> Result<Vec<DVec2>, String> {
-    let n = q.len();
-    let lines: Vec<(DVec2, DVec2)> = (0..n)
-        .map(|i| {
-            let (a, c) = (q[i], q[(i + 1) % n]);
-            let e = (c - a).normalize_or_zero();
-            let d = match faces(sides, i) {
-                b::Sides::Front => front,
-                b::Sides::Back => back,
-                _ => side,
-            };
-            (a - outward(q, i) * d, e)
+    let edges = Poly {
+        points: q.to_vec(),
+        streets: (0..q.len()).map(Some).collect(),
+    };
+    let around = edges.ccw();
+    let by: Vec<f64> = (around.streets.iter().flatten())
+        .map(|&i| match faces(sides, i) {
+            b::Sides::Front => -front,
+            b::Sides::Back => -back,
+            _ => -side,
         })
         .collect();
-    let out: Vec<DVec2> = (0..n)
-        .map(|i| {
-            let (p0, e0) = lines[(i + n - 1) % n];
-            let (p1, e1) = lines[i];
-            let den = e0.perp_dot(e1);
-            if den.abs() < 1e-9 {
-                p1
-            } else {
-                p0 + e0 * ((p1 - p0).perp_dot(e1) / den)
-            }
-        })
-        .collect();
-    let same = (0..n).all(|i| {
-        let e = |p: &[DVec2]| p[(i + 1) % n] - p[i];
-        e(&out).dot(e(q)) > 0.0
+    let left = grown(&around.points, &by).and_then(|p| {
+        let first =
+            (0..p.len()).position(|i| p.streets[i].and_then(|k| around.streets[k]) == Some(0))?;
+        let mut points = p.points;
+        points.rotate_left(first);
+        if around.points != q {
+            // The plot runs the other way round.
+            points[..].reverse();
+            points.rotate_right(2);
+        }
+        Some(points)
     });
-    if !same || area(&out) <= 1e-6 {
-        return Err(format!(
-            "a setback of {front}/{side}/{back} m leaves the plot no footprint"
-        ));
-    }
-    Ok(out)
+    left.ok_or_else(|| format!("a setback of {front}/{side}/{back} m leaves the plot no footprint"))
 }
 
 /// The way out of `q` over its edge `i`.
