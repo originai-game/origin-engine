@@ -4,10 +4,11 @@
       "url": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
       "sha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
       "variants": { "in-place": "UAL1_Standard.glb", "root-motion": "UAL1_Standard_RM.glb" },
+      "omitted": ["Idle_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Walk_Formal_Loop", "Walk_Loop"],
       "categories": {
         "pose": ["A_TPose"],
-        "locomotion": ["Crouch_Fwd_Loop", "Jog_Fwd_Loop", "Jump_Land", "Jump_Loop", "Jump_Start", "Roll", "Sprint_Loop", "Swim_Fwd_Loop", "Walk_Formal_Loop", "Walk_Loop"],
-        "idle": ["Crouch_Idle_Loop", "Idle_Loop", "Idle_Torch_Loop", "Sitting_Idle_Loop", "Swim_Idle_Loop"],
+        "locomotion": ["Crouch_Fwd_Loop", "Jump_Land", "Jump_Loop", "Jump_Start", "Roll", "Swim_Fwd_Loop"],
+        "idle": ["Crouch_Idle_Loop", "Idle_Torch_Loop", "Sitting_Idle_Loop", "Swim_Idle_Loop"],
         "gesture": ["Dance_Loop", "Idle_Talking_Loop", "Sitting_Talking_Loop"],
         "interaction": ["Driving_Loop", "Fixing_Kneeling", "Interact", "PickUp_Table", "Push_Loop", "Sitting_Enter", "Sitting_Exit"],
         "reaction": ["Death01", "Hit_Chest", "Hit_Head"],
