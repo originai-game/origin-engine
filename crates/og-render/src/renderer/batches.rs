@@ -26,6 +26,9 @@ impl Renderer {
         scene: &RenderScene,
     ) -> Result<(Vec<Batch>, instances::Sorted), RenderError> {
         let mut sort = std::mem::take(&mut self.rw.instances.sorted);
+        let (asked, made) = crate::pipeline_counts();
+        let idle = asked == made && crate::meshes_deferred() == 0;
+        sort.begin_models(scene, idle, |s| self.skinned_part_made(s));
         let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
         let sorted = sort.update(
             scene,
@@ -132,6 +135,7 @@ impl Renderer {
             layers: r.layers,
             reach: r.reach,
             crowd: None,
+            left_out: false,
         }
     }
 

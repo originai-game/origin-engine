@@ -169,6 +169,9 @@ impl Renderer {
         if !self.withholds() {
             return true;
         }
+        if !self.mesh_on_gpu(draws.what.mesh) {
+            return false;
+        }
         let b = self.draws_batch(scene, draws);
         if (b.transparent && b.blend) || self.rw.cache.materials[b.material].wire_only {
             return true;
@@ -222,6 +225,53 @@ impl Renderer {
         let physical = b.physical && self.lit.physical.is_some();
         (b.transparent && b.blend)
             || (self.lit_pipeline_of(b, true, physical, false, false)).is_some()
+    }
+
+    /// The shadow pipeline of a skinned batch that casts (made by
+    /// `ensure_pipelines`).
+    pub(crate) fn skinned_shadow_pipeline_of(&self, b: &Batch) -> Option<&wgpu::RenderPipeline> {
+        match b.shader {
+            Some(sh) => &self.rw.cache.hook_shadow_pipelines[&(sh, b.faces, true, false)],
+            None => &self.shadows.shadow_pipelines[&(b.faces, true, b.shadow_cut(), false)],
+        }
+        .get()
+    }
+
+    /// Whether every pass can draw a skinned part of a model that is new to
+    /// the picture ([`Self::draws_made`] for a rigid one). Those of a mesh or
+    /// a material the scene has not are, for the frame to refuse them.
+    pub(crate) fn skinned_part_made(&self, s: &SkinnedInstance) -> bool {
+        let (mesh, material) = (s.mesh.index(), s.material.index());
+        let cache = &self.rw.cache;
+        if !self.withholds() || mesh >= cache.meshes.len() || material >= cache.materials.len() {
+            return true;
+        }
+        if !self.mesh_on_gpu(mesh) {
+            return false;
+        }
+        let reveal = s.fx.hidden_steps() != 0 || s.fx.sightlines != 0;
+        let mirrored = instances::mirrors(&s.transform);
+        let b = Batch {
+            simulated: s.deformed.is_some(),
+            worn: s.fx.worn != 0,
+            ..self.skinned_batch_of(mesh, material, s.cast_shadows, reveal, 1, mirrored)
+        };
+        if b.transparent && b.blend {
+            return true;
+        }
+        let prepass = (self.rw.phases.pipelines_key).is_some_and(|k| k.need_prepass);
+        if !(self.pipeline_jobs(&[], std::slice::from_ref(&b), prepass, false)).is_empty() {
+            return false;
+        }
+        let _asks = crate::deferred::Skipping::staged();
+        let depth = !prepass || b.transparent || self.prepass_pipeline_of(&b, true).is_some();
+        let shadow = !b.cast || self.skinned_shadow_pipeline_of(&b).is_some();
+        self.skinned_made(&b) && depth && shadow
+    }
+
+    /// Whether a mesh was uploaded, in any revision: it draws nothing before.
+    pub(crate) fn mesh_on_gpu(&self, mesh: usize) -> bool {
+        self.rw.cache.meshes[mesh].revision != crate::DEFERRED_REVISION
     }
 
     /// Makes the lit, shadow and prepass pipelines this frame's batches

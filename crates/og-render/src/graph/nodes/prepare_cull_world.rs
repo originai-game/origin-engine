@@ -27,7 +27,7 @@ impl Renderer {
         if self.withholds() {
             let bodies = prep.skinned_batches.iter_mut();
             for b in bodies.chain(prep.skinned_visible.iter_mut()) {
-                if (b.count == 0 && b.crowd.is_none()) || self.skinned_made(b) {
+                if (b.count == 0 && b.crowd.is_none()) || (!b.left_out && self.skinned_made(b)) {
                     continue;
                 }
                 (b.count, b.cast) = (0, false);

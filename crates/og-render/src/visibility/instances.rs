@@ -13,6 +13,7 @@
 //! a fresh build computes, by the same operations, so a frame is the same
 //! whether it was built fresh or from the last one.
 
+use super::models::{Models, unseen};
 use crate::{Instance, RenderError, RenderScene};
 use glam::{Mat4, Vec3};
 
@@ -325,6 +326,8 @@ pub(crate) struct SortedInstances {
     awaited: Vec<Draws>,
     /// Whether some are left out ([`SortedInstances::withholds`]).
     withholds: bool,
+    /// The models left out whole while a part of theirs is not made.
+    models: Models,
     /// Per drawn mesh the runs were built with: its index, local bounds
     /// and whether it was empty (an empty mesh's instances are dropped).
     meshes: Vec<(usize, MeshInfo)>,
@@ -680,6 +683,23 @@ impl SortedInstances {
         self.params_moved = materials;
     }
 
+    /// Which models are held for their skinned parts, before
+    /// [`SortedInstances::update`] ([`Models::begin`]).
+    pub fn begin_models(
+        &mut self,
+        scene: &RenderScene,
+        idle: bool,
+        made: impl Fn(&crate::SkinnedInstance) -> bool,
+    ) {
+        let same_scene = self.scene == scene.id();
+        self.models.begin(&scene.objects, same_scene, idle, made);
+    }
+
+    /// Whether the skinned instance at `i` is left out with its model.
+    pub fn leaves_out_skinned(&self, scene: &RenderScene, i: usize) -> bool {
+        self.models.leaves_out(&scene.objects, i)
+    }
+
     /// The frame's sorted instances, from the last frame's where they still
     /// hold. Fails on an instance whose mesh or material index is not below
     /// `meshes` / `materials` (the renderer's copies of the scene's);
@@ -900,10 +920,54 @@ impl SortedInstances {
         self.held.clear();
         self.awaited.clear();
         self.withholds = false;
+        let names = &scene.objects.instance_keys;
+        let names = if names.len() == n { &names[..] } else { &[] };
+        let mut late_models = rustc_hash::FxHashMap::<u64, u32>::default();
         let key_result = {
             let (keys, table) = (&mut self.keys, &self.keyed.0);
             let (held, awaited) = (&mut self.held, &mut self.awaited);
             let withholds = &mut self.withholds;
+            let draws_of = |inst: &Instance, reveal, worn| Draws {
+                what: Ahead {
+                    mesh: inst.mesh.index(),
+                    material: table[inst.material.index()] as usize,
+                    cast: inst.cast_shadows,
+                    mirrored: mirrors(&inst.transform),
+                },
+                reveal,
+                worn,
+            };
+            // Whether the model instance `i` is of is new to the picture and
+            // has a part that is not made. Its instances stand together: they
+            // are walked once.
+            let models = &self.models;
+            let drawn_models = std::cell::OnceCell::new();
+            let mut walked = (0..0, false);
+            let mut model_waits = |i: usize, waits: &mut dyn FnMut(Draws) -> bool| {
+                let Some(&(model, _)) = names.get(i) else {
+                    return false;
+                };
+                if !walked.0.contains(&i) {
+                    let same = |k: &usize| names[*k].0 == model;
+                    let first = (0..i).rev().take_while(same).last().unwrap_or(i);
+                    let end = (i..n).take_while(same).last().unwrap_or(i) + 1;
+                    let late = models.late(model, || {
+                        let part = (first..end).find(|&k| {
+                            let inst = &instances[k];
+                            !unseen(&inst.fx)
+                                && inst.mesh.index() < meshes
+                                && inst.material.index() < materials
+                                && waits(draws_of(inst, revealing(inst), inst.fx.own_place()))
+                        });
+                        part.map(|k| names[k].1)
+                    });
+                    let late = late
+                        .filter(|_| !drawn_models.get_or_init(|| models.drawn()).contains(&model));
+                    late_models.extend(late.map(|part| (model, part)));
+                    walked = (first..end, late.is_some());
+                }
+                walked.1
+            };
             // Each asked for once: a town's instances share a few hundred.
             let mut asked = rustc_hash::FxHashMap::<Draws, bool>::default();
             let mut waits = |draws: Draws| {
@@ -930,24 +994,19 @@ impl SortedInstances {
                 let shown = i < known && key.2 & HIDDEN == 0;
                 let other = (key.0, key.1) != (k.0 as u32, table[k.1]);
                 let whole = shown && (other || key.2 & FADING == 0);
-                // Bit 2 of its sightlines keeps it from the camera altogether.
-                let seen = !hidden(inst) && inst.fx.sightlines & 4 == 0;
-                let draws = |reveal, worn| Draws {
-                    what: Ahead {
-                        mesh: k.0,
-                        material: table[k.1] as usize,
-                        cast: inst.cast_shadows,
-                        mirrored: mirrors(&inst.transform),
-                    },
-                    reveal,
-                    worn,
-                };
+                let seen = !unseen(&inst.fx);
                 let fading = revealing(inst);
-                let hold = whole && seen && fading && waits(draws(true, inst.fx.own_place()));
+                let hold =
+                    whole && seen && fading && waits(draws_of(inst, true, inst.fx.own_place()));
                 let mut flags = run_flags(inst, i < static_count, hold);
-                let withheld = seen
+                let own = seen
                     && (!shown || other)
-                    && waits(draws(flags & FADING != 0, flags & OWN_PLACE != 0));
+                    && waits(draws_of(inst, flags & FADING != 0, flags & OWN_PLACE != 0));
+                let new = |k: &(u64, u32)| !models.drew(i, k.0);
+                // Asked whatever its own answer: its model's skinned parts wait too.
+                let whole_waits =
+                    seen && names.get(i).is_some_and(new) && model_waits(i, &mut waits);
+                let withheld = own || whole_waits;
                 if withheld {
                     flags |= HIDDEN | WITHHELD;
                     *withholds = true;
@@ -984,6 +1043,18 @@ impl SortedInstances {
             self.differ_scratch = differ;
             return Err(err);
         }
+        let (some, rest) = match (keyed || layer_delta, tail_delta) {
+            (true, _) => (&differ[..], n..n),
+            (false, true) => (&differ[..], old_n.min(n)..n),
+            (false, false) => (&[][..], 0..n),
+        };
+        let visited = some.iter().map(|&i| i as usize).chain(rest);
+        let drawn = |i: usize| {
+            let name = names.get(i).filter(|_| self.keys[i].2 & HIDDEN == 0);
+            name.map(|k| k.0)
+        };
+        self.models.note(n, visited, drawn);
+        self.models.hold(&scene.objects, late_models);
         let same_dequant = |a: Option<Mat4>, b: Option<Mat4>| match (a, b) {
             (Some(a), Some(b)) => same_bits(&a, &b),
             (a, b) => a.is_none() && b.is_none(),
@@ -2530,6 +2601,72 @@ mod tests {
         assert_eq!(step(&scene, false), ([part, hidden, whole], 1));
         hide(&mut scene.objects.instances[2], 0.0);
         assert_eq!(step(&scene, false), ([part, hidden, None], 0));
+    }
+
+    #[test]
+    fn a_model_waits_for_all_its_parts_unless_one_can_never_be_made() {
+        let mut scene = RenderScene::new();
+        let materials = [(); 3].map(|()| scene.add_material(crate::Material::default()));
+        // `name` of a part, and the material it draws with.
+        let set = |scene: &mut RenderScene, parts: &[(u64, u32, usize)]| {
+            let inst = |&(_, _, m): &(u64, u32, usize)| Instance {
+                mesh: crate::MeshHandle::from_index(0),
+                material: materials[m],
+                transform: Mat4::IDENTITY,
+                material_layer: None,
+                fx: crate::InstanceFx::NONE,
+                cast_shadows: true,
+                receive_shadows: true,
+                sway: 0.0,
+            };
+            scene.objects.instances = parts.iter().map(inst).collect();
+            scene.objects.instance_keys = parts.iter().map(|p| (p.0, p.1)).collect();
+        };
+        let mut sorted = SortedInstances::default();
+        // The names drawn, with the pipelines of the first `made` materials.
+        let mut step = |scene: &RenderScene, made: usize, idle: bool| {
+            sorted.begin_models(scene, idle, |_| true);
+            let s = sorted
+                .update(
+                    scene,
+                    1,
+                    |_| (Some((Vec3::ZERO, Vec3::ONE)), false),
+                    3,
+                    |_, _| None,
+                    |_| false,
+                    |_| false,
+                    |d| d.what.material < made,
+                )
+                .unwrap();
+            let slots = s.submission.iter().filter(|&&i| i != u32::MAX);
+            let mut drawn: Vec<_> =
+                (slots.map(|&i| scene.objects.instance_keys[i as usize])).collect();
+            drawn.sort_unstable();
+            sorted.restore(s.transforms, s.spheres, s.submission);
+            drawn
+        };
+        set(&mut scene, &[(1, 0, 0), (1, 1, 0)]);
+        assert_eq!(step(&scene, 1, false), [(1, 0), (1, 1)]);
+        // Listed before one already drawn, in the places it was drawn from.
+        let both = [(2, 0, 0), (2, 1, 1), (3, 0, 0), (1, 0, 0), (1, 1, 0)];
+        set(&mut scene, &both);
+        for _ in 0..50 {
+            assert_eq!(step(&scene, 1, false), [(1, 0), (1, 1), (3, 0)]);
+        }
+        let all = [(1, 0), (1, 1), (2, 0), (2, 1), (3, 0)];
+        assert_eq!(step(&scene, 2, false), all);
+        // A part drawn before stays when another is given what is not made.
+        set(
+            &mut scene,
+            &[(2, 0, 0), (2, 1, 2), (3, 0, 0), (1, 0, 0), (1, 1, 0)],
+        );
+        assert_eq!(step(&scene, 2, false), [(1, 0), (1, 1), (2, 0), (3, 0)]);
+        // Nothing left to compile or upload, and still not made.
+        set(&mut scene, &[(4, 0, 0), (4, 1, 2), (4, 2, 1)]);
+        assert_eq!(step(&scene, 2, true), []);
+        let shown = (0..20).position(|_| step(&scene, 2, true) == [(4, 0), (4, 2)]);
+        assert!(shown.is_some_and(|n| n > 1), "{shown:?}");
+        assert_eq!(step(&scene, 3, true), [(4, 0), (4, 1), (4, 2)]);
     }
 
     #[test]

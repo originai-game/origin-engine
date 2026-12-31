@@ -1287,7 +1287,7 @@ impl Bodies {
     ) -> (Vec<usize>, Vec<usize>) {
         let of = |e: u64| h.descends(e, body);
         let rigid = keys[..self.rigid].iter().map(|k| k.0).enumerate();
-        let skinned = rs.fx.skinned_of.iter().copied().enumerate();
+        let skinned = (rs.scene.objects.skinned_keys.iter().map(|k| k.0)).enumerate();
         (
             rigid.filter(|&(_, e)| of(e)).map(|(i, _)| i).collect(),
             skinned.filter(|&(_, e)| of(e)).map(|(i, _)| i).collect(),

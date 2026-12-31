@@ -431,6 +431,7 @@ mod tests {
             layers: 1,
             reach: None,
             crowd: None,
+            left_out: false,
         }
     }
 

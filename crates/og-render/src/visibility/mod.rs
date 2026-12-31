@@ -6,4 +6,5 @@ pub(crate) mod cull_record;
 pub(crate) mod instances;
 pub mod lod;
 pub(crate) mod meshlet_gpu;
+pub(crate) mod models;
 pub(crate) mod upload;
