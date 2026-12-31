@@ -465,7 +465,10 @@ impl Renderer {
             !ssgi || (self.post.color_mips.ahead() & self.post.gi_denoise.ahead()),
             self.frame_lens_rain(scene, orthographic, forward).is_none()
                 || self.post.lens_rain.ahead(),
-            !self.asks_fsr(scene, self.info.antialias.temporal()) || self.post.fsr.ahead(),
+            // (In play TAA resolves until it is made: `settle_fsr`.)
+            !self.awaiting_display
+                || !self.asks_fsr(scene, self.info.antialias.temporal())
+                || self.post.fsr.ahead(),
             scene.objects.skinned_instances.is_empty()
                 || self.world.pre_skin.as_ref().is_none_or(|p| p.ahead()),
         ];
