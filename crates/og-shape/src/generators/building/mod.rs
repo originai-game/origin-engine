@@ -411,7 +411,7 @@ pub struct Outward {
     pub height: f64,
 }
 
-/// A pitched roof's edge over a wall.
+/// A pitched roof's edge over a wall, where it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Eave {
     /// Its underside's height.
@@ -741,11 +741,18 @@ pub fn build(b: &Building) -> Result<Built, String> {
     for (k, l) in laid.iter().enumerate() {
         facades.push(facade(b, l, &walls[k], k)?);
     }
+    let pitch = Pitch {
+        angle: b.roof.angle,
+        upper: b.roof.upper,
+        rise: b.roof.rise,
+        overhang: b.roof.overhang,
+        thickness: b.roof.thickness,
+        flare: 1.0,
+    };
     // Eaves never cut the top storey's openings: its walls go on up (a
     // knee wall) until the fascia's bottom at the overhang's edge clears
     // every head and the trim over it.
     if b.roof.kind != RoofKind::Flat {
-        let pitch = double::tan(double::to_radians(b.roof.angle));
         let last = laid.len() - 1;
         let mut need: f64 = 0.0;
         for h in facades[last].iter().flatten() {
@@ -756,8 +763,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     .map(|t| t.height)
                     .sum()
             });
-            let soffit = top - b.roof.thickness - b.roof.overhang.max(0.0) * pitch;
-            need = need.max(h.h[3] + rise + 0.05 - soffit);
+            need = need.max(h.h[3] + rise + 0.05 - pitch.soffit(top));
         }
         if need > 0.0 {
             top += need;
@@ -1004,9 +1010,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
     // The top storey's walls that stand under eaves, and where those start;
     // how much runs down this house, from the next.
     let eaved = roof::eaved(&laid.last().expect("a storey").outer, b.roof.kind);
-    let soffit = top
-        - b.roof.thickness
-        - b.roof.overhang.max(0.0) * double::tan(double::to_radians(b.roof.angle));
+    let soffit = pitch.soffit(top);
+    // What hangs from the eaves hangs from the drawn ones.
+    let edge = pitch.swept(b.form);
     let share = 0.55 + 0.45 * (hash::splitmix64(b.seed ^ 0x5ed) >> 11) as f64 / (1u64 << 53) as f64;
     let mut blockers: Vec<Vec<furnish::Blocker>> = laid.iter().map(|_| Vec::new()).collect();
     for (k, l) in laid.iter().enumerate() {
@@ -1026,9 +1032,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 yaw: yaw(-(bq - a).normalize().perp()),
                 top: wall_top,
                 eave: (last && !flat_roof && eaved[i]).then(|| Eave {
-                    height: soffit,
-                    out: b.roof.overhang.max(0.0),
-                    depth: b.roof.thickness,
+                    height: edge.soffit(top),
+                    out: edge.overhang,
+                    depth: edge.thickness,
                 }),
             });
         }
@@ -1371,14 +1377,6 @@ pub fn build(b: &Building) -> Result<Built, String> {
             b.seed,
             0,
         );
-        let pitch = Pitch {
-            angle: b.roof.angle,
-            upper: b.roof.upper,
-            rise: b.roof.rise,
-            overhang: b.roof.overhang,
-            thickness: b.roof.thickness,
-            flare: 1.0,
-        };
         let mut slopes = Vec::new();
         let life = roof::roof(&f, b.roof.kind, &pitch, base)?;
         // What a style draws is over what stops a body.

@@ -209,3 +209,36 @@ fn chimneys_stand_through_the_ridge() {
     let shed = stacks(12.0, RoofKind::Shed, Some(1));
     assert!(shed.len() == 1 && shed[0].0.z > 5.0 && shed[0].0.z < 5.76);
 }
+
+/// The eave a wall tells of, which gutters hang from, is where the roof's is
+/// drawn, in life and where a style sweeps it out; the walls stay.
+#[test]
+fn a_wall_tells_where_its_eave_is_drawn() {
+    let styled = og_core::form::Form {
+        roundness: 0.4,
+        simplicity: 0.6,
+        exaggeration: 0.5,
+    };
+    let [life, drawn] = [og_core::form::Form::LIFE, styled].map(|form| {
+        let mut house = house();
+        house.form = form;
+        house.roof.overhang = 0.4;
+        house.roof.thickness = 0.2;
+        let built = build(&house).unwrap();
+        // The front's, along z = 0, the house behind it.
+        let eave = built.walls[0].eave.expect("a wall under an eave");
+        let fascia = &(built.parts.iter().find(|(l, _)| l == "fascia"))
+            .expect("fascia")
+            .1;
+        let least = |k: usize| {
+            (fascia.positions.iter())
+                .map(|p| f64::from(p[k]))
+                .fold(f64::INFINITY, f64::min)
+        };
+        assert!((least(1) - eave.height).abs() < 1e-3, "{form:?} {eave:?}");
+        assert!((least(2) + eave.out).abs() < 1e-3, "{form:?} {eave:?}");
+        (eave, built.walls[0].top)
+    });
+    assert!(drawn.0.out > life.0.out + 0.3, "{life:?} {drawn:?}");
+    assert_eq!(life.1, drawn.1);
+}

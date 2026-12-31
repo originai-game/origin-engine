@@ -51,6 +51,25 @@ pub(crate) struct Pitch {
     pub flare: f64,
 }
 
+impl Pitch {
+    /// As a style of `form` draws it: the eaves sweep further out and flatter,
+    /// over deeper boards. Life's own at [`Form::LIFE`].
+    pub fn swept(&self, form: Form) -> Pitch {
+        Pitch {
+            overhang: self.overhang + form.push(0.0, 1.8),
+            thickness: self.thickness + form.push(0.0, 0.35),
+            flare: (self.flare * form.push(1.0, -1.0)).max(0.1),
+            ..*self
+        }
+    }
+
+    /// The fascia's bottom at the overhang's edge, over walls up to `top`.
+    pub fn soffit(&self, top: f64) -> f64 {
+        top - self.thickness
+            - self.overhang * double::tan(double::to_radians(self.angle)) * self.flare
+    }
+}
+
 /// The roof on `f` (a face facing up or out); `base` is the lot's height,
 /// from which a gable's texture reads its height.
 pub(crate) fn roof(
@@ -231,17 +250,7 @@ pub(crate) fn heavy(
     if kind == RoofKind::Flat {
         return roof(f, kind, p, base);
     }
-    let mut out = roof(
-        f,
-        kind,
-        &Pitch {
-            overhang: p.overhang + form.push(0.0, 1.8),
-            thickness: p.thickness + form.push(0.0, 0.35),
-            flare: form.push(1.0, -1.0).max(0.1),
-            ..*p
-        },
-        base,
-    )?;
+    let mut out = roof(f, kind, &p.swept(form), base)?;
     let mat = form.push(0.05, 0.55);
     let lip = mat * (0.3 + form.roundness);
     let roll = form.push(0.08, 0.6);
