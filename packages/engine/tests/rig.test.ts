@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { testTempDir } from "./support/temp.ts";
 import { cookProject } from "./support/og-bin.ts";
-import { defineResource, defineSystem, f64, og } from "@origingame/engine";
+import { defineResource, defineSystem, f64, og, vec3 } from "@origingame/engine";
 import type { Entity, RigView, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
@@ -196,6 +196,97 @@ test("og.anim.travel walks, stops and turns a person with still feet and level h
       must(engine.advance(2));
       for (const bone of ["leftFoot", "rightFoot"])
         expect(must(og.anim.getNodeMatrix(w, actor, node(bone))).elements[13]! - rest(bone), `${bone} is on the ground`).toBeLessThan(0.03);
+    } finally { engine.destroy(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 60_000);
+
+test("a hand without finger bones gets them where five fingers can be told apart, and is left and reported where not", () => {
+  const root = testTempDir("fingers-");
+  try {
+    for (const dir of ["assets", "content", "src"]) mkdirSync(join(root, dir));
+    writeFileSync(join(root, "src/main.ts"), "export {};");
+    writeFileSync(join(root, "og-project.json"), '{"engine":"0.1.1"}');
+    writeFileSync(join(root, "project.ts"), `import { defineProject } from "@origingame/engine/author"; export default defineProject({ name: "Fingers", id: "fingers", entry: "src/main.ts" });`);
+    writeFileSync(join(root, "content/strider.ts"), `import { file } from "@origingame/engine/author"; export default file.import({ kind: "model", source: "assets/strider.gltf" });`);
+    // The strider's own hands are blocks. The left one gets a hand of 1 cm cells
+    // instead: a palm, four fingers a cell apart and a thumb at its front.
+    const bytes = new Uint8Array(readFileSync(fileURLToPath(new URL("../../../tests/fixtures/motion/assets/models/strider.glb", import.meta.url))));
+    const end = 20 + new DataView(bytes.buffer).getUint32(12, true);
+    const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, end)));
+    const FINGERS = { Index: [3, 8], Middle: [1, 9], Ring: [-1, 8], Little: [-3, 7] } as const;
+    const cells = new Set<string>();
+    const fill = (x: readonly [number, number], y: readonly [number, number], z: readonly [number, number]) => {
+      for (let i = x[0]; i < x[1]; i++) for (let j = y[0]; j < y[1]; j++) for (let k = z[0]; k < z[1]; k++) cells.add(`${i},${j},${k}`);
+    };
+    fill([0, 9], [-1, 1], [-3, 4]);
+    for (const [z, long] of Object.values(FINGERS)) fill([9, 9 + long], [-1, 1], [z, z + 1]);
+    fill([2, 4], [-1, 1], [4, 6]);
+    fill([4, 11], [-1, 1], [5, 6]);
+    // Its wrist, and the ways the arm goes on, the palm's back and the front, in the mesh.
+    const wrist = { x: 0.6639, y: 1.3861, z: 0 }, d = Math.SQRT1_2 / 100;
+    const place = (x: number, y: number, z: number) => [wrist.x + (x + y) * d, wrist.y + (y - x) * d, wrist.z + z / 100];
+    const at = new Map<string, number>(), positions: number[] = [], indices: number[] = [];
+    const corner = (c: number[]) => {
+      const key = c.join();
+      if (!at.has(key)) { at.set(key, positions.length / 3); positions.push(...place(c[0]!, c[1]!, c[2]!)); }
+      return at.get(key)!;
+    };
+    for (const cell of cells) {
+      const c = cell.split(",").map(Number);
+      for (const axis of [0, 1, 2]) for (const side of [0, 1]) {
+        const next = [...c]; next[axis]! += side * 2 - 1;
+        if (cells.has(next.join())) continue;
+        const [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
+        const quad = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => { const p = [...c]; p[axis]! += side; p[u]! += a!; p[v]! += b!; return corner(p); });
+        if (side === 0) quad.reverse();
+        indices.push(quad[0]!, quad[1]!, quad[2]!, quad[0]!, quad[2]!, quad[3]!);
+      }
+    }
+    const count = positions.length / 3, hand = gltf.skins[0].joints.findIndex((n: number) => gltf.nodes[n].name === "mixamorig:LeftHand");
+    const parts: [number, Uint8Array][] = [[0, bytes.subarray(end + 8)]];
+    let size = bytes.byteLength - end - 8;
+    const add = (data: Float32Array | Uint32Array | Uint16Array, type: string, componentType: number, count: number, more = {}) => {
+      parts.push([size, new Uint8Array(data.buffer)]);
+      gltf.bufferViews.push({ buffer: 0, byteOffset: size, byteLength: data.byteLength });
+      size += data.byteLength;
+      return gltf.accessors.push({ bufferView: gltf.bufferViews.length - 1, componentType, count, type, ...more }) - 1;
+    };
+    const bound = (f: (a: number, b: number) => number) => [0, 1, 2].map(k => positions.filter((_, i) => i % 3 === k).map(Math.fround).reduce((a, b) => f(a, b)));
+    gltf.meshes[0].primitives.push({
+      material: 0,
+      indices: add(new Uint32Array(indices), "SCALAR", 5125, indices.length),
+      attributes: {
+        POSITION: add(new Float32Array(positions), "VEC3", 5126, count, { min: bound(Math.min), max: bound(Math.max) }),
+        JOINTS_0: add(new Uint16Array(Array.from({ length: count }, () => [hand, 0, 0, 0]).flat()), "VEC4", 5123, count),
+        WEIGHTS_0: add(new Float32Array(Array.from({ length: count }, () => [1, 0, 0, 0]).flat()), "VEC4", 5126, count),
+      },
+    });
+    const bin = new Uint8Array(size);
+    for (const [at, part] of parts) bin.set(part, at);
+    writeFileSync(join(root, "assets/strider.bin"), bin);
+    gltf.buffers = [{ uri: "strider.bin", byteLength: size }];
+    writeFileSync(join(root, "assets/strider.gltf"), JSON.stringify(gltf));
+    cookProject(root, root, "--report", "report.md");
+    const report = readFileSync(join(root, "report.md"), "utf8");
+    expect(report).toContain("leftHand had no finger bones: five fingers were found");
+    expect(report).toContain("rightHand has no finger bones, and no five fingers can be told apart");
+
+    const engine = must(createEngine(og.game({ tick: 60 }) as unknown as GameToken, { root }));
+    try {
+      const { skeleton } = must(og.load.animation(engine.world, "base/strider"));
+      const { bones } = must(og.anim.humanoid(engine.world, { skeleton }));
+      const fingers = bones.filter(b => /Thumb|Index|Middle|Ring|Little/.test(b.bone));
+      expect(fingers.map(b => b.bone.slice(0, 4))).toEqual(Array(15).fill("left"));
+      const palm = bones.find(b => b.bone === "leftHand")!.restPosition;
+      for (const [name, [z, long]] of Object.entries(FINGERS)) {
+        const line = ["Proximal", "Intermediate", "Distal"].map(part => vec3.sub(bones.find(b => b.bone === `left${name}${part}`)!.restPosition, palm));
+        const out = line.map(p => (p.x - p.y) * Math.SQRT1_2 * 100);
+        for (const p of line) expect(Math.abs(p.z * 100 - z - 0.5), `${name} runs down its own cells`).toBeLessThan(0.75);
+        expect(Math.abs(out[0]! - 9), `${name} starts where the palm ends`).toBeLessThan(2);
+        expect(out[1]!).toBeGreaterThan(out[0]! + 2);
+        expect(out[2]!).toBeGreaterThan(out[1]! + 1);
+        expect(out[2]!, `${name} ends inside its tip`).toBeLessThan(9 + long);
+      }
     } finally { engine.destroy(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 60_000);

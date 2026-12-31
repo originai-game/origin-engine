@@ -18,6 +18,7 @@ mod blob;
 pub(crate) mod coats;
 mod dag;
 pub(crate) mod ext;
+pub(crate) mod fingers;
 mod impostor;
 pub mod issues;
 mod leaf_surface;
