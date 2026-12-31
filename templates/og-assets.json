@@ -981,12 +981,6 @@
       "visibility": "public"
     },
     {
-      "path": "styles/shared/glyphs/key-arrows.svg",
-      "sha256": "9839619c517da9b5d75b8e8f67d0f43dc69fe63e0b44d36801f3920b187775af",
-      "size": 745,
-      "visibility": "public"
-    },
-    {
       "path": "styles/shared/glyphs/key-arrowup.svg",
       "sha256": "e1ac3a4c868e2fc3cf809b0a4366df2d110ebd27f7296f7b240f3431902a78b8",
       "size": 380,
@@ -1404,12 +1398,6 @@
       "path": "styles/shared/glyphs/key-w.svg",
       "sha256": "ed748c6ab1a10827b09095c463c51c70cc7f978b61ea03c119da678652e78f05",
       "size": 464,
-      "visibility": "public"
-    },
-    {
-      "path": "styles/shared/glyphs/key-wasd.svg",
-      "sha256": "5c6cea8528812549263e7af209a7dcb6926e5f8b4ecabea809270c9eef3aa055",
-      "size": 1329,
       "visibility": "public"
     },
     {

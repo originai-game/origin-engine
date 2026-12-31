@@ -358,7 +358,7 @@ pub struct CaptureState {
 
 /// A control's glyph, for prompts and a controls screen.
 pub struct InputGlyph {
-    /// The icon a style's set draws: `key.space`, `mouse.left`, `xbox.a`, `ps.cross`, `switch.b`, `pad.south`, `xbox.stickL`, `key.wasd`, `touch.tap`.
+    /// The icon a style's set draws: `key.space`, `mouse.left`, `xbox.a`, `ps.cross`, `switch.b`, `pad.south`, `xbox.stickL`, `touch.tap`.
     pub icon: String,
     /// The text that names it: `Space`, `LMB`, `A`, `×`, `L Stick`, `W A S D`.
     pub text: String,
@@ -754,7 +754,7 @@ pub fn applyCapture(
 ) -> Result<RebindAnswer> {
 }
 
-/// An action's prompt glyph: its first binding on the device (the device used last when omitted); a composite's in one (`W A S D`, `key.wasd`). Null for an unknown action or one with no binding on that device.
+/// An action's prompt glyph: its first binding on the device (the device used last when omitted); a composite's in one (the text `W A S D`, without an icon). Null for an unknown action or one with no binding on that device.
 pub fn glyph(
     /// The world.
     world: World,

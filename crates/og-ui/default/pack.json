@@ -65,8 +65,6 @@
   },
   "iconSet": "@styles/shared/icons/game.ts",
   "icons": {
-    "key.arrows": "@styles/shared/glyphs/key-arrows.svg",
-    "key.wasd": "@styles/shared/glyphs/key-wasd.svg",
     "mouse.left": "@styles/shared/glyphs/mouse-left.svg",
     "mouse.middle": "@styles/shared/glyphs/mouse-middle.svg",
     "mouse.move": "@styles/shared/glyphs/mouse-move.svg",
