@@ -21,10 +21,9 @@ test("a person walks from a cave's mouth to its last room and back out", () => {
   const root = fileURLToPath(new URL("./fixtures/cave/", import.meta.url));
   cookProject(root, fileURLToPath(new URL("../../../", import.meta.url)));
   const game = og.game({ tick: 60, seed: 1, start(w) {
-    const { data, geometry } = must(og.terrain.load(w, "base/terrain/hill"));
+    const { data } = must(og.terrain.load(w, "base/terrain/hill"));
     const ground = must(w.spawn({}));
     must(w.insert(ground, og.Terrain, { data }));
-    must(w.insert(ground, og.Collider, { shape: "heightfield", mesh: geometry }));
   } });
   const engine = must(createEngine(game as unknown as GameToken, { root }));
   try {

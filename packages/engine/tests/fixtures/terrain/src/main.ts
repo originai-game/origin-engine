@@ -25,7 +25,6 @@ export default og.game({
     const spawned = world.spawn({ name: "hill" });
     if (!spawned.ok) throw new Error(spawned.reason);
     world.insert(spawned.value, og.Terrain, { data: info.value.data });
-    world.insert(spawned.value, og.Collider, { shape: "heightfield", mesh: info.value.geometry });
     const cam = world.resource(og.Camera);
     if (cam.ok) {
       const eye = { x: 20, y: 22, z: 38 };
