@@ -41,7 +41,7 @@ export function giveBody(world: World, e: Entity, who: string, model: string, sp
   ];
   const asset = must(og.anim.graph(world, {
     clips: [
-      ...own.map((name) => must(og.anim.retarget(world, { clip: clip(name).clip, source: skeleton, target: skeleton, footIk: true, naturalStance: true }))),
+      ...own.map((name) => must(og.anim.retarget(world, { clip: clip(name).clip, source: skeleton, target: skeleton }))),
       clip(speak),
     ],
     params: ["speed", "talk", "stop"],

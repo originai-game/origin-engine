@@ -764,10 +764,6 @@ fn other_stats(bundle: &Bundle, id: &str, ty: &str) -> Result<Option<(String, Va
                 }),
             )
         }
-        "og.Rig" => {
-            let r = bundle.rig(id, &bytes()?).map_err(e)?;
-            ("rig", json!({ "bones": r.bones.len(), "scheme": r.scheme }))
-        }
         "og.Rig2D" => {
             let r = bundle.load_rig2d(id).map_err(e)?;
             (

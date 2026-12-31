@@ -43,8 +43,8 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
     assert!(plain.clip("Cut").is_none());
     let s = &plain.skeleton;
     let rest = s.model_space(&s.rest_pose());
-    let hand = s.node("mixamorig:RightHand").unwrap();
-    let shoulder = rest[s.node("mixamorig:RightArm").unwrap() as usize].translation;
+    let hand = s.node("rightHand").unwrap();
+    let shoulder = rest[s.node("rightUpperArm").unwrap() as usize].translation;
     let reach = rest[hand as usize].translation.distance(shoulder);
     let from = shoulder + Vec3::new(-0.3, -0.4, 0.9).normalize() * (0.6 * reach);
     let to = shoulder + Vec3::new(0.4, 0.1, 0.8).normalize() * (0.8 * reach);
@@ -58,10 +58,7 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
             numbers(&turned.to_array()),
         )
     };
-    write(
-        "content/moves/cut.ts",
-        &declaration(to, "mixamorig:RightHand", 30),
-    );
+    write("content/moves/cut.ts", &declaration(to, "rightHand", 30));
     write(
         "content/models/strider.ts",
         &model(",animation:{moves:[ref('base/moves/cut')]}"),
@@ -104,7 +101,7 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
     let (grip, reference) = og_cook::cook::anim::authored_grip(&root, "base/models/strider", "Cut")
         .unwrap()
         .unwrap();
-    assert_eq!(grip, "mixamorig:RightHand");
+    assert_eq!(grip, "rightHand");
     assert_eq!(reference.len(), ticks.len());
     assert!((reference[15].angle_between(turned) - 0.6).abs() < 1e-3);
 
@@ -120,7 +117,7 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
             })
             .collect();
         format!(
-            "import {{file}} from '@origingame/engine/author';\nexport default file.move({{name:'Cut',ticks:30,\nweapon:{{node:'mixamorig:RightHand',position:{{keys:[{}]}},rotation:{{keys:[{{tick:0,values:[0,0,0,1]}}]}}}},\ncues:[{{tick:12,name:'hit'}}]}});",
+            "import {{file}} from '@origingame/engine/author';\nexport default file.move({{name:'Cut',ticks:30,\nweapon:{{node:'rightHand',position:{{keys:[{}]}},rotation:{{keys:[{{tick:0,values:[0,0,0,1]}}]}}}},\ncues:[{{tick:12,name:'hit'}}]}});",
             keys.join(",")
         )
     };
@@ -186,7 +183,7 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
     let nearer = shoulder + Vec3::new(0.4, 0.1, 0.8).normalize() * (0.5 * reach);
     write(
         "content/moves/cut.ts",
-        &declaration(nearer, "mixamorig:RightHand", 30),
+        &declaration(nearer, "rightHand", 30),
     );
     let (_, changed) = skeleton();
     assert!(track(&changed).ticks[30].hand.distance(nearer) < 1e-3 * reach);
@@ -195,10 +192,7 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
     // that solves nothing says it again.
     assert!(report.warnings.iter().all(|w| !w.contains("move ")));
     let far = shoulder + Vec3::new(0.4, 0.1, 0.8).normalize() * (1.5 * reach);
-    write(
-        "content/moves/cut.ts",
-        &declaration(far, "mixamorig:RightHand", 30),
-    );
+    write("content/moves/cut.ts", &declaration(far, "rightHand", 30));
     let short = format!(
         "move 'base/moves/cut': clip 'Cut' is out of reach by weapon {:.1} mm at tick 30",
         0.5 * reach * 1e3
@@ -235,20 +229,14 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
             result
                 .ticks
                 .iter()
-                .all(|t| t.feet[i].distance(planted) < 1e-3 * reach)
+                .all(|t| t.feet[i].distance(planted) < 1e-3)
         );
     }
 
     for (text, expected) in [
-        (
-            declaration(to, "mixamorig:Nope", 30),
-            "node 'mixamorig:Nope'",
-        ),
-        (
-            declaration(to, "mixamorig:Spine", 30),
-            "is not under a hand",
-        ),
-        (declaration(to, "mixamorig:RightHand", 31), "end by tick 30"),
+        (declaration(to, "nope", 30), "node 'nope'"),
+        (declaration(to, "spine", 30), "is not under a hand"),
+        (declaration(to, "rightHand", 31), "end by tick 30"),
     ] {
         write("content/moves/cut.ts", &text);
         let error = match cook_project(&root, &options) {

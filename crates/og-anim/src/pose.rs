@@ -289,7 +289,8 @@ impl Blend {
 
 /// How a skeleton's root motion is extracted. With `off` nothing is
 /// extracted: the root's horizontal travel is pinned to its rest place, so
-/// a travelling clip plays in place, and the entity does not move.
+/// a travelling clip plays in place, and the entity does not move. A clip
+/// already made in place ([`ClipAsset::in_place`]) keeps its root's sway.
 #[derive(Clone, Debug)]
 pub struct RootMotion {
     pub mode: u32,
@@ -414,7 +415,7 @@ impl RootMotion {
         // Restore travel in recording space before changing to the moving
         // root's frame. Signed spans already account for speed and wrapping.
         let p = clip.placement;
-        if self.mode == ROOT_MOTION_PLANAR && (p.velocity_x != 0. || p.velocity_z != 0.) {
+        if self.mode == ROOT_MOTION_PLANAR && clip.in_place() {
             pb.translation += Vec3::new(p.velocity_x, 0., p.velocity_z) * (b - a);
         }
         let r = &self.reference;
@@ -439,11 +440,39 @@ impl RootMotion {
     }
 }
 
+/// What a clip's channels move on one skeleton.
+#[derive(Clone, Debug, Default)]
+pub struct Binding {
+    /// The node of each channel ([`crate::bind`]).
+    pub nodes: Vec<u32>,
+    /// The local rotations of the finger bones, at ease, of the hands the
+    /// clip does not move the fingers of.
+    pub hands: Vec<(u32, Quat)>,
+}
+
+impl Binding {
+    /// Makes `out` the pose of `clip` at time `t`.
+    pub(crate) fn pose(
+        &self,
+        skeleton: &SkeletonAsset,
+        clip: &ClipAsset,
+        t: f32,
+        mesh: u32,
+        out: &mut Pose,
+    ) {
+        out.set_rest(skeleton);
+        for &(node, rotation) in &self.hands {
+            out.nodes[node as usize].rotation = rotation;
+        }
+        sample(skeleton, clip, &self.nodes, t, mesh, out);
+    }
+}
+
 /// One playing clip this tick: where its time went and how much it counts.
 pub struct Leaf<'a> {
     pub handle: u64,
     pub clip: &'a ClipAsset,
-    pub binding: &'a [u32],
+    pub binding: &'a Binding,
     pub t0: f32,
     pub t1: f32,
     /// Times the playback wrapped (signed: negative when playing backwards).
@@ -550,17 +579,18 @@ impl Leaf<'_> {
         t: f32,
         out: &mut Pose,
     ) {
-        out.set_rest(skeleton);
-        sample(skeleton, self.clip, self.binding, t, mesh, out);
-        if let Some(r) = root {
+        self.binding.pose(skeleton, self.clip, t, mesh, out);
+        // What moves the root of a clip made in place is the body's sway over
+        // its feet, not travel: holding it would slide a planted foot.
+        if let Some(r) = root.filter(|r| r.mode != ROOT_MOTION_OFF || !self.clip.in_place()) {
             r.pin(&mut out.nodes);
         }
     }
 
     /// The pose at the clip's first frame (the additive reference).
     pub fn reference(&self, skeleton: &SkeletonAsset, mesh: u32) -> Pose {
-        let mut pose = Pose::rest(skeleton);
-        sample(skeleton, self.clip, self.binding, 0.0, mesh, &mut pose);
+        let mut pose = Pose::empty();
+        self.binding.pose(skeleton, self.clip, 0.0, mesh, &mut pose);
         pose
     }
 
@@ -573,7 +603,7 @@ impl Leaf<'_> {
         for (a, b, mut count) in self.spans() {
             // Each cycle turns the frame of the next stride. Compose rather
             // than scaling its translation, even for reverse playback.
-            let mut step = r.delta(skeleton, self.clip, self.binding, a, b);
+            let mut step = r.delta(skeleton, self.clip, &self.binding.nodes, a, b);
             while count > 0 {
                 if count & 1 != 0 {
                     d = d.mul(&step);

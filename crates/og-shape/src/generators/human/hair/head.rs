@@ -68,8 +68,8 @@ impl Head {
                 .map(|b| b.head)
                 .ok_or_else(|| format!("hair needs the bone {name}"))
         };
-        let origin = bone("Head")?;
-        let eyes = (bone("LeftEye")? + bone("RightEye")?) / 2.0 - origin;
+        let origin = bone("head")?;
+        let eyes = (bone("leftEye")? + bone("rightEye")?) / 2.0 - origin;
         let mut solid = Solid::default();
         let mut normals = Vec::new();
         for name in ["skin", "suit", "hands"] {

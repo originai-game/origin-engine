@@ -66,7 +66,9 @@ pub enum Rendition {
     H264,
 }
 
-/// A move authored from hand or weapon paths. A model names it in its
+/// A move authored from hand or weapon paths, for gestures and for holding or
+/// swinging things. A walk, run, turn or other whole-body motion is a recorded
+/// clip instead: `og api humanoid-motion`. A model names the move in its
 /// import settings (`animation.moves`); the cook solves it on that model's
 /// skeleton and adds the clip `name` to the model. Ticks are 60 Hz, as the
 /// simulation's and `og inspect move`'s are; positions are metres in model
@@ -247,9 +249,6 @@ pub struct Rig {
     /// Naming scheme understood by the humanoid mapper.
     #[schemars(transform = rig_scheme)]
     pub scheme: Option<String>,
-    /// Left and right sole heights.
-    #[schemars(inner(range(min = -10, max = 10)), extend("x-og-unit" = "m"))]
-    pub foot_height: Option<[f32; 2]>,
     /// Humanoid bone name to skeleton node name; null explicitly unmaps it.
     #[serde(default)]
     #[schemars(transform = rig_bones)]

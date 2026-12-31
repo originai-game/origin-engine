@@ -111,11 +111,6 @@ impl AnimAssets {
         let model = id.trim_end_matches("#anim");
         let saved = &self.deformation[model];
         if self.skeletons.get(&loaded.skeleton) != Some(&data.skeleton)
-            || self
-                .skeleton_rigs
-                .get(&loaded.skeleton)
-                .map_or("", String::as_str)
-                != data.rig
             || *saved.node_skins != data.node_skins[..]
         {
             return Err(restart(

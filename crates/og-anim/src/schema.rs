@@ -24,6 +24,10 @@ pub const ROOT_MOTION_OFF: u32 = 0;
 pub const ROOT_MOTION_PLANAR: u32 = 1;
 /// `Skeleton.rootMotion`: the root's whole translation and rotation move the entity's Transform.
 pub const ROOT_MOTION_FULL: u32 = 2;
+/// `rootMotionMode`: extracted motion goes to the CharacterController.
+pub const ROOT_MOTION_CONTROLLER: u32 = 1;
+/// `rootMotionMode`: extracted motion is only written to `rootDelta`.
+pub const ROOT_MOTION_REPORT: u32 = 2;
 
 /// A posed skeleton: the entity is drawn skinned by the joint palette the
 /// animation system writes each tick. The pose itself (every node's local
@@ -39,8 +43,8 @@ pub struct Skeleton {
     /// Root motion extraction: off (the root's xz travel is held in place and the entity stays), planar (xz travel and yaw move the Transform) or full.
     #[reflect(name = "rootMotion", variants = ["off", "planar", "full"])]
     pub root_motion: u32,
-    /// Transform writes motion directly; controller hands it to the character sweep.
-    #[reflect(name = "rootMotionMode", variants = ["transform", "controller"])]
+    /// Transform writes motion directly; controller hands it to the character sweep; report only writes `rootDelta` and `rootYawDelta`.
+    #[reflect(name = "rootMotionMode", variants = ["transform", "controller", "report"])]
     pub root_motion_mode: u32,
     /// Written: this tick's extracted world-space displacement.
     #[reflect(name = "rootDelta")]

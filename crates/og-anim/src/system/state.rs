@@ -367,6 +367,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                 fade_duration: r.f32()?,
                 guard: Interrupt::Any,
                 inertialize: false,
+                match_feet: false,
             });
         }
         let visible = vec![true; pose.len()];

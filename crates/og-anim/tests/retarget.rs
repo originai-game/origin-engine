@@ -168,7 +168,6 @@ fn quadruped_keeps_limb_lengths_and_places_a_detached_paw() {
     );
     let options = RetargetOptions {
         bones: vec!["Paw=IKFoot".into()],
-        ..Default::default()
     };
     let result = retarget(
         &s,
@@ -184,46 +183,6 @@ fn quadruped_keeps_limb_lengths_and_places_a_detached_paw() {
     assert!(m[0].translation.abs_diff_eq(Vec3::new(0., 2., 1.), 1e-5));
     assert!(m[1].translation.abs_diff_eq(Vec3::new(0.3, 1.5, 1.4), 1e-5));
     assert!(m[2].translation.abs_diff_eq(Vec3::new(0.6, 0., 1.8), 1e-5));
-}
-
-#[test]
-fn natural_stance_keeps_hip_width_without_the_bind_spread() {
-    let source = skeleton();
-    let mut target = source.clone();
-    target.nodes[2].rest.translation.z = -0.08;
-    target.nodes[4].rest.translation.x = 0.19;
-    target.nodes[5].rest.translation.x = 0.06;
-    target.nodes[8].rest.translation.x = -0.04;
-    let map = HumanoidMap::detect(&source);
-    let hold = clip(
-        "stand",
-        1.,
-        &[],
-        vec![(
-            1,
-            "hips",
-            ChannelPath::Rotation,
-            4,
-            Box::new(|_| Quat::IDENTITY.to_array().to_vec()),
-        )],
-    );
-    for natural_stance in [false, true] {
-        let options = RetargetOptions {
-            natural_stance,
-            ..Default::default()
-        };
-        let out = retarget(&source, &map, &target, &map, &hold, &options).unwrap();
-        let p = at(&target, &out.clip, 0.5);
-        let (left, right, spine) = if natural_stance {
-            (0.19, -0.15, 0.)
-        } else {
-            (0.25, -0.19, -0.08)
-        };
-        for (joint, x) in [(6, left), (9, right)] {
-            assert!((p[joint].translation.x - x).abs() < 1e-4);
-        }
-        assert!((p[2].translation.z - spine).abs() < 1e-5);
-    }
 }
 
 #[test]
@@ -305,7 +264,11 @@ fn mirrored_stride_swaps_anonymous_shins() {
         )],
     );
     let rest = s.model_space(&s.rest_pose());
-    let pose = at(&s, &mirror(&s, &stride).unwrap(), 0.5);
+    let pose = at(
+        &s,
+        &mirror(&s, &stride, &HumanoidMap::detect(&s)).unwrap(),
+        0.5,
+    );
     assert!(pose[16].translation.distance(rest[16].translation) > 0.1);
     assert!(pose[12].translation.distance(rest[12].translation) < 1e-5);
 }
@@ -314,6 +277,7 @@ fn mirrored_stride_swaps_anonymous_shins() {
 fn mirror_preserves_an_asymmetric_bind_and_reflects_the_swing() {
     let mut s = skeleton();
     s.nodes[9].rest.translation = Vec3::new(0., -0.38, -0.27);
+    let map = HumanoidMap::detect(&s);
     let swing = clip(
         "swing",
         1.,
@@ -326,10 +290,10 @@ fn mirror_preserves_an_asymmetric_bind_and_reflects_the_swing() {
             Box::new(|t| quat_from_axis_angle(Vec3::X, t).to_array().to_vec()),
         )],
     );
-    let flip = mirror(&s, &swing).unwrap();
+    let flip = mirror(&s, &swing, &map).unwrap();
     let original = at(&s, &swing, 0.5);
     let mirrored = at(&s, &flip, 0.5);
-    let twice = at(&s, &mirror(&s, &flip).unwrap(), 0.5);
+    let twice = at(&s, &mirror(&s, &flip, &map).unwrap(), 0.5);
     let rest = s.model_space(&s.rest_pose());
     assert!(
         at(&s, &flip, 0.)[9]
@@ -342,58 +306,6 @@ fn mirror_preserves_an_asymmetric_bind_and_reflects_the_swing() {
     assert!(offset.distance(expected) < 1e-5);
     assert!(twice[6].translation.distance(original[6].translation) < 1e-5);
     assert!(twice[9].translation.distance(original[9].translation) < 1e-5);
-}
-
-#[test]
-fn mirrored_ik_keeps_a_low_stride_on_an_asymmetric_leg() {
-    let source = skeleton();
-    let mut target = skeleton();
-    target.nodes[9].rest.translation.z = -0.12;
-    let map = HumanoidMap::detect(&target);
-    let stride = clip(
-        "stride",
-        1.,
-        &[],
-        vec![
-            (
-                1,
-                "hips",
-                ChannelPath::Translation,
-                3,
-                Box::new(|t| vec![0., 1. - 0.15 * t, 0.]),
-            ),
-            (
-                6,
-                "foot.L",
-                ChannelPath::Translation,
-                3,
-                Box::new(|t| vec![0.08 * t, -0.45 + 0.15 * t, 0.25 * t]),
-            ),
-        ],
-    );
-    let c = retarget(
-        &source,
-        &map,
-        &target,
-        &map,
-        &stride,
-        &RetargetOptions::default(),
-    )
-    .unwrap()
-    .clip;
-    let mirrored = mirror_with_foot_ik(&target, &c, &map).unwrap();
-    let rest = target.model_space(&target.rest_pose());
-    for t in [0.25, 0.5, 0.75, 1.] {
-        let pose = at(&target, &mirrored, t);
-        let travel = pose[9].translation - rest[9].translation;
-        assert!(travel.distance(Vec3::new(-0.08 * t, 0., 0.25 * t)) < 1e-4);
-        assert!(
-            (pose[9].translation.distance(pose[8].translation)
-                - target.nodes[9].rest.translation.length())
-            .abs()
-                < 1e-5
-        );
-    }
 }
 
 #[test]
@@ -480,122 +392,6 @@ fn a_collarbone_keeps_its_own_slope_and_takes_the_sources_swing() {
 }
 
 #[test]
-fn airborne_foot_preserves_flexion_without_pulling_down_the_support_hip() {
-    let source = skeleton();
-    let mut target = source.clone();
-    target.nodes[6].rest.translation.z = -0.14;
-    let map = HumanoidMap::detect(&source);
-    let swing = clip(
-        "swing",
-        1.,
-        &[],
-        vec![
-            (
-                4,
-                "thigh.L",
-                ChannelPath::Rotation,
-                4,
-                Box::new(|_| quat_from_axis_angle(Vec3::X, 0.5).to_array().to_vec()),
-            ),
-            (
-                5,
-                "shin.L",
-                ChannelPath::Rotation,
-                4,
-                Box::new(|_| quat_from_axis_angle(Vec3::X, 0.6).to_array().to_vec()),
-            ),
-        ],
-    );
-    let out = retarget(
-        &source,
-        &map,
-        &target,
-        &map,
-        &swing,
-        &RetargetOptions::default(),
-    )
-    .unwrap();
-    let pose = at(&target, &out.clip, 0.5);
-    let [hip, knee, ankle] = [4, 5, 6].map(|i| pose[i].translation);
-    assert!((hip.y - 1.).abs() < 0.001, "{hip:?}");
-    assert!(((knee - hip).angle_between(ankle - knee) - 0.6).abs() < 0.001);
-    assert!((pose[9].translation.y - 0.1).abs() < 0.001);
-}
-
-#[test]
-fn foot_ik_finishes_horizontal_travel_before_the_heel_lands() {
-    let s = skeleton();
-    let map = HumanoidMap::detect(&s);
-    let c = clip(
-        "landing",
-        0.2,
-        &[],
-        vec![(
-            6,
-            "foot.L",
-            ChannelPath::Translation,
-            3,
-            Box::new(|t| {
-                let left = (3. - 30. * t).max(0.);
-                vec![0., -0.45 + left * 0.008, -0.037 * left]
-            }),
-        )],
-    );
-    let out = retarget(&s, &map, &s, &map, &c, &RetargetOptions::default()).unwrap();
-    let contact = at(&s, &out.clip, 0.1)[6].translation;
-    let before = at(&s, &out.clip, 2.5 / 30.)[6].translation;
-    assert!(before.y > contact.y && before.y <= contact.y + PLANT_HEIGHT);
-    assert!((before.z - contact.z).abs() < 0.001);
-}
-
-#[test]
-fn foot_ik_keeps_the_ball_above_ground_when_the_ankle_turns() {
-    let mut s = skeleton();
-    s.nodes.push(SkeletonNode {
-        name: "toe.L".into(),
-        parent: 6,
-        rest: Trs::new(Vec3::new(0., -0.06, 0.14), Quat::IDENTITY, Vec3::ONE),
-        mesh: NONE,
-    });
-    let map = HumanoidMap::detect(&s);
-    assert_eq!(map.node("leftToes"), Some(13));
-    let c = clip(
-        "roll",
-        1.,
-        &[],
-        vec![(
-            6,
-            "foot.L",
-            ChannelPath::Rotation,
-            4,
-            Box::new(|t| quat_from_axis_angle(Vec3::X, t).to_array().to_vec()),
-        )],
-    );
-    let pose = |foot_ik| {
-        at(
-            &s,
-            &retarget(
-                &s,
-                &map,
-                &s,
-                &map,
-                &c,
-                &RetargetOptions {
-                    foot_ik,
-                    ..Default::default()
-                },
-            )
-            .unwrap()
-            .clip,
-            0.5,
-        )
-    };
-    let sole = |p: Vec<Trs>| (p[13].translation - p[6].rotation * Vec3::Y * 0.04).y;
-    assert!(sole(pose(false)) < -0.04);
-    assert!(sole(pose(true)).abs() < 1e-4);
-}
-
-#[test]
 fn a_bent_toe_can_support_the_foot_after_the_ball_lifts() {
     let mut s = skeleton();
     for (name, parent, y, z) in [("toe.L", 6, -0.1, 0.16), ("tip.L", 13, 0., 0.08)] {
@@ -637,23 +433,6 @@ fn a_bent_toe_can_support_the_foot_after_the_ball_lifts() {
     assert!(plants.planted_at(&c, 0.));
     assert!(plants.planted_at(&c, 0.5));
     assert!(!plants.planted_at(&c, 0.95));
-
-    // A shorter toe needs less ankle lift for the same roll.
-    let mut short = s.clone();
-    short.nodes[14].rest.translation.z = 0.04;
-    let out = retarget(
-        &s,
-        &HumanoidMap::detect(&s),
-        &short,
-        &HumanoidMap::detect(&short),
-        &c,
-        &RetargetOptions::default(),
-    )
-    .unwrap();
-    for (t, clearance) in [(0.5, 0.), (1., 0.02)] {
-        let tip = at(&short, &out.clip, t)[14].translation;
-        assert!((tip.y - clearance).abs() < 0.001, "{t}: {tip:?}");
-    }
 }
 
 #[test]
@@ -776,7 +555,7 @@ fn recorded_travel_uses_leg_length_and_signed_weighted_time() {
         &RetargetOptions::default(),
     )
     .unwrap();
-    let flipped = mirror(&target, &out.clip).unwrap();
+    let flipped = mirror(&target, &out.clip, &map).unwrap();
     let p = flipped.placement;
     assert!((p.offset_x - 2.25).abs() < 1e-5 && (p.offset_z - 3.75).abs() < 1e-5);
     assert_eq!(p.relative_yaw, -0.7);
@@ -872,5 +651,171 @@ fn root_motion_composes_every_turn_when_a_tick_wraps_several_times() {
                 .distance(expected)
                 < 1e-4
         );
+    }
+}
+
+/// An ankle modelled behind the hip is part of the bind pose, not of a step:
+/// kept, it sets every footfall back and bends the leg that lands.
+#[test]
+fn a_step_lands_as_far_ahead_of_the_hip_on_a_leg_that_slants_at_rest() {
+    let source = skeleton();
+    let mut target = source.clone();
+    for shin in [5, 8] {
+        target.nodes[shin].rest.translation.z = -0.03;
+        target.nodes[shin + 1].rest.translation.z = -0.04;
+    }
+    let map = HumanoidMap::detect(&source);
+    let swing = |a: f32| quat_from_axis_angle(Vec3::X, a).to_array().to_vec();
+    // Both legs straight, one ahead and one behind, the hips as low as that
+    // takes them.
+    let stride = clip(
+        "stride",
+        1.,
+        &[],
+        vec![
+            (
+                1,
+                "hips",
+                ChannelPath::Translation,
+                3,
+                Box::new(|_| vec![0., 0.1 + 0.9 * og_core::math::cos(0.35), 0.]),
+            ),
+            (
+                4,
+                "thigh.L",
+                ChannelPath::Rotation,
+                4,
+                Box::new(move |_| swing(-0.35)),
+            ),
+            (
+                7,
+                "thigh.R",
+                ChannelPath::Rotation,
+                4,
+                Box::new(move |_| swing(0.35)),
+            ),
+        ],
+    );
+    let options = RetargetOptions::default();
+    let out = retarget(&source, &map, &target, &map, &stride, &options).unwrap();
+    let pose = at(&target, &out.clip, 0.5);
+    for (leg, ahead) in [(4, 1.), (7, -1.)] {
+        let [hip, knee, ankle] = [leg, leg + 1, leg + 2].map(|i| pose[i].translation);
+        let reached = (ankle.z - hip.z) * ahead;
+        assert!(
+            (reached - 0.9 * og_core::math::sin(0.35)).abs() < 0.01,
+            "{reached}"
+        );
+        let bend = (knee - hip).angle_between(ankle - knee).to_degrees();
+        assert!(bend < 8., "leg {leg} bends {bend}");
+    }
+}
+
+/// The hips of a clip made in place sway over the planted foot. `off` holds
+/// travel, and such a clip has none left.
+#[test]
+fn root_motion_off_keeps_the_sway_of_a_clip_made_in_place() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    anim.add_skeleton(1, skeleton()).unwrap();
+    for (id, velocity, expected) in [(10, 1.5, 0.04), (11, 0., 0.)] {
+        let mut c = clip(
+            "walk",
+            1.,
+            &[],
+            vec![(
+                1,
+                "hips",
+                ChannelPath::Translation,
+                3,
+                Box::new(|_| vec![0., 1., 0.04]),
+            )],
+        );
+        c.placement.velocity_z = velocity;
+        anim.add_clip(id, c).unwrap();
+        let e = world
+            .spawn((
+                Transform::default(),
+                Skeleton {
+                    asset: 1,
+                    ..Default::default()
+                },
+                AnimationPlayer {
+                    clip: id,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        world.step().unwrap();
+        let hips = anim.node_matrix(e, 1, 1).unwrap().w_axis;
+        assert!((hips.z - expected).abs() < 1e-5, "{hips}");
+        assert_eq!(world.get::<Transform>(e).unwrap().position, Vec3::ZERO);
+    }
+}
+
+/// A bind pose holds the fingers straight. They close towards the palm while
+/// a clip that does not move them plays, and one that does is left alone.
+#[test]
+fn a_hand_rests_unless_the_clip_moves_its_fingers() {
+    let mut s = skeleton();
+    for (finger, z) in [("Index", 0.03), ("Middle", 0.), ("Pinky", -0.03)] {
+        for joint in 1..=3 {
+            let parent = if joint == 1 {
+                12
+            } else {
+                s.nodes.len() as u32 - 1
+            };
+            let at = if joint == 1 {
+                Vec3::new(0.1, 0., z)
+            } else {
+                Vec3::X * 0.03
+            };
+            s.nodes.push(SkeletonNode {
+                name: format!("LeftHand{finger}{joint}"),
+                parent,
+                mesh: NONE,
+                rest: Trs::new(at, Quat::IDENTITY, Vec3::ONE),
+            });
+        }
+    }
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    anim.add_skeleton(1, s).unwrap();
+    // How far the middle finger's last joint lies below its knuckle.
+    for (id, node, name, closes) in [(10, 12, "hand.L", true), (11, 13, "LeftHandIndex1", false)] {
+        let c = clip(
+            "hold",
+            1.,
+            &[],
+            vec![(
+                node,
+                name,
+                ChannelPath::Rotation,
+                4,
+                Box::new(|_| Quat::IDENTITY.to_array().to_vec()),
+            )],
+        );
+        anim.add_clip(id, c).unwrap();
+        let e = world
+            .spawn((
+                Transform::default(),
+                Skeleton {
+                    asset: 1,
+                    ..Default::default()
+                },
+                AnimationPlayer {
+                    clip: id,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        world.step().unwrap();
+        let [knuckle, last] = [16, 18].map(|n| anim.node_matrix(e, 1, n).unwrap().w_axis);
+        let below = knuckle.y - last.y;
+        if closes {
+            assert!(below > 0.02 && last.x > knuckle.x, "{below}");
+        } else {
+            assert!(below.abs() < 1e-5, "{below}");
+        }
     }
 }

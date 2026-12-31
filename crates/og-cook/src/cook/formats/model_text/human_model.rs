@@ -313,7 +313,7 @@ pub(super) fn coats(
     if styled.coats.is_empty() {
         return Ok(());
     }
-    let head = grown.bones.iter().position(|b| b.name == "Head");
+    let head = grown.bones.iter().position(|b| b.name == "head");
     let head = head.ok_or_else(|| format!("human '{name}' has no head"))?;
     // The body under it, in the head's space.
     let mut capsules = Vec::new();
@@ -388,10 +388,9 @@ pub(super) fn pose_table(grown: &Grown, node: usize, mesh: usize, to: &mut PoseS
                 }
             };
             let way = way.as_vec3().normalize().to_array();
-            let arm = bones[b.bone].name.strip_suffix("Arm");
             if k == body
                 && let Some(collar) = bones[b.bone].parent
-                && arm.is_some_and(|side| side == "Left" || side == "Right")
+                && ["leftUpperArm", "rightUpperArm"].contains(&&*bones[b.bone].name)
             {
                 to.follows.push(Follow {
                     node: node + collar,

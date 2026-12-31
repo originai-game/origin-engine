@@ -271,14 +271,14 @@ Use bind POSITION coordinates. Each fraction transfers that share of the parent'
 Relaxation uses the detected rig. Smoothing crosses UV seams within each primitive. Decimate from a source without MSFT_lod. GLB output keeps LOD0, skins, clips and materials. Use up to seven decreasing fractions of LOD0 (optional leading 1), or `--ratio 0.5 --lods 2` for half and quarter. Targets may stall under `--max-error` (fraction of mesh extent, default 0.05); dense opaque meshes can gain a final distance level. Import the GLB without lods, smoothNormals or relaxSkin.
 
 `lods` counts triangles once per mesh and reports the largest bidirectional corner-to-surface distance against LOD0 in mesh-local units. `parts` separates primitive errors from `statedError` used for selection (including leaf coverage and texture footprint). `skin` reports bind-joint stress poses. For external motion, declare `animation.libraries` with `relaxSkin: true` at import so the solver sees the retargeted poses. Export the model and use `og inspect model FILE --clip NAME`: `stretchedTriangleIds` lists each frame's failing triangles per part; `triangle` is the largest stretch ratio even on a tiny edge."#));
-    out.push(entry("commands", "humanoid-motion", r#"For whole-body actions search the asset library, then `og api find --kind animation` for the shipped pack. Use `og.anim.libraryClip` or `og.anim.playGroup` for recorded partners. Use `file.move` for uncovered gestures, hands and props. For walks use `og.AnimationGraph` with `gait: true` for foot locks. Check sliding with `og inspect move`.
+    out.push(entry("commands", "humanoid-motion", r#"For whole-body actions search the asset library, then `og api find --kind animation` for the shipped packs. Use `og.anim.libraryClip` or `og.anim.playGroup` for recorded partners. Use `file.move` for uncovered gestures, hands and props. To walk, run, stop and turn a person install the `everyday` pack, build the graph with `og.anim.stride` and steer it with `og.anim.travel`; `og api show AnimationGraph` has the whole controller. `og.Gait` is for animals and creatures with many legs, never for a person. For other gaits use `og.AnimationGraph` with `gait: true` for foot locks. Check sliding with `og inspect move`.
 
 Also known as: gesture, wave, keyframe, carry a box, walk cycle, foot sliding, hand animation, file.move, joint limits
 
 ```ts
 // content/moves/wave.ts
 import { file } from '@origingame/engine/author';
-export default file.move({ name: 'Wave', ticks: 90, stance: 'Idle_Loop',
+export default file.move({ name: 'Wave', ticks: 90, stance: 'still',
   hands: { right: { keys: [
     { tick: 0, values: [-0.29, 0.92, -0.19] },
     { tick: 22, values: [-0.37, 1.61, 0.16] },
@@ -300,7 +300,7 @@ Also known as: attack animation facts, strike window, swing speed, foot slide, h
 
 ```sh
 og inspect move models/knight --clip GS_Heavy_Chop --weapon assets/models/greatsword.glb --hand socket_weapon_r --off-hand socket_grip_l
-og inspect move models/knight --clip Kick --hand RightFoot
+og inspect move models/knight --clip Kick --hand rightFoot
 og inspect model assets/models/knight.glb
 ```
 
@@ -323,7 +323,7 @@ export default file.move({
   },
   offHand: { node: 'socket_grip_l', at: [0, -0.115, 0] },
   feet: { left: { keys: [{ tick: 0, values: [0.16, 0.09, 0.12] }] }, right: { keys: [{ tick: 0, values: [-0.16, 0.09, -0.14] }] } },
-  body: [{ node: 'Hips', path: 'translation', keys: [{ tick: 0, values: [0, 0.94, 0] }, { tick: 33, values: [0, 0.9, 0.06] }] }],
+  body: [{ node: 'hips', path: 'translation', keys: [{ tick: 0, values: [0, 0.94, 0] }, { tick: 33, values: [0, 0.9, 0.06] }] }],
   cues: [{ tick: 27, name: 'whoosh' }],
 });
 ```

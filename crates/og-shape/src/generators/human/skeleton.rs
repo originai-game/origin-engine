@@ -1,4 +1,4 @@
-//! The model's rig on the engine's humanoid bone names.
+//! The model's rig on the names of the standard skeleton, `og_anim::HUMAN_BONES`.
 use super::Model;
 use glam::DVec3;
 
@@ -10,41 +10,54 @@ pub struct Bone {
     pub head: DVec3,
 }
 
-/// A rig bone's name: `left_elbow_twist_2` is `LeftForeArmTwist2`.
+/// A rig bone's name: `left_elbow_twist_2` is `leftLowerArmTwist2`.
 fn name(rig: &str) -> Result<String, String> {
-    let (side, rest) = [("left_", "Left"), ("right_", "Right")]
+    let (side, rest) = ["left", "right"]
         .into_iter()
-        .find_map(|(p, s)| rig.strip_prefix(p).map(|r| (s, r)))
+        .find_map(|s| Some((s, rig.strip_prefix(s)?.strip_prefix('_')?)))
         .unwrap_or(("", rig));
     let (part, twist) = match rest.split_once("_twist_") {
         Some((p, i)) => (p, format!("Twist{i}")),
         None => (rest, String::new()),
     };
     let part = match part {
-        "hips" => "Hips".into(),
-        "spine_1" => "Spine".into(),
-        "spine_2" => "Spine1".into(),
-        "spine_3" => "Spine2".into(),
-        "neck" => "Neck".into(),
-        "head" => "Head".into(),
-        "eye" => "Eye".into(),
-        "shoulder" => "Shoulder".into(),
-        "arm" => "Arm".into(),
-        "elbow" => "ForeArm".into(),
-        "hand" => "Hand".into(),
-        "leg" => "UpLeg".into(),
-        "knee" => "Leg".into(),
-        "foot" => "Foot".into(),
-        "toe_base" => "ToeBase".into(),
+        "hips" => "hips",
+        "spine_1" => "spine",
+        "spine_2" => "chest",
+        "spine_3" => "upperChest",
+        "neck" => "neck",
+        "head" => "head",
+        "eye" => "Eye",
+        "shoulder" => "Shoulder",
+        "arm" => "UpperArm",
+        "elbow" => "LowerArm",
+        "hand" => "Hand",
+        "leg" => "UpperLeg",
+        "knee" => "LowerLeg",
+        "foot" => "Foot",
+        "toe_base" => "Toes",
         finger => {
             let (f, i) = finger
                 .strip_prefix("hand_")
                 .unwrap_or(finger)
                 .rsplit_once('_')
                 .ok_or_else(|| format!("the human model has an unknown bone '{rig}'"))?;
-            let mut c = f.chars();
-            let first = c.next().map(|c| c.to_ascii_uppercase());
-            format!("Hand{}{}{i}", first.unwrap_or_default(), c.as_str())
+            let finger = match f {
+                "thumb" => "Thumb",
+                "index" => "Index",
+                "middle" => "Middle",
+                "ring" => "Ring",
+                "pinky" => "Little",
+                _ => return Err(format!("the human model has an unknown bone '{rig}'")),
+            };
+            let bone = match (f, i) {
+                ("thumb", "1") => "Metacarpal",
+                ("thumb", "2") | (_, "1") => "Proximal",
+                (_, "2") => "Intermediate",
+                (_, "3") => "Distal",
+                _ => "Tip",
+            };
+            return Ok(format!("{side}{finger}{bone}"));
         }
     };
     Ok(format!("{side}{part}{twist}"))

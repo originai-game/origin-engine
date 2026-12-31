@@ -47,7 +47,6 @@ pub(super) fn infer(
         scheme: "none".into(),
         nodes: overrides.map(|n| n.unwrap_or(NONE)),
         sources: overrides.map(|n| if n.is_some() { "custom" } else { "none" }),
-        foot_height: None,
     };
     let mut fixed = overrides.map(|n| n.is_some());
     if scheme.is_none() {

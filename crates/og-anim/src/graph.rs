@@ -122,6 +122,8 @@ pub struct Transition {
     pub fade: f32,
     pub interrupt: Interrupt,
     pub inertialize: bool,
+    /// Enter where the target clip's feet stand nearest to the pose shown.
+    pub match_feet: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

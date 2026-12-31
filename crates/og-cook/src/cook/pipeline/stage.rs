@@ -966,8 +966,30 @@ fn import_source(
         }
     }
     if s.kind == &crate::cook::model::MODEL {
-        match model::load_with(&s.bytes, &read) {
-            Ok(mut g) => {
+        let standard = |g: model::GltfSource| {
+            if s.fracture.is_some() {
+                return Ok((g, None));
+            }
+            let settings = anim_settings(s)?;
+            let Some((bytes, notes)) = model::person::standard(&g, rigs, settings.rig.as_deref())?
+            else {
+                return Ok((g, None));
+            };
+            let mut made = model::load_with(&bytes, &read)?;
+            made.external.extend(g.external);
+            made.skin_notes.extend(notes);
+            for w in g.warnings {
+                if !made.warnings.contains(&w) {
+                    made.warnings.push(w);
+                }
+            }
+            Ok((made, Some(bytes)))
+        };
+        match model::load_with(&s.bytes, &read).and_then(standard) {
+            Ok((mut g, bytes)) => {
+                if let Some(bytes) = bytes {
+                    s.bytes = bytes;
+                }
                 g.skin_notes.append(&mut bound);
                 let relaxed = (|| {
                     if relax_enabled(s) {

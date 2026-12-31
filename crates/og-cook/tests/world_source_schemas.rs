@@ -8,7 +8,7 @@ use serde_json::json;
 fn import_author_contracts() {
     use source_schemas::world::import::ImportInput;
     let animation = json!({"rate":60,"events":[{"clip":"walk","marker":"step","time":0.2}],
-            "rig":{"$ogRef":"base/rig/person"},"libraries":[{"$ogRef":"base/model/walk"}],"footIk":true,
+            "rig":{"$ogRef":"base/rig/person"},"libraries":[{"$ogRef":"base/model/walk"}],
             "mirrors":[{"clip":"walk","name":"left"}],"compress":true,"tolerance":0.001,
             "clips":[{"name":"blink","channels":[{"node":"lid","path":"visibility","interpolation":"step",
                 "keys":[{"time":0,"values":[1]},{"time":0.2,"values":[0]}]}]}]});
