@@ -41,8 +41,10 @@ fn swing_phase(left: &FootPlants, right: &FootPlants) -> Option<f32> {
         y += lift * sin;
         energy += lift * lift;
     }
-    // Ignore stationary or multi-stride clips without a dominant cycle.
-    (energy > 1e-8 && x * x + y * y > 0.25 * count as f32 * energy).then(|| atan2(y, x) / TAU)
+    // Ignore stationary clips and ones without a dominant cycle: a pure one
+    // scores 0.5, captured strides over 0.42. A shuffle whose shoe skims
+    // the floor twice a swing scores half that, at an arbitrary phase.
+    (energy > 1e-8 && x * x + y * y > 0.375 * count as f32 * energy).then(|| atan2(y, x) / TAU)
 }
 
 impl BoundGraph {
