@@ -44,30 +44,7 @@ impl ScatterRenderer {
         secondary: bool,
     ) {
         let shared = crate::post::shares_prepass_depth(prepass, self.samples);
-        let start = |(shader, side, kind): (Option<usize>, Side, u8)| {
-            if prepass
-                && let Some(p) =
-                    self.pipelines
-                        .get(&(shader, side, kind + ScatterPass::Prepass as u8))
-            {
-                p.start(self.features);
-            }
-            let lit = (shader, side, kind);
-            let over = (shader, side, kind + EQUAL_KIND);
-            let twin = self.pipelines.get(&over).filter(|_| shared);
-            // The secondary mesh shader repeats the prepass cuts and can
-            // draw over its depth. Cards need the kept surface instead.
-            if let Some(p) = twin
-                && (!secondary || kind == IMPOSTOR_KIND || !self.share_mesh_lit())
-            {
-                p.start(self.features);
-            }
-            if (twin.is_none() || secondary)
-                && let Some(p) = self.pipelines.get(&lit)
-            {
-                p.start(self.features);
-            }
-        };
+        let start = |lit| self.start_camera(lit, prepass, secondary);
         let scatter_cards = batches
             .iter()
             .any(|b| !b.chunks.is_empty() && b.impostor.is_some());
@@ -89,6 +66,78 @@ impl ScatterRenderer {
         for batch in batches.iter().filter(|b| !b.chunks.is_empty()) {
             start(batch.pipeline_key(ScatterPass::Lit, 0));
         }
+    }
+
+    /// Asks for what the camera's prepass and lit pass draw the copies of
+    /// the lit pipeline `(shader, side, kind)` with.
+    fn start_camera(
+        &self,
+        (shader, side, kind): (Option<usize>, Side, u8),
+        prepass: bool,
+        secondary: bool,
+    ) {
+        let at = |over| self.pipelines.get(&(shader, side, kind + over));
+        if prepass && let Some(p) = at(ScatterPass::Prepass as u8) {
+            p.start(self.features);
+        }
+        let shared = crate::post::shares_prepass_depth(prepass, self.samples);
+        let twin = at(EQUAL_KIND).filter(|_| shared);
+        // The secondary mesh shader repeats the prepass cuts and can
+        // draw over its depth. Cards need the kept surface instead.
+        if let Some(p) = twin
+            && (!secondary || kind == IMPOSTOR_KIND || !self.share_mesh_lit())
+        {
+            p.start(self.features);
+        }
+        if (twin.is_none() || secondary)
+            && let Some(p) = at(0)
+        {
+            p.start(self.features);
+        }
+    }
+
+    /// Whether the camera's passes and the shadow passes of the pipelines
+    /// `shadows` can all draw the copies of the lit pipeline `lit` now, asking
+    /// for what is missing: copies whose depth is drawn before their colour
+    /// can be stand black before the sky.
+    pub(super) fn made(
+        &self,
+        lit: (Option<usize>, Side, u8),
+        (prepass, secondary): (bool, bool),
+        shadows: impl IntoIterator<Item = (Option<usize>, Side, u8)>,
+    ) -> bool {
+        let made = |over| {
+            (self.pipelines.get(&(lit.0, lit.1, lit.2 + over)))
+                .is_some_and(|p| p.poll(self.features).is_some())
+        };
+        let shared = crate::post::shares_prepass_depth(prepass, self.samples);
+        let camera = (!prepass || made(ScatterPass::Prepass as u8))
+            && (made(0) || (shared && made(EQUAL_KIND)));
+        if !camera {
+            self.start_camera(lit, prepass, secondary);
+        }
+        (shadows.into_iter()).fold(camera, |all, key| {
+            self.shadow_pipelines.get(&key).is_none_or(Deferred::ahead) && all
+        })
+    }
+
+    /// [`Self::made`] for a batch, at each of its levels.
+    pub(super) fn batch_made(&self, b: &ScatterBatch, passes: (bool, bool), casts: bool) -> bool {
+        let levels = if casts && b.cast_shadows {
+            b.lods.iter().flatten().count() + 1
+        } else {
+            0
+        };
+        let shadows = (0..levels).map(|l| b.pipeline_key(ScatterPass::Shadow, l));
+        self.made(b.pipeline_key(ScatterPass::Lit, 0), passes, shadows)
+    }
+
+    /// [`Self::made`] for the cards of `kind` ([`IMPOSTOR_KIND`] or
+    /// [`CARD_KIND`]).
+    pub(super) fn cards_made(&self, kind: u8, passes: (bool, bool), casts: bool) -> bool {
+        let key = |k| (None, Side::Double, k);
+        let shadow = casts.then_some(key(kind + ScatterPass::Shadow as u8));
+        self.made(key(kind), passes, shadow)
     }
 
     /// Places the chunks this frame built on the GPU, then culls this
@@ -692,7 +741,10 @@ impl ScatterRenderer {
             return (draws, copies);
         }
         // The model impostors, an instanced card per batch.
-        if cards_too && let Some((buffer, _)) = &self.impostor_instances {
+        if cards_too
+            && self.cards_shown
+            && let Some((buffer, _)) = &self.impostor_instances
+        {
             for b in &all.impostors {
                 if kind == ScatterPass::Shadow && !b.cast_shadows {
                     continue;
@@ -718,7 +770,7 @@ impl ScatterRenderer {
         // The crowds' cards: the cull's row of them, or the CPU path's
         // records drawn whole (the depth test keeps what the cull would).
         let card_key = (None, Side::Double, kind as u8 + CARD_KIND);
-        if cards_too {
+        if cards_too && self.crowd_cards_shown {
             for b in &all.cards {
                 if kind == ScatterPass::Shadow && !b.input.cast_shadows {
                     continue;

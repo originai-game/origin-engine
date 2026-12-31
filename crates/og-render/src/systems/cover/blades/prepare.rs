@@ -81,7 +81,8 @@ impl GrassRenderer {
 
     /// Plans this frame's fields over the drawn terrains: fills the chunks
     /// the view needs and has not, lists the draws, and writes their
-    /// uniforms.
+    /// uniforms. `withholds`: the frame may leave the grass out until every
+    /// pass can draw it, with a prepass or without.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare<'t>(
         &mut self,
@@ -94,6 +95,7 @@ impl GrassRenderer {
         frustum: &crate::frame::Frustum,
         textures: &dyn Fn(crate::TextureHandle) -> Option<(&'t wgpu::TextureView, u64)>,
         canopies: &crate::systems::cover::canopy::Canopies,
+        withholds: Option<bool>,
     ) -> GrassFrame {
         // The chunks of a frame that was planned and left are filled again.
         if std::mem::take(&mut self.unfilled) {
@@ -167,6 +169,16 @@ impl GrassRenderer {
             if self.fill.as_ref().is_some_and(|f| f.ready().is_none())
                 || self.growth.ready().is_none()
             {
+                continue;
+            }
+            // Nor before every pass can draw it: blades whose depth is drawn
+            // before their colour can be stand black.
+            if let Some(prepass) = withholds
+                && self.compiling(prepass)
+            {
+                let pipelines = self.pipelines.as_ref().expect("started above");
+                crate::deferred::Start::start(&pipelines[self.lit_pass(prepass) as usize]);
+                crate::deferred::skip();
                 continue;
             }
             // A toon field is lit as one surface, which its own blades'
