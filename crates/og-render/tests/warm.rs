@@ -826,6 +826,62 @@ fn weather_and_a_mirror_never_hold_a_display_frame_for_their_pipelines() {
     played(&mut scene, "a mirror");
 }
 
+/// The first rain, drawn without its drops on the lens while their pipelines
+/// are made, leaves the picture as bright as it was: what one display frame
+/// goes without does not spoil the light the next one reads from its image.
+#[test]
+#[ignore = "requires GPU"]
+fn a_frame_that_goes_without_a_draw_keeps_the_next_ones_light() {
+    let mut scene = RenderScene::new();
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let cube = scene.add_mesh(shapes::cuboid(Vec3::new(1.0, 2.0, 1.0)));
+    let white = scene.add_material(Material::default());
+    scene.add_instance(slab, white, Mat4::from_translation(Vec3::Y * -1.0));
+    scene.add_instance(cube, white, Mat4::IDENTITY);
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 1.5, 6.0),
+        ..Default::default()
+    };
+    scene.look.post.lens_rain = Some(LensRain { amount: 1.0 });
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    let mut mean = |scene: &mut RenderScene| {
+        scene.frame.tick += 1;
+        renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+        let without = frame_skipped() > 0;
+        let picture = renderer.read_offscreen().unwrap().pixels;
+        let sum: u64 = picture.iter().map(|&v| u64::from(v)).sum();
+        (sum as f32 / picture.len() as f32, without)
+    };
+    let mut before = 0.0;
+    for _ in 0..3 {
+        for _ in 0..20 {
+            before = mean(&mut scene).0;
+        }
+        settle();
+    }
+    // Its rain alone: a wet ground would darken the picture.
+    scene.atmosphere.surface_weather = Some(SurfaceWeather {
+        rain: 1.0,
+        ..Default::default()
+    });
+    let mut without = 0;
+    for _ in 0..8 {
+        let (now, skipped) = mean(&mut scene);
+        if !skipped {
+            break;
+        }
+        without += 1;
+        assert!((now - before).abs() < 0.01 * before, "{before} to {now}");
+    }
+    assert!(without > 2, "its pipelines were made before");
+}
+
 fn sparks() -> ParticleEmitter {
     ParticleEmitter {
         max_particles: 300,
