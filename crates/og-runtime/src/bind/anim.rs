@@ -232,6 +232,7 @@ pub fn connect_animation_physics(
     world: &mut og_ecs::World,
     anim: &AnimationSystem,
     physics: og_physics::PhysicsSystem,
+    surfaces: Option<Surfaces>,
 ) -> og_core::Result<()> {
     use og_core::Reflect;
     world.register::<og_physics::CharacterController>()?;
@@ -239,7 +240,18 @@ pub fn connect_animation_physics(
         og_anim::SYSTEM_NAME,
         &[og_physics::CharacterController::NAME],
     )?;
-    anim.set_environment(PhysicsEnvironment(physics));
+    let drawn = match surfaces {
+        Some(s) => {
+            world.grant(og_anim::SYSTEM_NAME, &["og.Mesh", "og.Model"])?;
+            Some(Drawn {
+                mesh: world.id_by_name("og.Mesh")?,
+                model: world.id_by_name("og.Model")?,
+                surfaces: s,
+            })
+        }
+        None => None,
+    };
+    anim.set_environment(PhysicsEnvironment(physics, drawn));
     Ok(())
 }
 
@@ -266,7 +278,61 @@ fn controller(
         .map(|c| (parent, c)))
 }
 
-struct PhysicsEnvironment(og_physics::PhysicsSystem);
+/// The triangles of a drawn asset by handle.
+type Triangles = Box<dyn Fn(u64) -> Option<Vec<[glam::Vec3; 3]>> + Send + Sync>;
+
+/// What a hand closes on: the records that draw it, and their surfaces.
+pub struct Surfaces {
+    pub(crate) mesh: crate::host::codec::Layout,
+    pub(crate) model: crate::host::codec::Layout,
+    pub(crate) triangles: Triangles,
+}
+
+struct Drawn {
+    mesh: og_ecs::SchemaId,
+    model: og_ecs::SchemaId,
+    surfaces: Surfaces,
+}
+
+/// The surfaces engine `engine_id` draws, for the hands that hold them: an
+/// og.Mesh's geometry, or every part of an og.Model.
+pub(crate) fn surfaces(engine_id: u32, layouts: &BTreeMap<String, crate::host::codec::Layout>) -> Option<Surfaces> {
+    let layout = |name: &str| layouts.get(name).cloned();
+    Some(Surfaces {
+        mesh: layout("og.Mesh")?,
+        model: layout("og.Model")?,
+        triangles: Box::new(move |h| {
+            let eng = engine(engine_id).ok()?;
+            let rs = eng.render.try_borrow().ok()?;
+            let assets = eng.assets.try_borrow().ok()?;
+            let index = crate::world::assets::index_of(h as f64)?;
+            let mut out = Vec::new();
+            let mut add = |m: &og_physics::MeshDesc, at: glam::Mat4| {
+                out.extend(m.indices.iter().map(|t| {
+                    t.map(|i| at.transform_point3(m.positions[i as usize]))
+                }));
+            };
+            // A streamed one is held as physics has it, by its stand-in.
+            let state = eng.state.try_borrow().ok()?;
+            let mesh = |h: u64, m: Option<og_render::MeshHandle>| {
+                (state.physics_meshes.get(&h).cloned())
+                    .or_else(|| Some(crate::bind::modules::mesh_of(rs.scene.mesh(m?)?)))
+            };
+            match &assets.entries.get(index)?.payload {
+                crate::world::assets::Payload::Gltf { geometries, .. } => {
+                    for (i, (m, _, at)) in rs.models.get(&h)?.iter().enumerate() {
+                        let own = geometries.get(i).copied().unwrap_or(0);
+                        add(&mesh(own, Some(*m))?, *at);
+                    }
+                }
+                _ => add(&mesh(h, rs.geometries.get(index).copied())?, glam::Mat4::IDENTITY),
+            }
+            Some(out)
+        }),
+    })
+}
+
+struct PhysicsEnvironment(og_physics::PhysicsSystem, Option<Drawn>);
 
 impl og_anim::AnimationEnvironment for PhysicsEnvironment {
     fn with_rays(
@@ -295,6 +361,47 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
             });
         });
         Ok(())
+    }
+
+    fn held(
+        &self,
+        ctx: &og_ecs::SystemContext<'_>,
+        held: og_ecs::Entity,
+    ) -> og_core::Result<Vec<(u64, glam::Mat4)>> {
+        use crate::host::wire::record;
+        let mut out = Vec::new();
+        let Some(drawn) = &self.1 else {
+            return Ok(out);
+        };
+        let mut places: BTreeMap<u64, glam::Mat4> = BTreeMap::new();
+        for e in ctx.descendants_of(held) {
+            let own = ctx.try_get::<og_ecs::transform::Transform>(e)?;
+            let above = (e != held)
+                .then(|| ctx.parent_of(e).and_then(|p| places.get(&p.to_bits())))
+                .flatten();
+            let place = above.copied().unwrap_or_default() * own.map_or_else(Default::default, |t| t.matrix());
+            places.insert(e.to_bits(), place);
+            let has = ctx.components_of(e)?;
+            if has.contains(&drawn.mesh)
+                && let Ok(m) = (drawn.surfaces.mesh)
+                    .read::<record::Mesh>(&ctx.get_bytes(e, drawn.mesh)?)
+                && m.visible
+            {
+                out.push((m.geometry, place));
+            }
+            if has.contains(&drawn.model)
+                && let Ok(m) = (drawn.surfaces.model)
+                    .read::<record::Model>(&ctx.get_bytes(e, drawn.model)?)
+                && m.visible
+            {
+                out.push((m.asset, place));
+            }
+        }
+        Ok(out)
+    }
+
+    fn surface(&self, handle: u64) -> Option<Vec<[glam::Vec3; 3]>> {
+        (self.1.as_ref()?.surfaces.triangles)(handle)
     }
 
     fn body(

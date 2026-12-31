@@ -82,7 +82,7 @@ mod native {
         world.add_system(desc, run).unwrap();
         let anim = og_anim::install(&mut world).unwrap();
         physics.schedule(&mut world).unwrap();
-        og_runtime::connect_animation_physics(&mut world, &anim, physics.clone()).unwrap();
+        og_runtime::connect_animation_physics(&mut world, &anim, physics.clone(), None).unwrap();
         world
             .spawn((
                 Transform::at(Vec3::new(0.0, -0.5, 0.0)),

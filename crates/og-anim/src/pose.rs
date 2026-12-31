@@ -451,18 +451,21 @@ pub struct Binding {
 }
 
 impl Binding {
-    /// Makes `out` the pose of `clip` at time `t`.
+    /// Makes `out` the pose of `clip` at time `t`. `grip` is how the finger
+    /// bones of a hand that holds something are, instead of at ease.
     pub(crate) fn pose(
         &self,
         skeleton: &SkeletonAsset,
         clip: &ClipAsset,
         t: f32,
         mesh: u32,
+        grip: &[(u32, Quat)],
         out: &mut Pose,
     ) {
         out.set_rest(skeleton);
-        for &(node, rotation) in &self.hands {
-            out.nodes[node as usize].rotation = rotation;
+        for &(node, ease) in &self.hands {
+            let held = grip.iter().find(|g| g.0 == node);
+            out.nodes[node as usize].rotation = held.map_or(ease, |g| g.1);
         }
         sample(skeleton, clip, &self.nodes, t, mesh, out);
     }
@@ -473,6 +476,8 @@ pub struct Leaf<'a> {
     pub handle: u64,
     pub clip: &'a ClipAsset,
     pub binding: &'a Binding,
+    /// The finger bones of the hands that hold something.
+    pub grip: &'a [(u32, Quat)],
     pub t0: f32,
     pub t1: f32,
     /// Times the playback wrapped (signed: negative when playing backwards).
@@ -579,7 +584,7 @@ impl Leaf<'_> {
         t: f32,
         out: &mut Pose,
     ) {
-        self.binding.pose(skeleton, self.clip, t, mesh, out);
+        self.binding.pose(skeleton, self.clip, t, mesh, self.grip, out);
         // What moves the root of a clip made in place is the body's sway over
         // its feet, not travel: holding it would slide a planted foot.
         if let Some(r) = root.filter(|r| r.mode != ROOT_MOTION_OFF || !self.clip.in_place()) {
@@ -590,7 +595,8 @@ impl Leaf<'_> {
     /// The pose at the clip's first frame (the additive reference).
     pub fn reference(&self, skeleton: &SkeletonAsset, mesh: u32) -> Pose {
         let mut pose = Pose::empty();
-        self.binding.pose(skeleton, self.clip, 0.0, mesh, &mut pose);
+        self.binding
+            .pose(skeleton, self.clip, 0.0, mesh, &[], &mut pose);
         pose
     }
 

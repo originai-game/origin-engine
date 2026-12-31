@@ -34,6 +34,7 @@ pub use motion::{
     FootPlants, PLANT_HEIGHT, PreparedRetarget, RetargetOptions, Retargeted, mirror, mirror_name,
     retarget,
 };
+pub(crate) use hands::Hand;
 pub(crate) use motion::{TwistBone, share_twist, twist_bones};
 
 use crate::asset::{Channel, ChannelPath, ClipAsset, NONE, SkeletonAsset, bind};

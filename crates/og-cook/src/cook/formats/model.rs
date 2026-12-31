@@ -17,6 +17,7 @@ mod bind_data;
 mod blob;
 pub(crate) mod coats;
 mod dag;
+pub(crate) mod fingers;
 pub(crate) mod ext;
 mod impostor;
 pub mod issues;
