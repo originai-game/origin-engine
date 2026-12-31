@@ -455,7 +455,7 @@ pub struct SoftBody {
     #[og::min(1)]
     #[og::max(16)]
     pub substeps: u32,
-    /// Velocity decay rate (0: none): each substep h keeps 1 / (1 + damping * h) of a point's velocity.
+    /// How fast points approach the local air velocity (0: wind has no effect). Each substep h keeps 1 / (1 + damping * h) of their velocity relative to the air.
     #[og::default(0.3)]
     #[og::min(0)]
     #[og::max(100)]
