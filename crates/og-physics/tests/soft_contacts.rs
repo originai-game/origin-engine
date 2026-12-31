@@ -730,6 +730,37 @@ fn soft_points(p: &PhysicsSystem, e: Entity) -> Vec<Vec3> {
 }
 
 #[test]
+fn a_soft_ball_drifts_but_stays_supported_in_a_breeze() {
+    let (mut w, physics) = scene(PROFILE_3D, -9.81);
+    w.spawn((
+        at(120., 0., 0.),
+        SoftBody {
+            pin_top: 2.,
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    let ball = w.spawn((at(120., 2., 0.), SoftBody::default())).unwrap();
+    // The 3D world's default breeze travels three metres in one second.
+    for tick in 1..=60 {
+        physics.set_air(Air {
+            wind: Vec3::X * 3.,
+            gusts: Gusts::new(
+                0.6,
+                14.,
+                Vec2::X,
+                Vec2::X.as_dvec2() * (3. * tick as f64 / 60.),
+            ),
+            ..Default::default()
+        });
+        w.step().unwrap();
+    }
+    let center = w.get::<SoftBody>(ball).unwrap().center;
+    assert!(center.x > 120.05, "no downwind drift: {center:?}");
+    assert!((0.8..1.3).contains(&center.y), "lost support: {center:?}");
+}
+
+#[test]
 fn a_soft_ball_lands_on_another_and_keeps_its_support_after_restore() {
     for profile in PROFILES {
         let (mut w, p) = scene(profile, -9.81);

@@ -57,7 +57,7 @@ pub struct SoftBody {
     /// Steps per tick.
     #[reflect(min = 1, max = 16, default = 2)]
     pub substeps: u32,
-    /// How fast its points' velocity decays (0: none lost).
+    /// How fast its points approach the local air velocity (0: no air drag).
     #[reflect(min = 0, max = 100, unit = "1/s", default = 0.3, tunable)]
     pub damping: f32,
     /// Multiplies og.Physics.gravity.
