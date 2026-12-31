@@ -323,6 +323,8 @@ impl LitPipelines {
             pbr_shader,
             pbr_pipelines: FxHashMap::default(),
             plain_effects: false,
+            screened: false,
+            gathers: false,
             lean_pipelines: FxHashMap::default(),
             physical: None,
             packer: None,

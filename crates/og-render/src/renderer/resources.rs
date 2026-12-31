@@ -574,14 +574,45 @@ impl Batch {
             .with(Features::CARRIED, self.worn)
     }
 
-    /// What its lit pipelines draw with in a frame with `frame`'s features:
-    /// those and its [`Self::own`].
+    /// What its lit pipelines draw with in any pass but the camera's opaque
+    /// one, in a frame with `frame`'s features: those, its [`Self::own`] and
+    /// a gather of its own.
     pub(crate) fn features(
         &self,
         skinned: bool,
         frame: crate::pipeline_features::Features,
     ) -> crate::pipeline_features::Features {
-        frame | self.own(skinned)
+        frame | self.own(skinned) | crate::pipeline_features::Features::GI_OWN
+    }
+
+    /// [`Self::features`] of the camera's opaque pass, whose features are
+    /// `camera` ([`Renderer::camera_features`]).
+    pub(crate) fn camera_features(
+        &self,
+        skinned: bool,
+        camera: crate::pipeline_features::Features,
+    ) -> crate::pipeline_features::Features {
+        (camera | self.own(skinned))
+            .with(crate::pipeline_features::Features::GI_OWN, self.gathers())
+    }
+
+    /// Whether it gathers the probes' light for itself wherever it is drawn:
+    /// no prepass draws what is see-through, and a material shader's own
+    /// shape may be though it draws as opaque.
+    pub(crate) fn gathers(&self) -> bool {
+        self.transparent || self.shader.is_some()
+    }
+
+    /// The features of its clusters in lit view `view` (0 the camera).
+    pub(crate) fn view_features(
+        &self,
+        view: u32,
+        camera: crate::pipeline_features::Features,
+    ) -> crate::pipeline_features::Features {
+        match view {
+            0 => self.camera_features(false, camera),
+            _ => self.features(false, camera),
+        }
     }
 
     /// [`Self::features`] of its prepass: where it is rigid, without the

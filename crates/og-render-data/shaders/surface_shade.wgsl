@@ -13,6 +13,9 @@
 // surface with a reflection model of its own (the water). After lighting.wgsl, area.wgsl, the
 // lightmap's hook (lightmap.rs `ambient_wgsl`) and screen_ao.wgsl or its stub.
 
+// Whether a pipeline's fragments can gather from the field for themselves.
+override OG_GI_OWN: bool = true;
+
 // Where and how a surface is shaded.
 struct ShadeAt {
   // The world point, the shading normal, the surface's own smooth normal
@@ -92,17 +95,20 @@ fn surface_matte_drawn(s: Surface, at: ShadeAt) -> bool {
 
 // The field's harmonics at a surface for `n`, its normal or its reverse
 // (light arriving through a sheet): what the screen gathered where the
-// camera drew this surface, else a gather of its own.
+// camera drew this surface, else a gather of its own. A pipeline made for
+// what the camera draws alone has no gather of its own (OG_GI_OWN,
+// pipeline_features.rs): every pixel of it lies on a surface the screen
+// gathered for, and the code, though never run, cost a millisecond a frame.
 fn surface_probes(at: ShadeAt, n: vec3<f32>) -> GiSample {
   var s = ScreenProbes(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), -1.0);
   if (OG_GI && at.screen && at.opaque) { s = screen_probes(at.frag, at.p, n); }
   // Returning from inside the branch above crashed Apple's shader compiler in
   // the shaders that discard, wherever OG_LOCAL_LIGHTS was off.
-  if (!(s.w >= 0.0)) {
+  if (OG_GI_OWN && !(s.w >= 0.0)) {
     let front = dot(n, at.n) >= 0.0;
     return gi_sample_side(at.p, n, select(-at.v, at.v, front), select(0.0, gi_open(at.p), front));
   }
-  return GiSample(s.r, s.g, s.b, s.w);
+  return GiSample(s.r, s.g, s.b, max(s.w, 0.0));
 }
 
 // What stands open round a surface: the screen's occlusion at its pixel

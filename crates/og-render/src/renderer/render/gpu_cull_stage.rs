@@ -251,7 +251,8 @@ impl Renderer {
         self.rw.instances.last_structure_rev = sorted_revisions.structure;
         let mut commands = vec![commands];
         let dither = self.phase() as u32;
-        let without = self.withholds().then_some((prepass, self.frame_features));
+        let camera = self.camera_features();
+        let without = self.withholds().then_some((prepass, camera));
         // The clustered batches' culling, after GPU culling's (it
         // reads the camera pass's survivors and the pyramid).
         if let Some(m) = self.rw.visibility.meshlet.as_mut() {
@@ -374,7 +375,7 @@ impl Renderer {
                     clustered,
                     prepass,
                     self.samples,
-                    self.frame_features,
+                    (camera, self.lit.gathers),
                 );
                 m.ensure_shadow_pipelines(
                     &self.device,

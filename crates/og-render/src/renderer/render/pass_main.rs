@@ -541,11 +541,11 @@ impl Renderer {
                     batches,
                     0,
                     Some(self.samples),
-                    self.frame_features,
+                    self.camera_features(),
                     |b| &self.rw.cache.materials[b.material].bind_group,
                 );
                 // The visibility buffer's pixels of each soft batch.
-                n + m.draw_resolve(d, batches, false, self.frame_features, |b| {
+                n + m.draw_resolve(d, batches, false, self.camera_features(), |b| {
                     &self.rw.cache.materials[b.material].bind_group
                 })
             });

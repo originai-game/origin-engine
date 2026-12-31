@@ -43,6 +43,7 @@ impl Renderer {
     /// `over`: drawn over its own depth in the prepass's
     /// ([`Renderer::over_prepass`], the prepass having drawn it).
     /// `diffused`: leaving its light to be spread (`Renderer::diffuses`).
+    /// `camera`: in the main camera's opaque pass ([`Batch::camera_features`]).
     pub(crate) fn lit_pipeline_of(
         &self,
         b: &Batch,
@@ -50,9 +51,13 @@ impl Renderer {
         physical: bool,
         over: bool,
         diffused: bool,
+        camera: bool,
     ) -> Option<&wgpu::RenderPipeline> {
         crate::traffic::drawn_with([b.mesh, b.material], || {
-            let features = b.features(skinned, self.frame_features);
+            let features = match camera {
+                true => b.camera_features(skinned, self.camera_features()),
+                false => b.features(skinned, self.frame_features),
+            };
             if b.lean && !skinned {
                 return self.lit.lean_pipelines[&(b.faces, b.lit_discard(self.samples), b.compact)]
                     .get(features);
@@ -196,9 +201,20 @@ impl Renderer {
 
     /// Whether the meshlet path has every pipeline it draws `b` with.
     pub(crate) fn clusters_made(&self, b: &Batch, prepass: bool) -> bool {
-        let made =
-            |m: &meshlet_gpu::MeshletGpu| m.made(b, prepass, self.samples, self.frame_features);
+        let camera = self.camera_features();
+        let made = |m: &meshlet_gpu::MeshletGpu| m.made(b, prepass, self.samples, camera);
         self.rw.visibility.meshlet.as_ref().is_some_and(made)
+    }
+
+    /// The features of the camera's opaque pass: the frame's, without a
+    /// fragment's own gather where the prepass gathered the probes' light.
+    /// Before a frame is planned, the last one's: what is made ahead of it
+    /// is what its passes will ask for.
+    pub(crate) fn camera_features(&self) -> Features {
+        match self.lit.screened {
+            true => self.frame_features.without(Features::GI_OWN),
+            false => self.frame_features,
+        }
     }
 
     /// Whether a frame can draw `b` with the ordinary pipelines in every
@@ -212,7 +228,7 @@ impl Renderer {
         let physical = b.physical && self.lit.physical.is_some();
         let shared = crate::post::shares_prepass_depth(prepass, self.samples);
         let over = b.lit_discard(self.samples) && self.over_prepass(b, shared);
-        let lit = self.lit_pipeline_of(b, false, physical, over, false);
+        let lit = self.lit_pipeline_of(b, false, physical, over, false, true);
         let depth = !prepass || b.transparent || self.prepass_pipeline_of(b, false).is_some();
         let shadow = !b.cast || self.shadow_pipeline_of(b).is_some();
         lit.is_some() && depth && shadow
@@ -224,7 +240,7 @@ impl Renderer {
         let _asks = crate::deferred::Skipping::staged();
         let physical = b.physical && self.lit.physical.is_some();
         (b.transparent && b.blend)
-            || (self.lit_pipeline_of(b, true, physical, false, false)).is_some()
+            || (self.lit_pipeline_of(b, true, physical, false, false, true)).is_some()
     }
 
     /// The shadow pipeline of a skinned batch that casts (made by
@@ -498,8 +514,10 @@ impl Renderer {
                 });
             prepass
                 || ((worn || b.own(skinned) != Features::NONE)
-                    && (self.built_in_lit(&b, skinned))
-                        .is_some_and(|v| v.warm_exact(b.features(skinned, features))))
+                    && (self.built_in_lit(&b, skinned)).is_some_and(|v| {
+                        v.warm_exact(b.camera_features(skinned, self.camera_features()))
+                            || self.lit.gathers && v.warm_exact(b.features(skinned, features))
+                    }))
         })
     }
 
@@ -511,7 +529,7 @@ impl Renderer {
         eager: bool,
         urgent: Priority,
     ) {
-        let (features, declared) = (self.frame_features, self.lit.pbr_shader.declared);
+        let (features, declared) = (self.camera_features(), self.lit.pbr_shader.declared);
         for (slot, work, later, owns) in self.pipeline_jobs(batches, skinned, prepass, secondary) {
             // A rigid prepass draws what stood still without the last
             // frame's place: asked for below, ahead of the one for motion.
