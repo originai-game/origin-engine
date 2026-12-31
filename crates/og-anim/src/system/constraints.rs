@@ -41,6 +41,9 @@ pub(super) fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<Gait> {
 
 /// How far a planted foot turns under its leg, from the clip's heading.
 const SWIVEL: f32 = 0.8;
+/// The share of its length a corrected leg reaches where the clip's is
+/// shorter: past it a centimetre more turns the knee by tens of degrees.
+const REACH: f32 = 0.985;
 /// The steepest line from toe joint to ankle as a heel lifts, radians.
 const TIPTOE: f32 = 1.4;
 /// A lifted heel's return, radians over the release.
@@ -238,7 +241,7 @@ pub(super) fn prepare_foot_lock(
     };
     let mut twisted = false;
     let mut shoe = heading.map(|now| {
-        let kept = prev.shoe.map_or(0., |[last, _]| {
+        let kept = prev.shoe.map_or(0., |[last, ..]| {
             let lag = match prev.lock {
                 Lock::Held(..) => og_core::math::wrap_angle(last - now),
                 _ => last,
@@ -253,7 +256,7 @@ pub(super) fn prepare_foot_lock(
             m.translation = ankle + swing * (m.translation - ankle);
             m.rotation = swing * m.rotation;
         }
-        [kept, 0.]
+        [kept, 0., 0.]
     });
     let foot_model = scratch.model[foot as usize];
     let animated = frame.transform_point3(foot_model.translation);
@@ -756,11 +759,21 @@ pub(super) fn prepare_foot_lock(
     let check_reach = matches!(lock, Lock::Held(..))
         && strides;
     let can_drop = fl.pelvis_drop > 0. && pelvis != NONE;
+    // Hips that sank for a foot rise again over its release, not at once.
+    let sunk = match prev.shoe {
+        Some([_, _, last]) if strides && can_drop => {
+            (last - fl.pelvis_drop * dt / fl.release.max(dt)).max(0.)
+        }
+        _ => 0.,
+    };
     let pelvis_drop = match target {
         Some(tgt) if can_drop || strides => {
             // A tangential correction also costs reach. Intersect the hip's
             // world-down line with the leg's reach sphere in model space.
-            let reach = hip.distance(knee) + knee.distance(foot_model.translation);
+            let mut reach = hip.distance(knee) + knee.distance(foot_model.translation);
+            if strides {
+                reach *= (hip.distance(foot_model.translation) / reach).clamp(REACH, 1.);
+            }
             let inverse = frame.inverse();
             let down = inverse.transform_vector3(-Vec3::Y);
             let to = inverse.transform_point3(tgt) - hip;
@@ -774,11 +787,12 @@ pub(super) fn prepare_foot_lock(
             };
             // A leg that runs out behind the body lifts the heel off the
             // toes, before the foot lets go of the ground.
+            let drop = drop.max(sunk);
             let hip = hip + down * drop;
             let ball = tilt * (scratch.model[toe as usize].translation - foot_model.translation);
             let side = Vec3::Y.cross(ball).normalize_or_zero();
             let mut ankle = to + hip - down * drop;
-            if let Some([_, lift]) = &mut shoe
+            if let Some([_, lift, _]) = &mut shoe
                 && w.asset.nodes[toe as usize].parent == foot
                 && side != Vec3::ZERO
             {
@@ -813,11 +827,18 @@ pub(super) fn prepare_foot_lock(
                     Lock::Free
                 };
             }
+            let out = ankle - hip;
+            if strides && !matches!(lock, Lock::Held(..)) && out.length() > reach {
+                ankle = hip + out * (reach / out.length());
+            }
             lifted = Some(frame.transform_point3(ankle));
             drop
         }
-        _ => 0.0,
+        _ => sunk,
     };
+    if let Some(s) = &mut shoe {
+        s[2] = pelvis_drop;
+    }
     if let Lock::Turning(_, _, _, delta) | Lock::Stepping(_, _, _, delta) = &mut lock {
         *delta = target.unwrap() - animated;
     }
@@ -842,8 +863,8 @@ pub(super) fn prepare_foot_lock(
         },
         sample: Some((foot, points)),
         shoe: match lock {
-            Lock::Free => None,
-            Lock::Held(..) => shoe.map(|[turn, lift]| [heading.unwrap() + turn, lift]),
+            Lock::Free => shoe.filter(|s| s[2] > 0.).map(|s| [0., 0., s[2]]),
+            Lock::Held(..) => shoe.map(|[turn, lift, sink]| [heading.unwrap() + turn, lift, sink]),
             _ => shoe,
         },
         body: None,

@@ -486,8 +486,8 @@ struct LockState {
     facing: Option<f32>,
     /// How the shoe lies apart from the clip, radians: the world heading a
     /// plant holds, or what is left to turn back in the air, and the extra
-    /// heel lift.
-    shoe: Option<[f32; 2]>,
+    /// heel lift; then how far the hips sank for this foot, metres.
+    shoe: Option<[f32; 3]>,
     /// From a rolling heel/toe pivot to the ankle-fixed probe used when braking.
     roll_offset: Option<Vec3>,
     /// Last gait command while free or planted, for the braking handoff.

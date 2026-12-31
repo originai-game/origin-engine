@@ -25,7 +25,7 @@ fn read_phase(r: &mut ByteReader<'_>) -> Result<Phase> {
 const SECTION_LOCKS: u32 = 1;
 /// Set in a lock's mode where a controller's foot was down ([`LockState`]).
 const DOWN: u8 = 0x80;
-/// Set where the shoe's heading and heel lift follow.
+/// Set where the foot's `shoe` follows.
 const SHOE: u8 = 0x40;
 /// Graph layers whose fade a transition's `interrupt` guards.
 const SECTION_GUARDS: u32 = 2;
@@ -449,7 +449,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                             },
                             roll_offset: matches!(mode, 9 | 10).then(|| r.vec3()).transpose()?,
                             shoe: if shoe {
-                                Some([r.f32()?, r.f32()?])
+                                Some([r.f32()?, r.f32()?, r.f32()?])
                             } else {
                                 None
                             },
