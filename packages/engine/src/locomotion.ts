@@ -53,6 +53,38 @@ export const playGroup: typeof og.anim.playGroup = (world, { actors, position, h
   return { ok: true, value: parts.map(p => p.clip) };
 };
 
+export const stride: typeof og.anim.stride = (idle, first, walk, run) => {
+  const speed = (clip: typeof walk) => {
+    const v = clip.placement?.velocity;
+    return v ? Math.hypot(v.x, v.z) : 0;
+  };
+  const walking = speed(walk), running = speed(run);
+  if (!(walking > 0 && running > walking && Number.isFinite(running)))
+    throw new RangeError("stride needs increasing positive walk and run placement speeds");
+  const stopped = [{ param: "speed", op: "le", value: 0 }] as const;
+  return {
+    clips: [idle, first, walk, run], params: ["speed"],
+    motions: {
+      idle: { kind: "clip", clip: idle.name },
+      first: { kind: "clip", clip: first.name, looping: false },
+      walk: { kind: "clip", clip: walk.name },
+      run: { kind: "clip", clip: run.name },
+      travel: { kind: "blend1d", param: "speed", children: [
+        { motion: "idle", threshold: 0 }, { motion: "walk", threshold: walking }, { motion: "run", threshold: running },
+      ] },
+    },
+    layers: [{ name: "base", entry: "idle", states: [
+      { name: "idle", motion: "idle" }, { name: "first", motion: "first" },
+      { name: "move", motion: "travel", gait: true, sync: "stride" },
+    ], transitions: [
+      { from: "idle", to: "first", conditions: [{ param: "speed", op: "gt", value: 0 }], fade: 0.04 },
+      { from: "first", to: "idle", conditions: stopped, fade: 0.18 },
+      { from: "first", to: "move", exit: 0.9, fade: 0.08 },
+      { from: "move", to: "idle", conditions: stopped, fade: 0.18 },
+    ] }],
+  };
+};
+
 export const gaitSpeed: typeof og.anim.gaitSpeed = (previous, velocity, dt, acceleration, scale) => {
   if (!(scale > 0)) throw new RangeError("gaitSpeed requires a positive character scale");
   const target = Math.hypot(velocity.x, velocity.z) / scale;
