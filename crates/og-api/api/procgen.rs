@@ -4707,6 +4707,8 @@ pub enum SurfacePattern {
     plaster,
     /// Six sawn boards side by side along v, each its own grain and tone, open joints between them and where they end: a floor's, at a repeat of 1.2 by 2.4 metres.
     boards,
+    /// Wind-blown sand: fine grains, a few of them dark, in shallow ripples a hand's breadth apart whose crests run along u, bend, fork and die out; moisture packs it smooth and dark, as a wave leaves it, and weathering wears the ripples down. A repeat of 2 to 4 metres with a relief of 0.012, at `color: { r: 0.45, g: 0.34, b: 0.21 }` for a beach's and `{ r: 0.5, g: 0.27, b: 0.12 }` for a red desert's; the default colour is soil's.
+    sand,
     /// Eight courses of eight lapped tiles, slates or shingles, hanging down v: a roof's, at a repeat of about 1.6 metres.
     tiles,
 }
