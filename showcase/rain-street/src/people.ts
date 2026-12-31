@@ -40,7 +40,7 @@ export function startFaces(world: World): void {
   // Head and eyes find whoever they speak to (src/talk.ts, Faces).
   for (const who of FACED) {
     const skeleton = world.find(who)!;
-    must(world.insert(must(world.spawn({ name: `${who}/head` })), og.LookAt, { bone: "Head", bones: 2, skeleton, maxYaw: 0.7, maxPitch: 0.5, weight: 0 }));
+    must(world.insert(must(world.spawn({ name: `${who}/head` })), og.LookAt, { bone: "head", bones: 2, skeleton, maxYaw: 0.7, maxPitch: 0.5, weight: 0 }));
     must(world.insert(must(world.spawn({ name: `${who}/eyes` })), og.LookAt, { eyes: true, skeleton, maxYaw: 0.6, maxPitch: 0.4, weight: 0 }));
   }
 }
