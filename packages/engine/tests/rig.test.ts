@@ -186,6 +186,16 @@ test("og.anim.travel walks, stops and turns a person with still feet and level h
         stood += Number(over.some(gap => gap < 0.03));
       }
       expect(stood / ticks, "a shoe is on a step").toBeGreaterThan(0.8);
+
+      // Put down from a height, it stands on the ground it comes to at once.
+      const hill = must(w.spawn({ position: { x: 40, y: 1.5, z: 0 } }));
+      must(w.insert(hill, og.Collider, { shape: "box", size: { x: 4, y: 3, z: 4 } }));
+      must(w.set(actor, og.Transform, { position: { x: 40, y: 3, z: 0 } }));
+      must(engine.advance(60));
+      must(w.set(actor, og.Transform, { position: { x: 0, y: 0, z: 0 } }));
+      must(engine.advance(2));
+      for (const bone of ["leftFoot", "rightFoot"])
+        expect(must(og.anim.getNodeMatrix(w, actor, node(bone))).elements[13]! - rest(bone), `${bone} is on the ground`).toBeLessThan(0.03);
     } finally { engine.destroy(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 60_000);
