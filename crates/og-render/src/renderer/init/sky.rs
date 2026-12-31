@@ -85,7 +85,8 @@ impl Renderer {
                 })
             };
         let sky_pipeline = sky_state(sky_pl, &["fs_sky"], false);
-        let sky_look_pipeline = sky_state(sky_pl, &["fs_sky_clear", "fs_sky_look"], true);
+        // Clouds, then the aurora, as `draw_frame.rs` asks for them.
+        let sky_look_pipeline = sky_state(sky_pl, &["fs_sky_clear", "fs_sky_look"], true).of_sets();
         // The main camera's clouds at half the frame's size: their march into the cloud target (group 2: the
         // history's step, with the frame's view depth in a frame with a prepass), the resolve that reprojects the
         // history around a march of one texel in four (group 2: the step, this frame's march, the history), and the
@@ -237,7 +238,7 @@ impl Renderer {
                 },
             );
             clouds::CloudsLow {
-                sky: sky_state(&sky_low_pl, &["fs_sky_look_low"], true),
+                sky: sky_state(&sky_low_pl, &["fs_sky_look_low"], true).of_sets(),
                 sky_cache: Default::default(),
                 over_opaque,
                 over_opaque_layout,

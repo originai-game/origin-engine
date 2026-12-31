@@ -393,6 +393,9 @@ pub(crate) struct SkyCapture {
     /// one that did is bound since [`Self::came_late`] was last asked.
     late: std::cell::Cell<bool>,
     came: std::cell::Cell<bool>,
+    /// What is captured was drawn with a pipeline that leaves some of the
+    /// sky out ([`Self::left_out`]).
+    partial: std::cell::Cell<bool>,
     _textures: [wgpu::Texture; 2],
 }
 
@@ -485,6 +488,7 @@ impl SkyCapture {
             active: std::cell::Cell::new(true),
             late: std::cell::Cell::new(false),
             came: std::cell::Cell::new(false),
+            partial: std::cell::Cell::new(false),
             _textures: [capture, radiance],
         }
     }
@@ -507,6 +511,7 @@ impl SkyCapture {
         self.last_seconds.set(f32::NAN);
         self.complete.set(false);
         self.active.set(true);
+        self.partial.set(false);
         self.ease.end();
     }
 
@@ -529,6 +534,15 @@ impl SkyCapture {
             self.captured.borrow_mut().take();
             self.late.set(true);
         }
+    }
+
+    /// This frame's step left out some of the sky, its pipeline not made.
+    pub fn left_out(&self) {
+        self.partial.set(self.active.get() || self.partial.get());
+    }
+
+    pub fn partial(&self) -> bool {
+        self.partial.get()
     }
 
     /// Whether a sky's light came after frames lit by the one before it, once.

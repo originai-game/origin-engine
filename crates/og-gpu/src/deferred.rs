@@ -610,6 +610,9 @@ pub struct Sampled<T> {
     samples: Cell<u32>,
     cells: Box<[[OnceCell<Deferred<T>>; 3]]>,
     variant: Cell<usize>,
+    /// Its variants are sets of what they draw, one to a bit
+    /// ([`Self::of_sets`]).
+    sets: bool,
     make: SampledMake<T>,
 }
 
@@ -653,6 +656,7 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
             samples: Cell::new(samples),
             cells: (0..variants).map(|_| Default::default()).collect(),
             variant: Cell::new(0),
+            sets: false,
             make,
         }
     }
@@ -699,7 +703,46 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
     }
 
     pub fn get(&self) -> Option<&T> {
-        self.cell().get()
+        let samples = self.samples.get();
+        self.drawn(samples, (samples > 1) as usize).0.get()
+    }
+
+    /// Makes each variant's number the set of what it draws, one thing to a
+    /// bit, where one switched off elsewhere draws nothing: until the one
+    /// asked for is made, a frame that does not wait draws with one that is
+    /// and has all of it, or else with one that leaves something out.
+    pub fn of_sets(mut self) -> Self {
+        self.sets = true;
+        self
+    }
+
+    /// [`Self::single`] as a frame draws it now, and whether it leaves
+    /// nothing out ([`Self::of_sets`]).
+    pub fn single_drawn(&self) -> Option<(&T, bool)> {
+        let (cell, whole) = self.drawn(1, 0);
+        Some((cell.ready()?, whole))
+    }
+
+    /// What [`Self::get`] draws with where it is made; no draw counts as
+    /// skipped where it is not.
+    pub fn made(&self) -> Option<&T> {
+        let samples = self.samples.get();
+        self.drawn(samples, (samples > 1) as usize).0.poll()
+    }
+
+    fn drawn(&self, samples: u32, slot: usize) -> (&Deferred<T>, bool) {
+        let set = self.variant.get();
+        let asked = self.cell_at(samples, slot, set);
+        if !self.sets || waits() || asked.ahead() {
+            return (asked, true);
+        }
+        let made = |whole: bool| {
+            (0..self.cells.len())
+                .filter(|v| (v & set == set) == whole)
+                .find_map(|v| self.cells[v][slot].get().filter(|d| d.poll().is_some()))
+                .map(|d| (d, whole))
+        };
+        made(true).or_else(|| made(false)).unwrap_or((asked, true))
     }
 
     pub fn set_samples(&self, samples: u32) {
