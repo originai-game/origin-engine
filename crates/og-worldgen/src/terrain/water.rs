@@ -1549,6 +1549,94 @@ impl Carve {
 
 use og_core::math::smoothstep01 as smoothstep;
 
+/// A ledge no river falls from: too little ground drains to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DryLedge {
+    /// Its lip (lattice metres) and the drop from there.
+    pub at: [f32; 2],
+    pub drop: f32,
+    /// The ground draining over it (m²).
+    pub drains: f32,
+}
+
+/// The least drop named as a dry ledge (m), how near one another two are
+/// one (m), and how many are named.
+const DRY_DROP: f32 = 3.0;
+const DRY_APART: f32 = 30.0;
+const DRY_NAMED: usize = 3;
+
+/// The ledges of `h`, the ground the water stage found, that the most ground
+/// drains over and none of `rivers` (their points: x, z and width) does: what the routed water drops
+/// [`DRY_DROP`] or more by, steeper than 45°, with a tenth of the `source` a
+/// river starts at or more. The ones a fall was likeliest meant at come
+/// first, so an author without one learns what it lacks.
+pub fn dry_ledges(
+    h: &[f32],
+    cols: usize,
+    rows: usize,
+    cell: [f32; 2],
+    sea: Option<f32>,
+    source: f32,
+    rivers: &[[f32; 3]],
+) -> Vec<DryLedge> {
+    let mut d = Drainage::default();
+    d.solve(h, cols, rows, cell, &roots(h, cols, rows, sea), None);
+    let position = |c: usize| [(c % cols) as f32 * cell[0], (c / cols) as f32 * cell[1]];
+    // The next sample down, where the way there is steeper than 45°.
+    let steep = |i: usize| {
+        let to = d.main(i);
+        (to != NONE && h[i] - h[to as usize] > dist(position(i), position(to as usize)))
+            .then_some(to as usize)
+    };
+    let mut lips = vec![true; h.len()];
+    for i in 0..h.len() {
+        if let Some(to) = steep(i) {
+            lips[to] = false;
+        }
+    }
+    let mut found: Vec<DryLedge> = (0..h.len())
+        .filter(|&i| lips[i] && d.gathered[i] * cell[0] * cell[1] >= 0.1 * source)
+        .filter_map(|i| {
+            let mut foot = i;
+            while let Some(to) = steep(foot) {
+                foot = to;
+            }
+            (h[i] - h[foot] >= DRY_DROP).then(|| DryLedge {
+                at: position(i),
+                drop: h[i] - h[foot],
+                drains: d.gathered[i] * cell[0] * cell[1],
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| b.drains.total_cmp(&a.drains));
+    // Over the lip itself: a river that starts at the foot leaves it dry.
+    let wet = |at: [f32; 2]| {
+        let near =
+            |&[x, z, width]: &[f32; 3]| dist([x, z], at) < width + 4.0 * cell[0].max(cell[1]);
+        rivers.iter().any(near)
+    };
+    let mut named: Vec<DryLedge> = Vec::new();
+    for l in found {
+        if named.len() == DRY_NAMED {
+            break;
+        }
+        if named.iter().all(|n| dist(n.at, l.at) >= DRY_APART) && !wet(l.at) {
+            named.push(l);
+        }
+    }
+    named
+}
+
+/// Where water leaves the terrain: its edges and the sea.
+fn roots(h: &[f32], cols: usize, rows: usize, sea: Option<f32>) -> Vec<bool> {
+    (0..h.len())
+        .map(|i| {
+            let (c, r) = (i % cols, i / cols);
+            c == 0 || r == 0 || c == cols - 1 || r == rows - 1 || sea.is_some_and(|s| h[i] < s)
+        })
+        .collect()
+}
+
 /// The kept lakes of a drainage: each one's [`Lake`], the lake map (kept
 /// lakes plus one, 0 elsewhere) and each drainage lake's kept index.
 /// A lake's outlet is exact: where the ground between its outlet sample
@@ -1626,14 +1714,8 @@ pub(super) fn water(
     let area = cell[0] * cell[1];
     let small = cell[0].min(cell[1]);
     let below = |i: usize| sea.is_some_and(|s| h[i] < s);
-    let root: Vec<bool> = (0..n)
-        .map(|i| {
-            let (c, r) = (i % cols, i / cols);
-            c == 0 || r == 0 || c == cols - 1 || r == rows - 1 || below(i)
-        })
-        .collect();
     let mut d = Drainage::default();
-    d.solve(h, cols, rows, cell, &root, None);
+    d.solve(h, cols, rows, cell, &roots(h, cols, rows, sea), None);
     let downstream: Vec<u32> = (0..n).map(|i| d.main(i)).collect();
     let (lakes, lake_map, kept) = lakes(&d, h, cols, cell, p);
     let lake = |i: usize| (lake_map[i] != 0).then(|| lake_map[i] as usize - 1);

@@ -23,7 +23,7 @@ pub use constraints::Channel;
 pub(crate) use recipe::spurs;
 pub use recipe::{Edge, Gullies, Outputs, Recipe, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Ground, Macro, Tile, Tiled};
-pub use water::{Bank, Lake, Reach, RiverPoint, Water, Waters, is_fall};
+pub use water::{Bank, DryLedge, Lake, Reach, RiverPoint, Water, Waters, dry_ledges, is_fall};
 
 /// Extracted 3D surface mesh produced by a [`Step::Volumes`] stage (caves,
 /// tunnels, overhangs, arches), in terrain-centred metres.
