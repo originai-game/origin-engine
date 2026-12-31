@@ -87,7 +87,7 @@ impl Default for Skeleton {
 }
 
 /// Selects the posed node frame between og.Parent and og.Transform.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.BoneAttachment")]
 pub struct BoneAttachment {
     /// A node index in Animation.nodes (used when `bone` is empty). Non-joint
@@ -101,6 +101,21 @@ pub struct BoneAttachment {
     /// the bone basis to strip Mixamo/FBX 0.01 cm rig scale).
     #[reflect(name = "inheritScale")]
     pub inherit_scale: bool,
+    /// On a person's hand: how far its fingers close on this, from where the
+    /// clip has them (0) until they meet it (1).
+    #[reflect(min = 0, max = 1, default = 1, tunable)]
+    pub grip: f32,
+}
+
+impl Default for BoneAttachment {
+    fn default() -> Self {
+        BoneAttachment {
+            node: 0,
+            bone: Str64::default(),
+            inherit_scale: false,
+            grip: 1.0,
+        }
+    }
 }
 
 /// Plays one clip on a skeleton. Alone it poses the skeleton from its rest

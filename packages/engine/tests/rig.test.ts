@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { testTempDir } from "./support/temp.ts";
 import { cookProject } from "./support/og-bin.ts";
 import { defineResource, defineSystem, f64, og, vec3 } from "@origingame/engine";
-import type { Entity, RigView, World } from "@origingame/engine";
+import type { Entity, RigView, Vector3, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
 import { localPlatform, memoryPersistence } from "../src/platform-local.ts";
@@ -196,6 +196,75 @@ test("og.anim.travel walks, stops and turns a person with still feet and level h
       must(engine.advance(2));
       for (const bone of ["leftFoot", "rightFoot"])
         expect(must(og.anim.getNodeMatrix(w, actor, node(bone))).elements[13]! - rest(bone), `${bone} is on the ground`).toBeLessThan(0.03);
+    } finally { engine.destroy(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 60_000);
+
+test("a hand closes on what it holds until its fingers meet it, and `grip: 0` leaves them", () => {
+  const root = testTempDir("grip-");
+  try {
+    for (const dir of ["content", "src"]) mkdirSync(join(root, dir));
+    writeFileSync(join(root, "src/main.ts"), "export {};");
+    writeFileSync(join(root, "og-project.json"), '{"engine":"0.1.1"}');
+    writeFileSync(join(root, "project.ts"), `import { defineProject } from "@origingame/engine/author"; export default defineProject({ name: "Grip", id: "grip", entry: "src/main.ts" });`);
+    writeFileSync(join(root, "content/man.ts"), `import { file } from "@origingame/engine/author"; export default file.model({ kind: "geometry", desc: { items: [
+      { name: "cloth", input: { kind: "material", desc: {} } },
+      { name: "man", input: { kind: "human", desc: { height: 1.8, suit: {}, materials: { suit: "cloth" } } } },
+    ] } });`);
+    cookProject(root, root);
+    const engine = must(createEngine(og.game({ tick: 60 }) as unknown as GameToken, { root }));
+    try {
+      const w = engine.world;
+      const { skeleton } = must(og.load.animation(w, "base/man"));
+      const { bones } = must(og.anim.humanoid(w, { skeleton }));
+      const bone = (name: string) => bones.find(b => b.bone === `right${name}`)!;
+      const hand = bone("Hand"), from = (name: string) => vec3.sub(bone(name).restPosition, hand.restPosition);
+      const knuckle = from("MiddleProximal"), across = vec3.normalize(vec3.sub(from("IndexProximal"), from("LittleProximal")));
+      const quaternion = og.transform.face({ x: 0, y: 0, z: 0 }, knuckle, across);
+      // A rod across the palm: where its axis is in the hand, and who holds it.
+      const held = (radius: number | null, grip?: number) => {
+        const person = must(w.spawn({}));
+        must(w.insert(person, og.Skeleton, { asset: skeleton }));
+        const off = vec3.length(knuckle) / 5 + (radius ?? 0);
+        const position = vec3.add(vec3.scale(knuckle, 0.86), vec3.scale(hand.palmNormal!, off));
+        if (radius !== null) {
+          const rod = must(w.spawn({ parent: person, position, quaternion }));
+          must(w.insert(rod, og.Mesh, {
+            geometry: must(og.render.cylinderGeometry(w, { radiusTop: radius, radiusBottom: radius, height: 0.3, radialSegments: 32 })),
+            material: must(og.render.standardMaterial(w, {})),
+          }));
+          must(w.insert(rod, og.BoneAttachment, grip === undefined ? { bone: "rightHand" } : { bone: "rightHand", grip }));
+        }
+        return { person, position };
+      };
+      const thin = held(0.008), thick = held(0.028), left = held(0.016, 0), empty = held(null);
+      must(engine.advance(2));
+      const matrix = (person: Entity, name: string) => must(og.anim.getNodeMatrix(w, person, bone(name).nodeIndex));
+      const axis = vec3.applyQuaternion({ x: 0, y: 1, z: 0 }, quaternion);
+      for (const [{ person, position }, radius] of [[thin, 0.008], [thick, 0.028]] as const) {
+        for (const finger of ["Index", "Middle", "Ring", "Little"]) {
+          const [root, middle, end] = ["Proximal", "Intermediate", "Distal"].map(part => {
+            const e = matrix(person, finger + part).elements;
+            return vec3.sub({ x: e[12]!, y: e[13]!, z: e[14]! }, hand.restPosition);
+          }) as [Vector3, Vector3, Vector3];
+          const tip = vec3.add(end, vec3.scale(vec3.sub(end, middle), 0.85));
+          let gap = Infinity;
+          for (const [a, b, t0] of [[root, middle, 0.55], [middle, end, 0], [end, tip, 0]] as const) {
+            for (let t = t0; t <= 1; t += 0.05) {
+              const p = vec3.sub(vec3.lerp(a, b, t), position);
+              gap = Math.min(gap, vec3.length(vec3.sub(p, vec3.scale(axis, vec3.dot(p, axis)))) - radius);
+            }
+          }
+          // The bone runs in the middle of a finger about 2 cm thick.
+          expect(gap, `${finger} is out of a rod of ${radius} m`).toBeGreaterThan(0.005);
+          expect(gap, `${finger} meets a rod of ${radius} m`).toBeLessThan(0.018);
+        }
+      }
+      for (const { bone: name } of bones.filter(b => /^right(Thumb|Index|Middle|Ring|Little)/.test(b.bone))) {
+        const part = name.slice(5);
+        expect(matrix(left.person, part).elements).toEqual(matrix(empty.person, part).elements);
+        if (part !== "ThumbMetacarpal") expect(matrix(thin.person, part).elements).not.toEqual(matrix(empty.person, part).elements);
+      }
     } finally { engine.destroy(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 60_000);

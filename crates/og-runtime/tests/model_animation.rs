@@ -188,7 +188,7 @@ fn controller_root_motion_stops_at_a_wall_and_restores() {
         },
     )
     .unwrap();
-    connect_animation_physics(&mut w, &anim, physics).unwrap();
+    connect_animation_physics(&mut w, &anim, physics, None).unwrap();
     anim.add_skeleton(
         1,
         SkeletonAsset {
@@ -376,7 +376,7 @@ fn a_bone_attachment_follows_its_ragdoll() {
     .unwrap();
     let anim = og_anim::install(&mut w).unwrap();
     let physics = og_physics::install(&mut w, Physics::default()).unwrap();
-    connect_animation_physics(&mut w, &anim, physics.clone()).unwrap();
+    connect_animation_physics(&mut w, &anim, physics.clone(), None).unwrap();
     // Hips a metre up; the hand 0.6 m out to the side of them.
     let node = |name: &str, parent: u32, at: Vec3| SkeletonNode {
         name: name.into(),
@@ -2050,7 +2050,7 @@ fn a_gaits_feet_tell_each_landing_once_with_what_they_land_on() {
         w.move_system_before(og_physics::QUERY_SYSTEM_NAME, og_anim::SYSTEM_NAME)
             .unwrap();
         og_physics::enable_surface_contacts(&mut w, og_physics::SYSTEM_NAME).unwrap();
-        connect_animation_physics(&mut w, &anim, physics).unwrap();
+        connect_animation_physics(&mut w, &anim, physics, None).unwrap();
         let node = |name: &str, parent: u32, at: [f32; 3]| SkeletonNode {
             name: name.into(),
             parent,
