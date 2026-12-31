@@ -204,6 +204,237 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     }
 }
 
+/// A plant new to a warmed display shows no silhouette: what has no colour to
+/// draw yet leaves no depth either. Its parts come together, and a copy that
+/// stands far enough for its card is a mesh until the card can be drawn.
+#[test]
+#[ignore = "requires GPU"]
+fn a_new_plant_is_never_a_silhouette() {
+    use og_render::{Exposure, InstanceSet, ScatterDraw, ScatterInstances};
+    use og_render_data::instances::Instance;
+
+    const SIZE: u32 = 128;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        antialias: Antialias::Off,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut scene = RenderScene::new();
+    scene.lighting.environment.background = og_render::Background::Color(Vec3::new(0.5, 0.5, 1.));
+    scene.atmosphere.fog = None;
+    scene.look.post.gi = None;
+    scene.look.post.bloom = None;
+    scene.look.post.ao = Some(Default::default());
+    scene.frame.display = true;
+    scene.frame.camera.position = Vec3::new(0., 0., 10.);
+    scene.frame.camera.target = Vec3::ZERO;
+    scene.frame.camera.exposure = Exposure::linear(1.);
+    scene.frame.camera.projection = Projection::Perspective { fov_y_degrees: 90. };
+    let trunk = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+    let crown = scene.add_mesh(shapes::cuboid(Vec3::new(0.5, 2., 0.5)));
+    let glow = |scene: &mut RenderScene, color| {
+        scene.add_standard_material(StandardMaterial::basic(color))
+    };
+    let [red, green, white] = [Vec3::X, Vec3::Y, Vec3::ONE].map(|c| glow(&mut scene, c));
+    let mut draw = |scene: &mut RenderScene| {
+        scene.frame.tick += 1;
+        renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+        renderer.read_offscreen().unwrap().pixels
+    };
+    let made = || {
+        let (asked, made) = og_render::pipeline_counts();
+        asked == made
+    };
+    let mut bare = Vec::new();
+    let mut quiet = 0;
+    while quiet < 4 {
+        bare = draw(&mut scene);
+        quiet = if made() { quiet + 1 } else { 0 };
+    }
+
+    // A copy near the camera on the left, one past the card's switch on the
+    // right.
+    let copies = [(Vec3::new(-3., 0., 5.), 1.), (Vec3::new(6., 0., -5.), 2.)];
+    let instance = |(at, size)| Instance::new(at, glam::Quat::IDENTITY, Vec3::splat(size), 0, 0);
+    let set = InstanceSet::new([0.; 3], copies.map(instance).to_vec());
+    scene.world.instance_sets.insert(0, set.into());
+    let pixels = og_render::VegetationBudget::of(scene.frame.quality.vegetation).lod_pixels;
+    let part = |mesh, material, with: Option<usize>| ScatterDraw {
+        id: 1,
+        terrain: 0,
+        mesh,
+        material,
+        scatter: Default::default(),
+        impostor: with.is_none().then_some(Impostor {
+            material: white,
+            grid: 4,
+            center: Vec3::ZERO,
+            radius: 1.,
+            material_atlas: false,
+            front_depth: false,
+            below: false,
+            trim: CardTrim::FULL,
+            // 64 px focal length: the switch is at 7 m for the near copy and
+            // at 14 m for the far one.
+            error: 7. * pixels / 64.,
+        }),
+        with,
+        lods: Default::default(),
+        lod_materials: Default::default(),
+        instances: Some(ScatterInstances {
+            set: 0,
+            kind: 0,
+            transform: Mat4::IDENTITY,
+        }),
+    };
+    scene.world.scatters.push(part(trunk, red, None));
+    scene.world.scatters.push(part(crown, green, Some(0)));
+
+    let mut frames = Vec::new();
+    let mut quiet = 0;
+    while quiet < 8 {
+        let image = draw(&mut scene);
+        let mut seen = [0; 4];
+        for (i, p) in image.as_chunks::<4>().0.iter().enumerate() {
+            let left = (i as u32 % SIZE) < SIZE / 2;
+            seen[0] += u32::from(p[..3].iter().all(|&c| c < 40));
+            seen[1] += u32::from(left && p[0] > p[1].saturating_add(60));
+            seen[2] += u32::from(left && p[1] > p[0].saturating_add(60));
+            seen[3] += u32::from(
+                !left
+                    && p[..3]
+                        .iter()
+                        .zip(&bare[i * 4..])
+                        .any(|(a, b)| a.abs_diff(*b) > 30),
+            );
+        }
+        frames.push(seen);
+        quiet = if made() { quiet + 1 } else { 0 };
+    }
+    // [dark, red near, green near, any far]
+    let first = (frames.iter().position(|f| f[1..].iter().any(|&n| n > 0))).unwrap();
+    assert!(first > 0, "nothing was late: {frames:?}");
+    assert!(frames.iter().all(|f| f[0] == 0), "a silhouette: {frames:?}");
+    assert!(
+        frames[first..].iter().all(|f| f[1] > 50 && f[2] > 50),
+        "{frames:?}"
+    );
+    assert!(
+        frames[first..].iter().all(|f| f[3] > 30),
+        "the far copy waits for its card: {frames:?}"
+    );
+}
+
+/// Uploads past a frame's budget come later. A plant is drawn once every part
+/// has its mesh and its texels, never bare of the leaves whose texture is
+/// still to come, whether it is there from the first frame or grows later.
+#[test]
+#[ignore = "requires GPU"]
+fn a_plant_waits_for_what_is_uploaded_late() {
+    use og_render::{Exposure, InstanceSet, ScatterDraw, ScatterInstances};
+    use og_render_data::instances::Instance;
+
+    const SIZE: u32 = 128;
+    for (late_meshes, later) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIZE,
+            height: SIZE,
+            antialias: Antialias::Off,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut scene = RenderScene::new();
+        scene.lighting.environment.background = og_render::Background::Color(Vec3::ZERO);
+        scene.atmosphere.fog = None;
+        scene.look.post.gi = None;
+        scene.look.post.bloom = None;
+        scene.frame.display = true;
+        scene.frame.camera.position = Vec3::new(0., 0., 3.);
+        scene.frame.camera.target = Vec3::ZERO;
+        scene.frame.camera.exposure = Exposure::linear(1.);
+        let mut draw = |scene: &mut RenderScene| {
+            scene.frame.tick += 1;
+            renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+            let pixels = renderer.read_offscreen().unwrap().pixels;
+            // The pixels of the red, the green and the blue part.
+            [0, 1, 2].map(|c| {
+                let own = |p: &&[u8; 4]| (0..3).all(|o| (p[o] > 100) == (o == c));
+                pixels.as_chunks::<4>().0.iter().filter(own).count()
+            })
+        };
+        let copy = Instance::new(Vec3::ZERO, glam::Quat::IDENTITY, Vec3::ONE, 0, 0);
+        let set = InstanceSet::new([0.; 3], vec![copy]);
+        scene.world.instance_sets.insert(0, set.into());
+        let whole = |f: &[usize; 3]| f.iter().all(|&n| n > 30);
+        // Puts the plant `id` in place of the last one and draws it until it
+        // has stood whole for four frames.
+        let mut grow = |id| {
+            scene.world.scatters.clear();
+            let parts = [
+                (Vec3::ONE, [255, 0, 0, 255]),
+                (Vec3::new(0.5, 2., 0.5), [0, 255, 0, 255]),
+                (Vec3::new(2., 0.5, 0.5), [0, 0, 255, 255]),
+            ];
+            for (k, (size, color)) in parts.into_iter().enumerate() {
+                let mut shape = shapes::cuboid(size);
+                if late_meshes {
+                    // No triangle uses them: only their bytes count.
+                    let spare = shape.vertices[0];
+                    shape.vertices.resize(400_000, spare);
+                }
+                // 16 MiB, a frame's whole budget (`DEFAULT_UPLOAD_BUDGET`).
+                let side = if late_meshes { 4 } else { 2048 };
+                let map = scene.add_texture(TextureData {
+                    width: side,
+                    height: side,
+                    rgba: color.repeat((side * side) as usize),
+                    color_space: ColorSpace::Srgb,
+                    mips: Mips::None,
+                });
+                let mesh = scene.add_mesh(shape);
+                let material = scene.add_standard_material(StandardMaterial {
+                    map: map.slot(),
+                    alphaTest: 0.5,
+                    ..StandardMaterial::basic(Vec3::ONE)
+                });
+                scene.world.scatters.push(ScatterDraw {
+                    id,
+                    terrain: 0,
+                    mesh,
+                    material,
+                    scatter: Default::default(),
+                    impostor: None,
+                    with: (k > 0).then_some(0),
+                    lods: Default::default(),
+                    lod_materials: Default::default(),
+                    instances: Some(ScatterInstances {
+                        set: 0,
+                        kind: 0,
+                        transform: Mat4::IDENTITY,
+                    }),
+                });
+            }
+            let mut frames = Vec::new();
+            while frames.iter().filter(|f| whole(f)).count() < 4 {
+                frames.push(draw(&mut scene));
+                assert!(frames.len() < 5000, "it never came: {:?}", frames.last());
+            }
+            frames
+        };
+        let mut frames = grow(1);
+        if later {
+            // The first made the pipelines: only the uploads are late now.
+            frames = grow(2);
+        }
+        let case = format!("late meshes: {late_meshes}, later: {later}: {frames:?}");
+        assert_eq!(whole(&frames[0]), !later, "{case}");
+        let bare = frames.iter().any(|f| *f != [0; 3] && !whole(f));
+        assert!(!bare, "a plant in pieces, {case}");
+    }
+}
+
 /// A few copies strewn wide are one list. The camera draws the levels those
 /// it sees take, not those of the ones beside it and behind.
 #[test]
