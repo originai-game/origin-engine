@@ -890,8 +890,11 @@ fn lay(
     let top = river.top_speed().max(1.0);
     let depth = deepest(river);
     let mut laid: Vec<Range<usize>> = Vec::new();
+    // One pair of queue writes costs about as much as copying 32 rows.
+    // Bridge short gaps in the upload only, never in the sampling pass.
+    const GAP: usize = 32;
     let mut note = |rows: Range<usize>| match laid.last_mut() {
-        Some(last) if rows.start <= last.end => last.end = last.end.max(rows.end),
+        Some(last) if rows.start <= last.end + GAP => last.end = last.end.max(rows.end),
         _ => laid.push(rows),
     };
     let ends: Vec<usize> = (reaches.iter().skip(1).map(|r| r.base))
