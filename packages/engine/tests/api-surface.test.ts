@@ -357,7 +357,7 @@ test("every handle type has a field factory of its own kind, and a handle round-
   const handles = [...parsed.handles].sort();
   const columns = new Set(COLUMNS.filter((c) => c.value === c.name).map((c) => c.name));
   expect(handles.filter((h) => !columns.has(h) || typeof factories[h] !== "function")).toEqual([]);
-  for (const h of ["Font", "UiMaterial", "Look", "Shader", "Rig"]) expect(handles).toContain(h);
+  for (const h of ["Font", "UiMaterial", "Look", "Shader", "Rig2D"]) expect(handles).toContain(h);
   const marked = engine.world.find("marked");
   if (marked === null) throw new Error("no marked entity");
   const expected: Record<string, unknown> = {};
