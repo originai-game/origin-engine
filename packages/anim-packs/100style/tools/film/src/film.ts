@@ -1,14 +1,14 @@
 import {og,defineSystem} from '@origingame/engine';
 // LOCK=0: retarget only. LOCK=1: the same clips and graph with the small foot lock. WALK=walk|brisk
-const {VIEW='three',PROBE,LOCK='1',WALK='walk',HZ='60'}=process.env,hz=Number(HZ),side=VIEW==='side';
+const {VIEW='three',PROBE,LOCK='1',WALK='walk',RUN,SOLO,HZ='60'}=process.env,hz=Number(HZ),side=VIEW==='side';
 function ok(r:any){if(!r.ok)throw Error(r.reason);return r.value}
 type Body={e:any,key:string,off:number,k:number,speed:number,yaw:number,state:string,t:number,feet:number[],idx:number[],turnFrom:number,fore:number,left:number,was:any,taps:any[]};
 const bodies:Body[]=[];let mid={x:0,z:0};
 // seconds, commanded speed, commanded heading
-const Q=Math.PI/2,PLAN=process.env.STEADY?[[0,0,0],[.6,Number(process.env.STEADY),0]]:[[0,0,0],[1.2,1.4,0],[4.4,3.6,0],[6.6,0,0],[8.4,1.4,0],[10.1,0,0],[11.6,1.4,Q],[14.4,1.4,2*Q],[16.2,0,2*Q]];
+const Q=Math.PI/2,PLAN=process.env.RUNS?[[0,0,0],[1,3.6,0],[4.2,0,0],[5.6,1.4,0],[7.4,3.6,0],[9.4,1.4,0],[10.6,0,0]]:process.env.STEADY?[[0,0,0],[.6,Number(process.env.STEADY),0]]:[[0,0,0],[1.2,1.4,0],[4.4,3.6,0],[6.6,0,0],[8.4,1.4,0],[10.1,0,0],[11.6,1.4,Q],[14.4,1.4,2*Q],[16.2,0,2*Q]];
 const NAMES=['idle','start','move','stopL','stopR','turn'],LEAD=Number(process.env.LEAD||.1),BRAKE=4.5,RATE={stop:1.5,turn:1.3};
 const wrap=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a));
-const drive=defineSystem('Drive',{writes:[og.Transform,og.AnimationGraph,og.Skeleton]},(_,time,w)=>{
+const drive=defineSystem('Drive',{writes:[og.Transform,og.AnimationGraph,og.Skeleton]},(_,time,w)=>{if(SOLO)return;
  const T=time.tick/hz,dt=1/hz,[,go,want]=PLAN.findLast(p=>T>=p[0])!;
  for(const b of bodies){
   const g=ok(w.get(b.e,og.AnimationGraph)),tr=ok(w.get(b.e,og.Transform)),now=NAMES[g.state];
@@ -47,7 +47,8 @@ export default og.game({tick:hz,seed:1,systems:[drive,cam],start(w){
   ok(w.insert(e,og.Skeleton,{asset:dst.skeleton,rootMotion:'off',rootJoint:ok(og.anim.humanoid(w,{skeleton:dst.skeleton})).bones.find((b:any)=>b.bone==='hips').joint}));ok(w.set(e,og.Transform,{position:{x:side?0:off,y:0,z:side?off*1.4:0}}));
   const bones=ok(og.anim.humanoid(w,{skeleton:dst.skeleton})).bones.slice(0,22);
   const clip=(n:string)=>ok(og.anim.libraryClip(w,{id:'base/anim/100style/everyday#'+n,target:dst.skeleton,footIk:false}));
-  const idle=clip('still'),start=clip('start'),walk=clip(WALK),run=clip('run'),stop=clip('stop'),turn=clip('turn'),v=(c:any)=>Math.hypot(c.placement.velocity.x,c.placement.velocity.z);
+  if(SOLO){const c=ok(og.anim.libraryClip(w,{id:'base/anim/booca/runs#'+SOLO,target:dst.skeleton,footIk:false}));ok(w.set(e,og.Skeleton,{rootMotion:'planar'}));ok(w.insert(e,og.AnimationPlayer,{clip:c.clip,loop:false,fade:0}));bodies.push({e,key,off,k:1,speed:0,yaw:0,state:'idle',t:0,feet:[],idx:[0],turnFrom:0,fore:0,left:0,was:{x:0,z:0},taps:[]});continue}
+  const idle=clip('still'),start=clip('start'),walk=clip(WALK),run=RUN?ok(og.anim.libraryClip(w,{id:'base/anim/booca/runs#'+RUN,target:dst.skeleton,footIk:false})):clip('run'),stop=clip('stop'),turn=clip('turn'),v=(c:any)=>Math.hypot(c.placement.velocity.x,c.placement.velocity.z);
   if(PROBE)console.log('RATE '+JSON.stringify([key,'walk',v(walk),1.4/v(walk),'run',v(run),3.6/v(run),'start',v(start)*start.duration,'bones',bones.map((b:any)=>b.bone)]));
   const is=(param:string,op:string,value:number)=>({param,op,value});
   const asset=ok(og.anim.graph(w,{clips:[idle,start,walk,run,stop,turn],params:['speed','go','stop','turn'],motions:{
