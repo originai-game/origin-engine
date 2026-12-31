@@ -107,7 +107,7 @@ export function ItemRow(props: ItemRowProps): UiChild {
   const look = usePart("item", () => props.part);
   const states = useLit(props as HostProps);
   const page = useMenuPage();
-  const tell = () => page?.describe(props.name, props.description);
+  const tell = () => page?.describe(() => ({ label: props.name, text: props.description }));
   return (
     <View
       {...(props as HostProps)}
