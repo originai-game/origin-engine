@@ -65,7 +65,11 @@ pub(super) fn prepare(
     let mut left = last.with_y(0.).clamp_length_max(SLACK);
 
     // The ground under the shoe, as far from the body's own as it steps.
-    let step = if fl.step_height > 0. { fl.step_height } else { STEP };
+    let step = if fl.step_height > 0. {
+        fl.step_height
+    } else {
+        STEP
+    };
     let at = points[down.unwrap_or(1)] + left;
     let hit = match &sh.environment {
         Some(q) => q.raycast(

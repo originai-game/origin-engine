@@ -18,15 +18,14 @@
 //! `path::VISIBILITY`, resampled like any STEP channel.
 
 use super::model::{self, GltfSource, Strings};
-use super::{
-    CookError, Cx, Exec, Job, KindDef, MeshOptions, Out, PlanState, Planned, Source, stamp,
-};
+use super::{CookError, KindDef, MeshOptions, Source};
 use crate::format::{self, *};
 use og_blob::BlobWriter;
 use std::path::Path;
 
 mod authored;
 mod constraints;
+pub(crate) use constraints::EXTENSION as CONSTRAINTS;
 mod moves;
 pub(crate) mod pose_shapes;
 pub use authored::AuthoredClip;
@@ -37,7 +36,7 @@ pub(crate) use moves::{Move, PreparedMove};
 type Deltas = Vec<[f32; 3]>;
 
 /// Captured before model preparation: retargeting and weight relaxation need
-/// the same checked map that the rig writer will pack later.
+/// the same checked map.
 pub(crate) struct PreparedRig {
     pub(crate) asset: og_anim::RigAsset,
     pub(crate) hash: u64,
@@ -74,48 +73,6 @@ fn library(
             .ok_or_else(|| format!("{file}: not a captured library input"))
     })?;
     Ok((model, lib.bytes.clone(), lib.settings.clone()))
-}
-
-/// Validates a rig and stores its native humanoid map, not author text.
-fn cook_rig(rig: &og_anim::RigAsset, stamp: u64) -> Result<(Vec<u8>, Vec<String>), CookError> {
-    rig.validate().map_err(|e| CookError(e.to_string()))?;
-    let mut strings = Strings(Vec::new());
-    let (scheme_offset, scheme_len) = strings.add(rig.scheme.as_deref().unwrap_or(""));
-    let bones: Vec<_> = rig
-        .bones
-        .iter()
-        .map(|(bone, node, _)| {
-            let (node_offset, node_len) = strings.add(node.as_deref().unwrap_or(""));
-            format::RigBoneRow {
-                bone: *bone as u32,
-                mapped: u32::from(node.is_some()),
-                node_offset,
-                node_len,
-            }
-        })
-        .collect();
-    let mut w = BlobWriter::new(format::Rig::type_hash(), stamp);
-    w.table(
-        "meta",
-        &[format::RigMeta {
-            scheme_offset,
-            scheme_len,
-            foot_height: u32::from(rig.foot_height.is_some()),
-            left_height: rig.foot_height.unwrap_or_default()[0],
-            right_height: rig.foot_height.unwrap_or_default()[1],
-        }],
-        format::row_hash::<format::RigMeta>(),
-    )
-    .table("bones", &bones, format::row_hash::<format::RigBoneRow>())
-    .raw("strings", strings.0, 1);
-    Ok((
-        w.finish(),
-        vec![format!(
-            "rig: scheme {}, {} bone(s) named",
-            rig.scheme.as_deref().unwrap_or("auto"),
-            rig.bones.len()
-        )],
-    ))
 }
 
 /// `animation { … }` import settings of a glTF.
@@ -287,8 +244,19 @@ fn prepared_move<'a>(rigs: &'a Rigs, id: &str) -> Result<&'a PreparedMove, Strin
         .ok_or_else(|| format!("unknown move content ID '{id}'"))
 }
 
-/// Map a skeleton with a captured checked declaration, else detect its names.
+/// The humanoid map of an imported skeleton: the standard one, or what is
+/// known of one that is no whole person.
 pub(crate) fn humanoid(
+    rigs: &Rigs,
+    rig: Option<&str>,
+    skeleton: &og_anim::SkeletonAsset,
+) -> Result<og_anim::HumanoidMap, String> {
+    og_anim::HumanoidMap::standard(skeleton).map_or_else(|| declared(rigs, rig, skeleton), Ok)
+}
+
+/// The map of a skeleton as its file names it, by its captured checked
+/// declaration or detected.
+pub(crate) fn declared(
     rigs: &Rigs,
     rig: Option<&str>,
     skeleton: &og_anim::SkeletonAsset,
@@ -1791,10 +1759,7 @@ fn cook_with(
     ));
     notes.push(store.describe());
     let hidden = hidden_at_rest(json.as_ref(), new_index);
-    let (rig_offset, rig_len) = strings.add(settings.rig.as_deref().unwrap_or_default());
     let meta = AnimMeta {
-        rig_offset,
-        rig_len,
         hidden_count: hidden.len() as u32,
         node_count: order.rows.len() as u32,
         skin_count: skins.len() as u32,
@@ -1847,60 +1812,20 @@ fn cook_with(
     Ok((w.finish(), notes))
 }
 
-pub(crate) static RIG: KindDef = KindDef {
-    name: "rig",
-    extensions: &[],
-    by_content: true,
-    streams: false,
-    plan: plan_rig,
-};
-
-fn plan_rig<'a>(
-    cx: &Cx<'a>,
-    _state: &mut PlanState,
-    s: &'a Source,
-    hash: [u8; 8],
-    outs: &mut Vec<Out<'a>>,
-) {
-    let st = stamp(&[Area::Anim], &[b"rig", &hash]);
-    outs.push((
-        s.rel.clone(),
-        format::Rig::NAME,
-        st,
-        Box::new(RigJob(&cx.rigs.maps[&s.rel].asset)),
-    ));
-}
-
-/// A rig's one output.
-struct RigJob<'a>(&'a og_anim::RigAsset);
-
-impl Job for RigJob<'_> {
-    fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        cook_rig(self.0, p.stamp)
-    }
-
-    fn action(&self) -> crate::cook::ActionKey {
-        crate::cook::ActionKey::content(format!("{:?}", self.0).as_bytes(), false)
+/// Rigs and moves have no outputs of their own: a rig is read as its model
+/// imports, and each model that names a move cooks its clip.
+const fn declared_only(name: &'static str) -> KindDef {
+    KindDef {
+        name,
+        extensions: &[],
+        by_content: true,
+        streams: false,
+        plan: |_, _, _, _, _| {},
     }
 }
 
-/// A move has no output of its own: each model that names it cooks its clip.
-pub(crate) static MOVE: KindDef = KindDef {
-    name: "move",
-    extensions: &[],
-    by_content: true,
-    streams: false,
-    plan: plan_move,
-};
-
-fn plan_move<'a>(
-    _cx: &Cx<'a>,
-    _state: &mut PlanState,
-    _s: &'a Source,
-    _hash: [u8; 8],
-    _outs: &mut Vec<Out<'a>>,
-) {
-}
+pub(crate) static RIG: KindDef = declared_only("rig");
+pub(crate) static MOVE: KindDef = declared_only("move");
 
 /// The kinds this module cooks.
 pub(crate) static KINDS: &[&KindDef] = &[&RIG, &MOVE];

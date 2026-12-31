@@ -253,7 +253,7 @@ impl FootPlants {
         let mut offsets = [Vec3::ZERO; 2];
         let mut shoe = None;
         if let Some(side) = LEG.iter().position(|&l| map.nodes[l + 2] == foot) {
-            let depth = foot_y(&rest, map, side).max(0.);
+            let depth = ankle.translation.y.max(0.);
             let toe = map.nodes[LEG[side] + 3];
             let ball = if toe == NONE {
                 Vec3::ZERO
@@ -393,15 +393,6 @@ fn facing(pairs: &[(Vec3, Vec3)]) -> (u32, Quat) {
     } else {
         (270, Quat::from_xyzw(0.0, -half, 0.0, half))
     }
-}
-
-/// The height of the foot of `leg` (0 left, 1 right) above the ground the
-/// character stands on: the rig's `footHeight`, else the rest pose's.
-pub(super) fn foot_y(rest: &[Trs], map: &HumanoidMap, leg: usize) -> f32 {
-    map.foot_height
-        .map_or(rest[map.nodes[LEG[leg] + 2] as usize].translation.y, |h| {
-            h[leg]
-        })
 }
 
 fn toe_tip(skeleton: &SkeletonAsset, rest: &[Trs], toe: usize) -> Vec3 {
@@ -634,7 +625,7 @@ fn leg_height(rest: &[Trs], map: &HumanoidMap) -> f32 {
     let feet: Vec<f32> = [0, 1]
         .into_iter()
         .filter(|&l| map.nodes[LEG[l] + 2] != NONE)
-        .map(|l| foot_y(rest, map, l))
+        .map(|l| rest[map.nodes[LEG[l] + 2] as usize].translation.y)
         .collect();
     if feet.is_empty() {
         hips

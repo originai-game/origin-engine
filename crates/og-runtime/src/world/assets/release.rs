@@ -106,7 +106,6 @@ pub(crate) const ASSET_LOADERS: &[(&str, &str)] = &[
         "og_load_replay_completions",
         "static:replays host load completion journal",
     ),
-    ("og_load_rig", "bundle"),
     ("og_load_rig2d", "bundle"),
     ("og_load_scene", "bundle"),
     ("og_load_shader", "bundle"),
@@ -354,7 +353,6 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         clip_handles: BTreeSet<u64>,
         graph_handles: BTreeSet<u64>,
         makeup_handles: BTreeSet<u64>,
-        rig_handles: BTreeSet<u64>,
         nav_handles: BTreeSet<u64>,
         behaviour_handles: BTreeSet<u64>,
         timeline_handles: BTreeSet<u64>,
@@ -542,7 +540,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         let instance_set_handles: BTreeSet<u64> =
             instance_sets.iter().map(|&i| handle(i)).collect();
 
-        let (skeleton_handles, clip_handles, graph_handles, rig_handles) =
+        let (skeleton_handles, clip_handles, graph_handles) =
             eng.state.borrow().anim_assets.bundle_handles(bundle);
 
         let (nav_handles, behaviour_handles) = {
@@ -689,7 +687,6 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             clip_handles,
             graph_handles,
             makeup_handles,
-            rig_handles,
             nav_handles,
             behaviour_handles,
             timeline_handles,
@@ -736,7 +733,6 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                         Some("ClipAsset") => &ba.clip_handles,
                         Some("GraphAsset") => &ba.graph_handles,
                         Some("CrowdMakeup") => &ba.makeup_handles,
-                        Some("Rig") => &ba.rig_handles,
                         Some("Navigation") => &ba.nav_handles,
                         Some("Behaviour") => &ba.behaviour_handles,
                         Some("TimelineAsset") => &ba.timeline_handles,

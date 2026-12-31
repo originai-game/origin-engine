@@ -34,9 +34,12 @@ fn slice(points: &[DVec3], y: f64, keep: impl Fn(&DVec3) -> bool) -> Option<Slic
 
 pub(super) fn contacts(head: &Head, on: &Grown) -> Vec<Contact> {
     let find = |name: &str| on.bones.iter().find(|b| b.name == name).map(|b| b.head);
-    let (Some(origin), Some(neck), Some(chest), Some(arm)) =
-        (find("head"), find("neck"), find("upperChest"), find("leftUpperArm"))
-    else {
+    let (Some(origin), Some(neck), Some(chest), Some(arm)) = (
+        find("head"),
+        find("neck"),
+        find("upperChest"),
+        find("leftUpperArm"),
+    ) else {
         return Vec::new();
     };
     let (skin, all) = head.points();

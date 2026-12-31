@@ -204,7 +204,6 @@ pub(crate) fn rigs(
             checked.data().decode_file_value().map_err(CookError)?;
         let asset = og_anim::RigAsset {
             scheme: input.scheme.filter(|s| s != "auto"),
-            foot_height: input.foot_height,
             bones: input
                 .bones
                 .into_iter()

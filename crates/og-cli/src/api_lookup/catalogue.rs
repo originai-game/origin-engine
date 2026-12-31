@@ -278,7 +278,7 @@ Also known as: gesture, wave, keyframe, carry a box, walk cycle, foot sliding, h
 ```ts
 // content/moves/wave.ts
 import { file } from '@origingame/engine/author';
-export default file.move({ name: 'Wave', ticks: 90, stance: 'Idle_Loop',
+export default file.move({ name: 'Wave', ticks: 90, stance: 'still',
   hands: { right: { keys: [
     { tick: 0, values: [-0.29, 0.92, -0.19] },
     { tick: 22, values: [-0.37, 1.61, 0.16] },
@@ -300,7 +300,7 @@ Also known as: attack animation facts, strike window, swing speed, foot slide, h
 
 ```sh
 og inspect move models/knight --clip GS_Heavy_Chop --weapon assets/models/greatsword.glb --hand socket_weapon_r --off-hand socket_grip_l
-og inspect move models/knight --clip Kick --hand RightFoot
+og inspect move models/knight --clip Kick --hand rightFoot
 og inspect model assets/models/knight.glb
 ```
 
@@ -323,7 +323,7 @@ export default file.move({
   },
   offHand: { node: 'socket_grip_l', at: [0, -0.115, 0] },
   feet: { left: { keys: [{ tick: 0, values: [0.16, 0.09, 0.12] }] }, right: { keys: [{ tick: 0, values: [-0.16, 0.09, -0.14] }] } },
-  body: [{ node: 'Hips', path: 'translation', keys: [{ tick: 0, values: [0, 0.94, 0] }, { tick: 33, values: [0, 0.9, 0.06] }] }],
+  body: [{ node: 'hips', path: 'translation', keys: [{ tick: 0, values: [0, 0.94, 0] }, { tick: 33, values: [0, 0.9, 0.06] }] }],
   cues: [{ tick: 27, name: 'whoosh' }],
 });
 ```

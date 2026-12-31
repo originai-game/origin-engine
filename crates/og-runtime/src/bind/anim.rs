@@ -33,7 +33,7 @@ use crate::host::wire::{
     RetargetDesc, ToJson,
 };
 use og_anim::cooked::BundleAnim;
-use og_anim::{AnimationSystem, ClipAsset, GraphAsset, HumanoidMap, RigAsset, SkeletonAsset};
+use og_anim::{AnimationSystem, ClipAsset, GraphAsset, HumanoidMap, SkeletonAsset};
 use og_core::IdMap;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -71,35 +71,28 @@ pub(crate) struct AnimAssets {
     pub(crate) deformation: BTreeMap<String, Deformation>,
     /// Cooked graphs loaded by asset id, for both skeletal and 2D targets.
     graph_ids: BTreeMap<String, u64>,
-    /// Humanoid maps from og.load.rig, and their handles by asset id.
-    rigs: IdMap<u64, RigAsset>,
-    rig_ids: BTreeMap<String, u64>,
-    /// Store IDs, not handles: a rig's bundle may unload independently.
-    skeleton_rigs: IdMap<u64, String>,
     /// The source skeletons whose missing limbs were warned of.
     limbs_warned: std::collections::HashSet<u64>,
-    /// What og.anim.retarget answered per (clip, source, target, source rig,
-    /// target rig, options), so asking again answers the same clip.
-    retargeted: BTreeMap<(u64, u64, u64, u64, u64, og_anim::RetargetOptions), ClipInfo>,
+    /// What og.anim.retarget answered per (clip, source, target,
+    /// options), so asking again answers the same clip.
+    retargeted: BTreeMap<(u64, u64, u64, og_anim::RetargetOptions), ClipInfo>,
     worn: IdMap<u64, (u64, Arc<og_anim::FootRig>)>,
-    foot_rigs: BTreeMap<(u64, u64), Arc<og_anim::FootRig>>,
+    foot_rigs: BTreeMap<u64, Arc<og_anim::FootRig>>,
     /// What og.anim.crowdMakeup answered per desc, as it was given.
     makeups: BTreeMap<Vec<u8>, u64>,
     /// What og.anim.mirror answered per (clip, skeleton).
     mirrored: BTreeMap<(u64, u64), ClipInfo>,
-    /// Source bundle index for cooked animation assets, graphs, and rigs.
+    /// Source bundle index for cooked animation assets and graphs.
     pub(crate) anim_bundles: BTreeMap<String, usize>,
     pub(crate) graph_bundles: BTreeMap<u64, usize>,
-    pub(crate) rig_bundles: BTreeMap<u64, usize>,
 }
 
 impl AnimAssets {
-    /// Handle sets owned by `bundle`: `(skeletons, clips, graphs, rigs)`.
+    /// Handle sets owned by `bundle`: `(skeletons, clips, graphs)`.
     pub(crate) fn bundle_handles(
         &self,
         bundle: usize,
     ) -> (
-        std::collections::BTreeSet<u64>,
         std::collections::BTreeSet<u64>,
         std::collections::BTreeSet<u64>,
         std::collections::BTreeSet<u64>,
@@ -120,22 +113,11 @@ impl AnimAssets {
             .filter(|(_, owner)| **owner == bundle)
             .map(|(&h, _)| h)
             .collect();
-        let rigs: std::collections::BTreeSet<u64> = self
-            .rig_bundles
-            .iter()
-            .filter(|(_, owner)| **owner == bundle)
-            .map(|(&h, _)| h)
-            .collect();
         // Mirroring and retargeting can alternate in either order.
         loop {
             let before = clips.len();
-            for (&(clip, src, dst, src_rig, dst_rig, _), info) in &self.retargeted {
-                if clips.contains(&clip)
-                    || skeletons.contains(&src)
-                    || skeletons.contains(&dst)
-                    || rigs.contains(&src_rig)
-                    || rigs.contains(&dst_rig)
-                {
+            for (&(clip, src, dst, _), info) in &self.retargeted {
+                if clips.contains(&clip) || skeletons.contains(&src) || skeletons.contains(&dst) {
                     clips.insert(info.clip);
                 }
             }
@@ -153,7 +135,7 @@ impl AnimAssets {
                 graphs.insert(handle);
             }
         }
-        (skeletons, clips, graphs, rigs)
+        (skeletons, clips, graphs)
     }
 
     /// Drops the crowd makeups `gone`, made of a released bundle's models.
@@ -163,7 +145,7 @@ impl AnimAssets {
 
     /// Removes cached animation assets owned by `bundle`, returning released graph handles.
     pub(crate) fn release_bundle(&mut self, bundle: usize) -> std::collections::BTreeSet<u64> {
-        let (skeletons, clips, graphs, rigs) = self.bundle_handles(bundle);
+        let (skeletons, clips, graphs) = self.bundle_handles(bundle);
         let anim_ids: Vec<String> = self
             .anim_bundles
             .iter()
@@ -177,10 +159,8 @@ impl AnimAssets {
         }
         for h in &skeletons {
             self.skeletons.remove(h);
-            self.skeleton_rigs.remove(h);
         }
-        self.foot_rigs
-            .retain(|(s, r), _| !skeletons.contains(s) && !rigs.contains(r));
+        self.foot_rigs.retain(|s, _| !skeletons.contains(s));
         for h in &clips {
             self.clips.remove(h);
             self.worn.remove(h);
@@ -192,11 +172,6 @@ impl AnimAssets {
         for h in &graphs {
             self.graphs.remove(h);
             self.graph_bundles.remove(h);
-        }
-        self.rig_ids.retain(|_, h| !rigs.contains(h));
-        for h in &rigs {
-            self.rigs.remove(h);
-            self.rig_bundles.remove(h);
         }
         graphs
     }
@@ -732,9 +707,6 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Arc<Animation>,
     sys.add_skeleton(skeleton, cooked.skeleton.clone())
         .map_err(|e| format!("{id}: {}", e.reason()))?;
     assets.skeletons.insert(skeleton, cooked.skeleton.clone());
-    if !cooked.rig.is_empty() {
-        assets.skeleton_rigs.insert(skeleton, cooked.rig);
-    }
     let mut clips = Vec::new();
     for c in &cooked.clips {
         let h = assets.mint();
@@ -934,65 +906,22 @@ fn register_graph(
     Ok(h)
 }
 
-pub(crate) fn load_rig(eng: &Engine, path: &str) -> Result<u64, String> {
-    let id = og_bundle::runtime::asset_id(path).to_string();
-    if let Some(&h) = eng.state.borrow().anim_assets.rig_ids.get(&id) {
-        return Ok(h);
-    }
-    let (rig, owner) = {
-        let assets = eng.assets.borrow();
-        let owner = assets.source(&id, None).ok();
-        let (bytes, bundle) = assets.blob(&id)?;
-        let rig = bundle.rig(&id, bytes.bytes()).map_err(|e| e.to_string())?;
-        (rig, owner)
-    };
-    let mut st = eng.state.borrow_mut();
-    let assets = &mut st.anim_assets;
-    let h = assets.mint();
-    assets.rigs.insert(h, rig);
-    assets.rig_ids.insert(id, h);
-    if let Some(b) = owner {
-        assets.rig_bundles.insert(h, b);
-    }
-    Ok(h)
-}
-
-pub fn og_load_rig(world: u32, path: String) -> Result<u64, String> {
-    engine(world).and_then(|eng| load_rig(&eng, &path))
-}
-
-/// A caller's rig overrides the import declaration, then detection fills gaps.
+/// A loaded skeleton and the standard bones it has.
 pub(crate) fn humanoid_of(
-    eng: &Engine,
     sys: &AnimationSystem,
     h: u64,
-    rig: u64,
     what: &str,
 ) -> Result<(std::sync::Arc<SkeletonAsset>, HumanoidMap), String> {
     let skeleton = sys
         .skeleton(h)
         .ok_or_else(|| format!("desc.{what} {h} is not a loaded skeleton (og.load.animation)"))?;
-    let map = match effective_rig(eng, h, rig)? {
-        0 => RigAsset::default()
-            .map(&skeleton)
-            .map_err(|e| format!("the {what}: {}", e.reason()))?,
-        r => {
-            let st = eng.state.borrow();
-            let rig = st
-                .anim_assets
-                .rigs
-                .get(&r)
-                .ok_or_else(|| format!("{r} is not a loaded rig (og.load.rig)"))?;
-            rig.map(&skeleton)
-                .map_err(|e| format!("the {what}'s rig: {}", e.reason()))?
-        }
-    };
+    let map = HumanoidMap::detect(&skeleton);
     Ok((skeleton, map))
 }
 
 fn humanoid(eng: &Engine, desc: &HumanoidDesc) -> Result<Humanoid, String> {
     let sys = system(eng)?;
-    let (skeleton, map) = humanoid_of(eng, &sys, desc.skeleton, desc.rig, "skeleton")?;
+    let (skeleton, map) = humanoid_of(&sys, desc.skeleton, "skeleton")?;
     let skin = skeleton.skins.get(desc.skin as usize);
     if skin.is_none() && (desc.skin != 0 || !skeleton.skins.is_empty()) {
         return Err(format!("skeleton has no skin {}", desc.skin));
@@ -1064,20 +993,6 @@ pub fn og_anim_humanoid(
     desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::Humanoid, String> {
     engine(world).and_then(|eng| humanoid(&eng, &wire::decode(desc, "desc")?))
-}
-
-fn effective_rig(eng: &Engine, skeleton: u64, explicit: u64) -> Result<u64, String> {
-    if explicit != 0 {
-        return Ok(explicit);
-    }
-    let id = eng
-        .state
-        .borrow()
-        .anim_assets
-        .skeleton_rigs
-        .get(&skeleton)
-        .cloned();
-    id.map_or(Ok(0), |id| load_rig(eng, &id))
 }
 
 fn library_clip(eng: &Engine, d: &wire::LibraryClipDesc) -> Result<ClipInfo, String> {
@@ -1174,10 +1089,7 @@ fn warn_of_missing_limbs(
         .into_iter()
         .enumerate()
         .filter(|&(b, bone)| {
-            limb(bone)
-                && from.nodes[b] == og_anim::NONE
-                && from.sources[b] != "custom"
-                && to.nodes[b] != og_anim::NONE
+            limb(bone) && from.nodes[b] == og_anim::NONE && to.nodes[b] != og_anim::NONE
         })
         .map(|(_, bone)| bone)
         .collect();
@@ -1203,27 +1115,18 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
     let sys = system(eng)?;
     let clip_h = d.clip;
     let (source_h, target_h) = (d.source, d.target);
-    let source_rig = effective_rig(eng, source_h, d.source_rig)?;
-    let target_rig = effective_rig(eng, target_h, d.target_rig)?;
     let options = og_anim::RetargetOptions {
         bones: d.bones.clone(),
     };
-    let key = (
-        clip_h,
-        source_h,
-        target_h,
-        source_rig,
-        target_rig,
-        options.clone(),
-    );
+    let key = (clip_h, source_h, target_h, options.clone());
     if let Some(v) = eng.state.borrow().anim_assets.retargeted.get(&key) {
         return Ok(v.clone());
     }
     let clip = sys
         .clip(clip_h)
         .ok_or_else(|| format!("desc.clip {clip_h} is not a loaded clip (og.load.animation)"))?;
-    let (source, source_map) = humanoid_of(eng, &sys, source_h, source_rig, "source")?;
-    let (target, target_map) = humanoid_of(eng, &sys, target_h, target_rig, "target")?;
+    let (source, source_map) = humanoid_of(&sys, source_h, "source")?;
+    let (target, target_map) = humanoid_of(&sys, target_h, "target")?;
     let out = og_anim::retarget(&source, &source_map, &target, &target_map, &clip, &options)
         .map_err(|e| format!("og.anim.retarget: {}", e.reason()))?;
     let mut st = eng.state.borrow_mut();
@@ -1233,12 +1136,11 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
     let assets = &mut st.anim_assets;
     // A clip of a person reads its contacts from the soles the target wears.
     let worn = if options.bones.is_empty() && target_map.node("leftFoot").is_some() {
-        let key = (target_h, target_rig);
-        let rig = if let Some(rig) = assets.foot_rigs.get(&key) {
+        let rig = if let Some(rig) = assets.foot_rigs.get(&target_h) {
             rig.clone()
         } else {
             let rig = Arc::new(foot_rig(eng, assets, target_h, target_map)?);
-            assets.foot_rigs.insert(key, rig.clone());
+            assets.foot_rigs.insert(target_h, rig.clone());
             rig
         };
         Some((target_h, rig))

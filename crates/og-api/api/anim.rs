@@ -1767,14 +1767,6 @@ pub fn morphIndex(
 ) -> Option<u32> {
 }
 
-/// A humanoid map from og.load.rig (a checked file.rig TS declaration): the naming scheme a skeleton's node names follow, the standard bones it names outright and, with footHeight, how high its ankles stand above the ground.
-#[og::handle]
-pub struct Rig;
-
-/// A Rig handle field (0 is none): a humanoid map og.load.rig answered.
-#[og::column(array = Uint32Array, stride = 2, value = Rig)]
-pub struct Rig;
-
 /// One standard humanoid bone of a skeleton. The bones, by VRM 1.0 name: hips, spine, chest, upperChest, neck, head, then leftShoulder, leftUpperArm, leftLowerArm, leftHand, the right arm, leftUpperLeg, leftLowerLeg, leftFoot, leftToes and the right leg, then each hand's fingers: leftThumbMetacarpal, leftThumbProximal, leftThumbDistal, leftIndexProximal, leftIndexIntermediate, leftIndexDistal, the same for Middle, Ring and Little, and the right hand's.
 pub struct HumanBone {
     /// The standard bone, by its VRM 1.0 name (listed above).
@@ -1795,7 +1787,7 @@ pub struct HumanBone {
     pub segment: Option<Vector3>,
     /// Unit normal from wrist-to-middle crossed with little-to-index, mirrored on the right. Null without a reliable hand plane.
     pub palmNormal: Option<Vector3>,
-    /// For feet, ankle height above the sole used by retargeting (rig override or rest height), in metres.
+    /// For feet, ankle height above the ground at rest, in metres.
     pub footHeight: Option<f32>,
     /// Whether any vertex in the selected skin takes positive weight from this joint.
     pub weighted: bool,
@@ -1817,25 +1809,23 @@ pub struct Humanoid {
     pub forward: Option<Vector3>,
 }
 
-/// A skeleton and, optionally, the rig that says how its bones are named.
+/// The skeleton to look at.
 #[og::desc]
 pub struct HumanoidDesc {
     /// The skeleton (og.load.animation's `skeleton`).
     pub skeleton: SkeletonAsset,
     /// Skin for joint indices, as on og.Skeleton. Zero also allows node-only rigs.
     pub skin: u32,
-    /// A humanoid map from og.load.rig. Defaults to the model's animation.rig, then automatic detection from embedded roles, names and Y-up rest chains. A forced scheme selects only its names. Explicit bones override either, null omits a role. `og cook --report rig.md` includes file.rig drafts for skinned models.
-    pub rig: Rig,
 }
 
-/// The standard humanoid bones of a skeleton, as retargeting sees them: to check a rig before retargeting onto it.
+/// The standard humanoid bones of a skeleton, as retargeting sees them. A person's file is converted as it imports: whatever it called its bones, they have the names above, stand with the world's axes at rest and play every library clip. When the import finds the wrong bones, or not enough, name them in a file.rig and set it as that import's animation.rig (`og cook --report rig.md` drafts one).
 #[og::returns(
-    "Refused for an unregistered skeleton or rig, ambiguous bones, or a rig naming a missing or duplicate node."
+    "Refused for an unregistered skeleton."
 )]
 pub fn humanoid(
     /// The world whose animation owns the skeleton.
     world: World,
-    /// The skeleton and its rig.
+    /// The skeleton and skin.
     desc: HumanoidDesc,
 ) -> Result<Humanoid> {
 }
@@ -1891,7 +1881,7 @@ pub fn playGroup(
 ) -> Result<List<ClipInfo>> {
 }
 
-/// A clip made for one skeleton, to play on another (other proportions, rest pose or bone names).
+/// A clip made for one skeleton, to play on another (other proportions or rest pose).
 #[og::desc]
 pub struct RetargetDesc {
     /// The clip, made for `source`.
@@ -1900,22 +1890,18 @@ pub struct RetargetDesc {
     pub source: SkeletonAsset,
     /// The skeleton that will play it.
     pub target: SkeletonAsset,
-    /// Source rig override (og.load.rig); 0 uses animation.rig or automatic detection.
-    pub sourceRig: Rig,
-    /// Target rig override (og.load.rig); 0 uses animation.rig or automatic detection.
-    pub targetRig: Rig,
     /// For quadrupeds and other non-human rigs, exact source=target joint pairs (e.g. FrontFoot.L=IKFrontLeg.L). Other joints match by name ignoring namespaces, case and punctuation. When neither skeleton has hips, this matching is automatic. Keep both rigs Y up facing +Z. Root travel and detached paws scale by rest root height.
     pub bones: List<String>,
 }
 
 /// A new clip for `target` from a clip of `source`: a source facing another way is first turned to face as the target does, then each animated humanoid bone turns as the source's does from its rest pose (after a rest correction, which leaves the collarbones their own slope; fingers from their hand), bone lengths stay the target's, and the hips travel the source's distance scaled by the leg ratio (root motion kept, hip height scaled). No joint is solved, so legs bend as recorded; the og.FootLock every person has holds a planted shoe while clips blend. A hand the clip has no finger channels for plays relaxed, on any clip. Twist bones share a limb's twist. Same name, duration and markers.
 #[og::returns(
-    "The new clip (what AnimationPlayer.clip takes). Refused for an unregistered clip, skeleton or rig, unmatched root, incompatible humanoid maps or invalid joint pairs."
+    "The new clip (what AnimationPlayer.clip takes). Refused for an unregistered clip or skeleton, unmatched root, incompatible humanoid maps or invalid joint pairs."
 )]
 pub fn retarget(
     /// The world whose animation owns the skeletons and the clip.
     world: World,
-    /// The clip, the two skeletons and their rigs.
+    /// The clip and the two skeletons.
     desc: RetargetDesc,
 ) -> Result<ClipInfo> {
 }

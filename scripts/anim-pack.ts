@@ -12,6 +12,8 @@ interface Library {
   sha256: string;
   variants: Record<string, string>;
   categories: Record<string, string[]>;
+  /** Clips of the file the catalogue leaves out: the everyday pack stands, walks and runs. */
+  omitted?: string[];
 }
 
 export function prepareAnimations(pack: string): void {
@@ -31,7 +33,7 @@ export function prepareAnimations(pack: string): void {
       } else if (!readFileSync(join(pack, "NOTICE"), "utf8").trim()) {
         throw new Error(`${pack}: missing attribution`);
       }
-      const expected = Object.values(library.categories).flat().sort();
+      const expected = [...Object.values(library.categories).flat(), ...library.omitted ?? []].sort();
       for (const file of Object.values(library.variants)) {
         const glb = library.url ? extract(`Unreal-Godot/${file}`) : readFileSync(join(pack, file));
         if (!library.url) verify(glb, file);

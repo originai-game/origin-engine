@@ -432,7 +432,8 @@ pub(super) fn bends(
     for (side, x) in [("left", 1.0), ("right", -1.0)] {
         let of = |joint: &str| at(&format!("{side}{joint}"));
         let (collar, _) = of("Shoulder")?;
-        let ((arm, shoulder), (fore, elbow), (_, hand)) = (of("UpperArm")?, of("LowerArm")?, of("Hand")?);
+        let ((arm, shoulder), (fore, elbow), (_, hand)) =
+            (of("UpperArm")?, of("LowerArm")?, of("Hand")?);
         let ((thigh, hip), (shin, knee)) = (of("UpperLeg")?, of("LowerLeg")?);
         for (bone, axis) in [
             (fore, (hand - elbow).cross(DVec3::Z).normalize()),

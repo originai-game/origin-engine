@@ -228,6 +228,8 @@ pub(super) fn bind(
     let body = d.body.unwrap_or(match feet.len() {
         4 => input::Body::Quadruped,
         0..=3 => input::Body::Humanoid,
+        // Cloth and the bones of a bare shin, over two feet.
+        _ if human::standing(&solid, low, high - low).len() == 2 => input::Body::Humanoid,
         n => {
             return Err(format!(
                 "skeleton: {n} limbs reach the ground: this is neither a person nor a four-legged animal. Give body: 'custom' with bones, or say which it is with body"

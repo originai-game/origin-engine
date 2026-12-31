@@ -252,7 +252,6 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
         "TilemapAsset" => Value::from(present::feel::og_load_tilemap(engine, path)?.map),
         "TimelineAsset" => json!(bind::timeline::load_granted(eng, &path, Some(world))? as f64),
         "Rig2D" => Value::from(bind::skeleton2d::og_load_rig2d(engine, path)?.rig),
-        "Rig" => Value::from(bind::anim::og_load_rig(engine, path)?),
         "GraphAsset" => Value::from(bind::anim::og_load_animgraph(engine, path)?),
         "SkeletonAsset" => Value::from(bind::anim::load_animation(eng, &path)?.skeleton),
         "Behaviour" => json!(bind::ai::load(engine, &path, Some(world))?.behaviour),

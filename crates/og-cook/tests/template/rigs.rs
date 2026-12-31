@@ -120,12 +120,13 @@ fn node_constraints_follow_remapped_dependencies_without_clips() {
     }
 }
 
-/// Checked maps survive native loading and feed the actual retarget/skin
-/// pipeline, including imported helpers and invalidation of its warm outputs.
+/// A person's own bone names and rest axes end with its import: the cooked
+/// skeleton has the standard ones, what it draws stays where it was, and an
+/// edited rig reaches everything made with it.
 #[test]
-fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
+fn a_person_imports_onto_the_standard_skeleton() {
     use og_anim::cooked::BundleAnim;
-    let root = crate::temp::TempDir::new("typed-rig");
+    let root = crate::temp::TempDir::new("standard-skeleton");
     crate::init_project(&root);
     let write = |file: &str, text: &str| {
         let path = root.join(file);
@@ -138,213 +139,150 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
     );
     let fixture =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/motion/assets");
-    std::fs::create_dir_all(root.join("assets/models")).unwrap();
-    std::fs::create_dir_all(root.join("assets/anims")).unwrap();
-    for path in ["models/strider.glb", "anims/humanoid-clips.glb"] {
-        std::fs::copy(fixture.join(path), root.join("assets").join(path)).unwrap();
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    for (path, name) in [
+        ("models/strider", "strider"),
+        ("anims/humanoid-clips", "clips"),
+    ] {
+        std::fs::copy(
+            fixture.join(format!("{path}.glb")),
+            root.join(format!("assets/{name}.glb")),
+        )
+        .unwrap();
     }
-    crate::declare_import(
-        &root,
-        "anims/humanoid-clips",
-        "model",
-        "assets/anims/humanoid-clips.glb",
+    let import = |id: &str, name: &str, animation: &str| {
+        write(
+            &format!("content/{id}.ts"),
+            &format!(
+                "import {{file,ref}} from '@origingame/engine/author';export default file.import({{kind:'model',source:'assets/{name}.glb',{animation}}});"
+            ),
+        );
+    };
+    let walks = "libraries:[ref('base/clips')],mirrors:[{clip:'walk',name:'walkMirror'}]";
+    import(
+        "strider",
+        "strider",
+        &format!("relaxSkin:true,animation:{{rig:ref('cast/rigs/hero'),{walks}}}"),
     );
+    import("clips", "clips", "");
+    // A scheme none of the names follow finds nobody, so the file stays as it is.
     write(
-        "content/models/strider.ts",
-        "import {file,ref} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/models/strider.glb',relaxSkin:true,animation:{rig:ref('cast/rigs/hero'),libraries:[ref('base/anims/humanoid-clips')]}});",
+        "content/nobody.ts",
+        "import {file} from '@origingame/engine/author';export default file.rig({scheme:'vrm'});",
     );
-    write(
-        "modules/cast/lib/feet.ts",
-        "export const heights = [0.0625,0.1875];",
+    import(
+        "strider-raw",
+        "strider",
+        "animation:{rig:ref('base/nobody')}",
     );
-    let declaration = "import {file} from '@origingame/engine/author';import {heights} from '../../lib/feet.ts';\nexport default file.rig({scheme:'mixamo',footHeight:heights,bones:{hips:'mixamorig:Hips',leftToes:null}});";
+    import(
+        "clips-raw",
+        "clips",
+        "animation:{rig:ref('base/nobody'),compress:false}",
+    );
+    import("clips-exact", "clips", "animation:{compress:false}");
+    let declaration = "import {file} from '@origingame/engine/author';\nexport default file.rig({scheme:'mixamo',bones:{hips:'mixamorig:Hips',leftToes:null}});";
     write("modules/cast/content/rigs/hero.ts", declaration);
-    write(
-        "content/auto.ts",
-        "import {file} from '@origingame/engine/author';export default file.rig({});",
-    );
-    write(
-        "content/unicode.ts",
-        "import {file} from '@origingame/engine/author';export default file.rig({bones:{hips:'骨盤'}});",
-    );
-    write(
-        "src/main.ts",
-        "import {og} from '@origingame/engine'; export const walk = (w, target) => og.anim.libraryClip(w, {id:'base/models/strider#walk', target});",
-    );
-    let mut options = CookOptions::default();
-    options.code.files.push(root.join("src/main.ts"));
-    let mut previous = None;
-    let mut original_clips = None;
-    for _ in 0..2 {
+    let options = CookOptions::default();
+    let cook = || {
         let report = cook_project(&root, &options).unwrap();
         assert!(report.ok(), "{:?}", report.errors());
-        let markdown = report.to_markdown();
-        let draft = markdown
-            .lines()
-            .find(|line| line.contains("rig draft:") && line.contains("strider"))
-            .unwrap_or_else(|| panic!("{markdown}"));
-        assert!(draft.contains("export default file.rig("));
-        assert!(draft.contains(r#""hips":"mixamorig:Hips""#));
-        assert!(draft.contains(r#""leftToes":null"#));
-        assert!(draft.contains(r#""footHeight":[0.0625,0.1875]"#));
-        // The library walk carries its own root displacement. Counting that
-        // displacement again as controller speed would slide the planted foot.
-        let stats = og_cook::cook::stats::cook_report_json(
-            &report,
-            &root.join("cooked"),
-            &Default::default(),
-        );
-        let library = stats["assets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|asset| asset["source"] == "base/anims/humanoid-clips")
-            .unwrap();
-        let walk = library["animation"]["lowToeMotion"]["clips"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["clip"] == "walk")
-            .unwrap();
-        assert_eq!(walk["seconds"], 1.0);
-        assert!(walk["intervals"].as_u64().unwrap() >= 20);
-        assert!(
-            walk["velocityZMetresPerSecond"][1].as_f64().unwrap().abs() < 0.02,
-            "{walk}"
-        );
-        let bundle = Bundle::open(&root.join("cooked")).unwrap();
-        let index = og_cook::cook::assets::Index::read(&root).unwrap();
-        let plan = index.publish_plan(bundle.manifest());
-        for id in ["base/models/strider#anim", "cast/rigs/hero"] {
-            assert!(!plan.omitted.iter().any(|row| row.id == id), "pruned {id}");
+        (
+            report.to_markdown(),
+            Bundle::open(&root.join("cooked")).unwrap(),
+        )
+    };
+    let (markdown, bundle) = cook();
+    let draft = markdown
+        .lines()
+        .find(|line| line.contains("rig draft:") && line.contains("strider"))
+        .unwrap_or_else(|| panic!("{markdown}"));
+    assert!(draft.contains(r#""hips":"mixamorig:Hips""#) && draft.contains(r#""leftToes":null"#));
+
+    let anim = |id: &str| bundle.load_animation(id).unwrap();
+    let level = |s: &og_anim::SkeletonAsset, node: u32| {
+        let q = s.model_space(&s.rest_pose())[node as usize].rotation;
+        q.angle_between(og_core::glam::Quat::IDENTITY) < 1e-3
+    };
+    let mut turned = false;
+    for (standard, raw) in [
+        ("base/strider", "base/strider-raw"),
+        ("base/clips-exact", "base/clips-raw"),
+    ] {
+        let (new, old) = (anim(standard), anim(raw));
+        let map = og_anim::HumanoidMap::standard(&new.skeleton).unwrap();
+        assert!(og_anim::HumanoidMap::standard(&old.skeleton).is_none());
+        for (bone, name) in map.bones(&new.skeleton) {
+            assert_eq!(bone, name);
+            let node = map.node(bone).unwrap();
+            assert!(level(&new.skeleton, node), "{standard} {bone}");
+            turned |= !level(&old.skeleton, node);
         }
-        assert!(plan.omitted.iter().any(|row| row.id == "base/auto"));
-        let bytes = bundle.read("cast/rigs/hero").unwrap();
-        let rig = bundle.rig("cast/rigs/hero", &bytes).unwrap();
-        assert_eq!(rig.scheme.as_deref(), Some("mixamo"));
-        assert_eq!(rig.foot_height, Some([0.0625, 0.1875]));
-        assert_eq!(rig.bones.len(), 2);
-        let animation = bundle.load_animation("base/models/strider").unwrap();
-        let map = rig.map(&animation.skeleton).unwrap();
-        assert_eq!(
-            map.nodes[og_anim::human_bone("hips").unwrap()],
-            animation.skeleton.node("mixamorig:Hips").unwrap()
-        );
-        assert_eq!(
-            map.nodes[og_anim::human_bone("leftToes").unwrap()],
-            og_anim::NONE
-        );
-        assert!(!animation.clips.is_empty(), "library was not retargeted");
-        original_clips = Some(animation.clips);
-        let auto = bundle
-            .rig("base/auto", &bundle.read("base/auto").unwrap())
-            .unwrap();
-        assert!(auto.scheme.is_none() && auto.foot_height.is_none() && auto.bones.is_empty());
-        let mut anonymous = animation.skeleton;
-        let named = og_anim::HumanoidMap::with_scheme(&anonymous, "mixamo").unwrap();
-        for (i, node) in anonymous.nodes.iter_mut().enumerate() {
-            node.name = format!("joint_{i}");
-        }
-        assert_eq!(auto.map(&anonymous).unwrap().nodes, named.nodes);
-        let unicode = bundle
-            .rig("base/unicode", &bundle.read("base/unicode").unwrap())
-            .unwrap();
-        assert_eq!(unicode.bones[0].1.as_deref(), Some("骨盤"));
-        let outputs = [
-            bytes.to_vec(),
-            bundle.read("base/models/strider").unwrap().to_vec(),
-            bundle.read("base/models/strider#anim").unwrap().to_vec(),
-        ];
-        if let Some(previous) = &previous {
-            assert_eq!(previous, &outputs);
-        }
-        previous = Some(outputs);
-    }
-    // A library-only change can alter the relaxed mesh before welding, even
-    // though the character file and its own import settings have not changed.
-    let library = "content/anims/humanoid-clips.ts";
-    let original = std::fs::read_to_string(root.join(library)).unwrap();
-    write(
-        library,
-        &original.replace("file.import({", "file.import({animation:{rate:17},"),
-    );
-    let report = cook_project(&root, &options).unwrap();
-    assert!(report.ok(), "{:?}", report.errors());
-    let rebuilt = Bundle::open(&root.join("cooked")).unwrap();
-    assert_ne!(
-        previous.as_ref().unwrap()[1],
-        rebuilt.read("base/models/strider").unwrap().to_vec()
-    );
-    write(library, &original);
-    write(
-        "modules/cast/lib/feet.ts",
-        "export const heights = [0.3125,0.4375];",
-    );
-    let report = cook_project(&root, &options).unwrap();
-    assert!(report.ok(), "{:?}", report.errors());
-    let bundle = Bundle::open(&root.join("cooked")).unwrap();
-    let changed = bundle
-        .rig("cast/rigs/hero", &bundle.read("cast/rigs/hero").unwrap())
-        .unwrap();
-    assert_eq!(changed.foot_height, Some([0.3125, 0.4375]));
-    assert_ne!(
-        original_clips.unwrap(),
-        bundle.load_animation("base/models/strider").unwrap().clips,
-        "retargeting reused the old map"
-    );
-    assert_ne!(
-        previous.unwrap()[1],
-        bundle.read("base/models/strider").unwrap().to_vec(),
-        "skin preparation did not include its rig dependency"
-    );
-    let model = "content/models/strider.ts";
-    let import = std::fs::read_to_string(root.join(model)).unwrap();
-    let before = bundle.load_animation("base/models/strider").unwrap();
-    write(
-        model,
-        &import.replace("libraries:", "mirrors:[{clip:'walk',name:'walkMirror'},{clip:'run',name:'runMirror'}],libraries:"),
-    );
-    let report = cook_project(&root, &options).unwrap();
-    assert!(report.ok(), "{:?}", report.errors());
-    let after = Bundle::open(&root.join("cooked"))
-        .unwrap()
-        .load_animation("base/models/strider")
-        .unwrap();
-    assert_eq!(before.clip("walk").unwrap(), after.clip("walk").unwrap());
-    assert_eq!(before.clip("run").unwrap(), after.clip("run").unwrap());
-    let map = changed.map(&after.skeleton).unwrap();
-    for (name, from) in [("walkMirror", "walk"), ("runMirror", "run")] {
-        let expected = og_anim::mirror(&after.skeleton, after.clip(from).unwrap(), &map);
-        let pose = |clip: &og_anim::ClipAsset, time| {
-            let s = &after.skeleton;
-            let mut p = og_anim::Pose::rest(s);
-            og_anim::sample(
-                s,
-                clip,
-                &og_anim::bind(s, clip),
-                time,
-                og_anim::NONE,
-                &mut p,
-            );
-            s.model_space(&p.nodes)
-        };
-        let expected = expected.unwrap();
-        for frame in 0..expected.frames {
-            let t = frame as f32 / expected.rate;
-            let actual = pose(after.clip(name).unwrap(), t);
-            for (a, b) in actual.iter().zip(pose(&expected, t)) {
+        // Points on every joint's skin, or its own axes, are where they were.
+        let drawn =
+            |a: &og_anim::cooked::CookedAnimation, clip: Option<&og_anim::ClipAsset>, t: f32| {
+                let s = &a.skeleton;
+                let mut p = og_anim::Pose::rest(s);
+                if let Some(clip) = clip {
+                    og_anim::sample(s, clip, &og_anim::bind(s, clip), t, og_anim::NONE, &mut p);
+                }
+                let world = s.model_matrices(&p.nodes);
+                let mut points: Vec<_> = world.iter().map(|m| m.w_axis.truncate()).collect();
+                for skin in &s.skins {
+                    for (joint, bind) in skin.joints.iter().zip(&skin.inverse_bind) {
+                        let m = world[*joint as usize] * *bind;
+                        points.extend(
+                            [og_core::glam::Vec3::X, og_core::glam::Vec3::Y]
+                                .map(|p| m.transform_point3(p)),
+                        );
+                    }
+                }
+                points
+            };
+        let same = |a: Vec<og_core::glam::Vec3>, b: Vec<og_core::glam::Vec3>, what: &str| {
+            assert_eq!(a.len(), b.len());
+            for (i, (a, b)) in a.iter().zip(&b).enumerate() {
                 assert!(
-                    a.translation.distance(b.translation) < 1e-4,
-                    "{name} differs from runtime mirroring at {t}"
+                    a.distance(*b) < 1e-3,
+                    "{standard} {what}: point {i} at {a}, was {b}"
+                );
+            }
+        };
+        same(drawn(&new, None, 0.0), drawn(&old, None, 0.0), "rest");
+        for clip in &old.clips {
+            for k in 0..5 {
+                let t = clip.duration * k as f32 / 4.0;
+                same(
+                    drawn(&new, new.clip(&clip.name), t),
+                    drawn(&old, Some(clip), t),
+                    &clip.name,
                 );
             }
         }
     }
-    write(model, &import);
+    assert!(turned, "the fixtures stand with the world's axes already");
+
+    let strider = anim("base/strider");
+    assert!(strider.skeleton.node("leftToes").is_none());
+    assert!(strider.clip("walk").is_some() && strider.clip("walkMirror").is_some());
+    let model = |bundle: &Bundle| bundle.read("base/strider").unwrap().to_vec();
+    let before = model(&bundle);
+    assert_eq!(before, model(&cook().1), "a cook repeats itself");
+    // A library-only change can alter the relaxed mesh before welding, even
+    // though the character's file and settings have not changed.
+    import("clips", "clips", "animation:{rate:17}");
+    assert_ne!(before, model(&cook().1));
+    import("clips", "clips", "");
+    write(
+        "modules/cast/content/rigs/hero.ts",
+        &declaration.replace(",leftToes:null", ""),
+    );
+    let named = cook().1.load_animation("base/strider").unwrap().skeleton;
+    assert!(named.node("leftToes").is_some(), "the old rig was reused");
+
     for (from, to, expected) in [
         ("'mixamo'", "'unknown'", "scheme"),
         ("leftToes:null", "tail:null", "tail"),
-        ("footHeight:heights", "footHeight:[0,10.125]", "footHeight"),
         ("mixamorig:Hips", "missing-骨盤", "missing-骨盤"),
     ] {
         write(
@@ -360,10 +298,4 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
             "{error}"
         );
     }
-    write("modules/cast/content/rigs/hero.ts", declaration);
-    write("assets/old.ogt", "type rig\n---\nscheme auto\n");
-    assert!(
-        !cook_project(&root, &options).unwrap().ok(),
-        "old rig author entry was accepted"
-    );
 }

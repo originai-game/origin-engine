@@ -127,7 +127,8 @@ impl BoundGraph {
                 }
             }
         }
-        for (layer, t) in (ga.layers.iter()).flat_map(|l| l.transitions.iter().map(move |t| (l, t))) {
+        for (layer, t) in (ga.layers.iter()).flat_map(|l| l.transitions.iter().map(move |t| (l, t)))
+        {
             let node = layer.states[t.to].motion;
             let Motion::Clip { clip, mirror, .. } = ga.nodes[node].motion else {
                 continue;
@@ -136,13 +137,20 @@ impl BoundGraph {
                 continue;
             }
             let map = HumanoidMap::detect(asset);
-            let (Some(hips), Some(left), Some(right)) =
-                (map.node("hips"), map.node("leftFoot"), map.node("rightFoot"))
-            else {
+            let (Some(hips), Some(left), Some(right)) = (
+                map.node("hips"),
+                map.node("leftFoot"),
+                map.node("rightFoot"),
+            ) else {
                 continue;
             };
             let mirrored = out.mirrors.get(&clip).and_then(|m| m.as_ref().ok());
-            let (c, b) = match (mirror, mirrored, out.clips.get(&clip), out.bindings.get(&clip)) {
+            let (c, b) = match (
+                mirror,
+                mirrored,
+                out.clips.get(&clip),
+                out.bindings.get(&clip),
+            ) {
                 (true, Some(m), ..) => (&m.0, &m.1),
                 (false, _, Some(c), Some(b)) => (&**c, &**b),
                 _ => continue,
@@ -151,7 +159,13 @@ impl BoundGraph {
             let mut pose = Pose::empty();
             let steps = (0..c.frames)
                 .map(|i| {
-                    b.pose(asset, c, (i as f32 / c.rate).min(c.duration), mesh, &mut pose);
+                    b.pose(
+                        asset,
+                        c,
+                        (i as f32 / c.rate).min(c.duration),
+                        mesh,
+                        &mut pose,
+                    );
                     feet_from_hips(asset, &pose.nodes, out.legs)
                 })
                 .collect();

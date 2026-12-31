@@ -249,9 +249,6 @@ pub struct Rig {
     /// Naming scheme understood by the humanoid mapper.
     #[schemars(transform = rig_scheme)]
     pub scheme: Option<String>,
-    /// Left and right sole heights.
-    #[schemars(inner(range(min = -10, max = 10)), extend("x-og-unit" = "m"))]
-    pub foot_height: Option<[f32; 2]>,
     /// Humanoid bone name to skeleton node name; null explicitly unmaps it.
     #[serde(default)]
     #[schemars(transform = rig_bones)]
