@@ -102,6 +102,7 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool, known: p
   let inv_range = 1.0 / (GI_DEPTH_RANGE * spacing);
   var total = 0.0;
   var seen = 0.0;
+  var covered = false;
   for (var i = 0u; i < 8u; i++) {
     let o = vec3<i32>(vec3<u32>(i, i >> 1u, i >> 2u) & vec3<u32>(1u));
     let w = base + o;
@@ -142,21 +143,21 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool, known: p
     }
     let near = trilinear.x * trilinear.y * trilinear.z;
     seen += gi_crushed(sees) * near;
-    // Less than any probe that sees the point, however far behind.
-    weight = gi_crushed(max(weight, 0.001)) * near;
+    // Nothing of a probe that does not see the point: a thousandth of the day
+    // over a cellar outshines its lamps.
+    weight = gi_crushed(weight) * near;
+    covered = covered || near > 0.0;
     out.r += probe_data.v[at + GI_SH_AT] * weight;
     out.g += probe_data.v[at + GI_SH_AT + 1u] * weight;
     out.b += probe_data.v[at + GI_SH_AT + 2u] * weight;
     total += weight;
   }
-  if (total <= 1e-12) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
-  // Eight hidden probes still sum to 2.5e-8 after crushing. Normalising
-  // that to full strength lights the wall from outside. Fade an unsupported
-  // gather to black, keeping its coverage so the sky cannot fill it in. (By
-  // what the probes see alone: a leaf turned to a wall has every probe that
-  // sees it behind its plane, and is lit by them.)
+  if (!covered) { return out; }
+  // Fade a point that hardly any probe sees to black, keeping its coverage so
+  // the sky cannot fill it in. (By what the probes see alone: a leaf turned to
+  // a wall has every probe that sees it behind its plane, and is lit by them.)
   *known = select(1.0, min(seen / 0.0005, 1.0), tested);
-  let support = *known / total;
+  let support = *known / max(total, 1e-20);
   return GiSample(out.r * support, out.g * support, out.b * support, e.edge);
 }
 
