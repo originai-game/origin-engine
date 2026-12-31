@@ -65,57 +65,84 @@ fn wave_hessian(p: vec3<f32>, depth: f32) -> vec3<f32> {
   return h * (1.0 - smoothstep(0.7, 1.0, edge));
 }
 
-// The ripples that focus a lake's caustics: ten travelling waves of about one length, their directions spread round
-// the compass, and a sea's waves shorter than its curvature grid holds. Per wave: its whole cycles across a tile of 16 cells along x and z (so the pattern is exact wherever
-// the frame's origin lies: caustics.rs), its share of the curvature over the square of its cycles, and the square
-// root of its cycles (its speed: a deep-water wave's).
-const RIPPLES: i32 = 10;
-// Their curvature (1/m) at 0.7 cells per metre: a breeze's wavelets, a metre or two long and a few centimetres high.
-const RIPPLE_CURVATURE: f32 = 1.8;
+// The ripples that focus a lake's caustics, and a sea's waves shorter than its curvature grid holds: six travelling
+// waves over an octave of lengths, their directions spread round the compass, drawn at two neighbouring octaves at once,
+// so the cells they leave are large and small together. Per wave: its whole cycles across a tile of 16 cells along x and
+// z (so the pattern is exact wherever the frame's origin lies: caustics.rs), one over the square of its cycles (each
+// bends the surface alike), and the square root of its cycles (its speed: a deep-water wave's).
+const RIPPLES: i32 = 6;
+// The curvature (1/m) each gives at 0.7 cells per metre: a breeze's wavelets, a metre or two long and a centimetre or two high.
+const RIPPLE_CURVATURE: f32 = 0.52;
 // How far past the flat surface's light an octave has bent it where it is drawn alone: its bright lines just formed.
-const RIPPLE_FOCUS: f32 = 0.35;
+const RIPPLE_FOCUS: f32 = 0.7;
+// The most a line gathers over the flat surface's light, and what the lines' mean is so.
+const RIPPLE_BRIGHTEST: f32 = 6.0;
+const RIPPLE_MEAN: f32 = 1.05;
+// How fast what no wave here draws blurs the lines with depth (1/m): the finest ripples' and the sun's own width.
+const RIPPLE_BLUR: f32 = 0.12;
 // The lines' share of the sun's light on the bed. They reach six times the flat surface's light where the callers
 // add them times the albedo and the sun (a diffuse surface returns 1 / pi of that), so at their full value every
 // line clipped to white: over pi they are as bright as the light that makes them.
 const RIPPLE_LIGHT: f32 = 1.0 / PI;
 
 fn ripple(i: i32) -> vec4<f32> {
-  var waves = array<vec4<f32>, 10>(
-    vec4<f32>(13.0, 2.0, 0.005780, 3.6267), vec4<f32>(17.0, 9.0, 0.002432, 4.3859),
-    vec4<f32>(9.0, 12.0, 0.004444, 3.8730), vec4<f32>(6.0, 22.0, 0.001538, 4.7754),
-    vec4<f32>(-2.0, 15.0, 0.004367, 3.8901), vec4<f32>(-9.0, 18.0, 0.002222, 4.4860),
-    vec4<f32>(-12.0, 9.0, 0.004444, 3.8730), vec4<f32>(-21.0, 11.0, 0.001423, 4.8690),
-    vec4<f32>(-16.0, 3.0, 0.003774, 4.0347), vec4<f32>(-23.0, -6.0, 0.001416, 4.8754));
+  var waves = array<vec4<f32>, 6>(
+    vec4<f32>(11.0, -2.0, 0.0080, 3.3437), vec4<f32>(13.0, 11.0, 0.003448, 4.1267),
+    vec4<f32>(9.0, 10.0, 0.005525, 3.6679), vec4<f32>(0.0, 20.0, 0.0025, 4.4721),
+    vec4<f32>(-9.0, 12.0, 0.004444, 3.8730), vec4<f32>(-10.0, 6.0, 0.007353, 3.4149));
   return waves[i];
 }
 
-// The light one octave of the ripples focuses at `cell` (cells of the surface, from the tile's corner), less 1: the
-// ripples `octave` times two as long, bending the light `k` past the flat surface's (the focus near 1 over their
-// curvature). 1 / |det(I + k H)| (Watt's refracted area), with H the ripples' own (each a cosine: no texture).
-// The light is moved, not added: the pattern is over its own mean (a fit, within 6 % for every `k`).
-// `long`: a sea's long waves' Hessian times the run's focusing (k's units), added to the ripples' own.
-fn ripple_light(cell: vec2<f32>, octave: f32, k: f32, seconds: f32, long: vec3<f32>) -> f32 {
+// How the ripples `octave` times two as long bend the light at `cell` (cells of the surface, from the tile's corner),
+// each by `bend`: how far they carry it (cells) and that's derivative (xx, zz, xz).
+struct RippleBend {
+  to: vec2<f32>,
+  h: vec3<f32>,
+};
+
+fn ripple_bend(cell: vec2<f32>, octave: f32, bend: f32, seconds: f32) -> RippleBend {
   let size = exp2(octave);
   let u = fract(cell / (16.0 * size)) * 2.0 * PI;
   let rate = seconds * inverseSqrt(size);
-  var h = vec3<f32>(0.0);
+  var o = RippleBend(vec2<f32>(0.0), vec3<f32>(0.0));
   for (var i = 0; i < RIPPLES; i++) {
     let w = ripple(i);
-    let a = cos(dot(w.xy, u) + rate * w.w + f32(i) * 2.4 + octave * 1.7) * w.z;
-    h += vec3<f32>(w.x * w.x, w.y * w.y, w.x * w.y) * a;
+    let a = dot(w.xy, u) + rate * w.w + f32(i) * 2.4 + octave * 1.7;
+    o.to -= w.xy * (sin(a) * w.z);
+    o.h -= vec3<f32>(w.x * w.x, w.y * w.y, w.x * w.y) * (cos(a) * w.z);
   }
-  h = h * RIPPLE_CURVATURE * k + long;
+  o.to *= bend * 16.0 * size / (2.0 * PI);
+  o.h *= bend;
+  return o;
+}
+
+// Both octaves' bend, `octave`'s by bend.x and the next's by bend.y, over a sea's long waves' (`long`: a derivative).
+fn ripples_bend(cell: vec2<f32>, octave: f32, bend: vec2<f32>, seconds: f32, long: vec3<f32>) -> RippleBend {
+  var o = RippleBend(vec2<f32>(0.0), long);
+  if (bend.x > 0.0) { let b = ripple_bend(cell, octave, bend.x, seconds); o.to += b.to; o.h += b.h; }
+  if (bend.y > 0.0) { let b = ripple_bend(cell, octave + 1.0, bend.y, seconds); o.to += b.to; o.h += b.h; }
+  return o;
+}
+
+// The light the ripples gather at the bed under `cell`, less the flat surface's. What reaches it left the surface
+// somewhere else: a step of Newton's method finds where, and there 1 / |det(I + H)| is what the bent light is
+// gathered by (Watt's refracted area). Taken straight over the bed instead, a bright place was as wide as the piece of
+// surface that lights it, and the lines were blobs and rings.
+fn ripple_light(cell: vec2<f32>, octave: f32, bend: vec2<f32>, seconds: f32, long: vec3<f32>) -> f32 {
+  let b = ripples_bend(cell, octave, bend, seconds, long);
+  let j = vec2<f32>(1.0) + b.h.xy;
+  let d = j.x * j.y - b.h.z * b.h.z;
+  let steep = select(-1.0, 1.0, d >= 0.0) * max(abs(d), 0.35);
+  let s = cell - vec2<f32>(j.y * b.to.x - b.h.z * b.to.y, j.x * b.to.y - b.h.z * b.to.x) / steep;
+  let h = ripples_bend(s, octave, bend, seconds, long).h;
   let det = (1.0 + h.x) * (1.0 + h.y) - h.z * h.z;
-  let e = min(1.0 / max(abs(det), 0.15 + 0.12 * k), 6.0);
-  let k2 = k * k;
-  let mean = (1.0 + 28.1 * k2) / (1.0 + 0.034 * k2 + 18.3 * k2 * k + 17.7 * k2 * k2);
-  return e / mean - 1.0;
+  return min(1.0 / max(abs(det), 0.12), RIPPLE_BRIGHTEST) - RIPPLE_MEAN;
 }
 
 // A lake's caustics at `p`, `depth` under its surface, as a sample `width` metres across there sees them: what its
 // ripples focus there, traced back along the refracted sun to the surface. Ripples of every length cross a lake,
 // the longer ones flatter (their slope as the square root of their length), so each depth has the ripples that
-// focus on it: the pattern is drawn in octaves, the two about the receiver's depth blended, and its cells grow with
+// focus on it: the surface is drawn in octaves, the two about the receiver's depth together, and its cells grow with
 // depth as its two-thirds power (a hand wide in the shallows, metres wide ten metres down) while the lines stay as
 // sharp. Where the sample holds whole cells they fade to their mean.
 // `tile`: the frame's origin in the ripples' tile (cells); `long`: a sea's long waves' Hessian (1/m; zero on a lake).
@@ -131,17 +158,15 @@ fn ripple_caustics(p: vec3<f32>, depth: f32, width: f32, tile: vec2<f32>, long_h
   // An octave up the ripples are twice as long and 2^1.5 as flat.
   let at = clamp(log2(max(k / RIPPLE_FOCUS, 1e-4)) / 1.5, -2.0, 4.0);
   let octave = floor(at);
-  let k0 = k * exp2(-1.5 * octave);
   // The sample's width in the ripples' radians.
   let reach = width * 6.7 * scale * exp2(-octave);
   let keep = 1.0 - smoothstep(vec2<f32>(0.5), vec2<f32>(2.0), vec2<f32>(reach, reach * 0.5));
   // The sun's seconds to the ripples': a deep-water wave's sqrt(g k), k a cycle of the tile.
   let seconds = frame.time.x * 1.963 * sqrt(scale);
-  var light = 0.0;
-  if (keep.x > 0.0) { light = ripple_light(cell, octave, k0, seconds, long) * keep.x * (1.0 - (at - octave)); }
-  if (keep.y > 0.0 && at > octave) {
-    light += ripple_light(cell, octave + 1.0, k0 * 0.35355339, seconds, long) * keep.y * (at - octave);
-  }
+  // Both octaves on one surface, the nearer its focus the more of each.
+  let bend = RIPPLE_CURVATURE * k * exp2(-1.5 * octave) * vec2<f32>(1.0, 0.35355339) * sqrt(vec2<f32>(1.0 - (at - octave), at - octave)) * keep;
+  if (max(bend.x, bend.y) <= 0.0) { return 0.0; }
+  let light = ripple_light(cell, octave, bend, seconds, long) * max(keep.x, keep.y) * exp(-depth * RIPPLE_BLUR);
   return clamp(light, -0.8, 5.0);
 }
 
