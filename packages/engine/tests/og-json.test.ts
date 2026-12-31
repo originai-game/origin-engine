@@ -449,6 +449,15 @@ test("og build --json prints check and build events; the build lands in dist/ or
   writeFileSync(join(game, "NOTICE"), "Whose work the game carries.");
   mkdirSync(join(game, "assets/fonts/own"), { recursive: true });
   writeFileSync(join(game, "assets/fonts/own/OFL-own.txt"), "The font's licence.");
+  // The credit of an import, into the project and into one of its modules.
+  mkdirSync(join(game, "kit"));
+  const manifest = join(game, "project.ts");
+  writeFileSync(manifest, readFileSync(manifest, "utf8").replace("defineProject({", 'defineProject({ modules: [{ id: "kit", root: "kit" }],'));
+  writeFileSync(join(root, "leaf.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='#3a3'/></svg>");
+  const credit = { text: "Leaf by B. Gardener" };
+  const ops = ["base/props", "kit/props"].map((to) => ({ op: "importAsset", paths: [join(root, "leaf.svg")], to, credit }));
+  const imported = og("apply", "--project", game, "--input", JSON.stringify({ ops }), "--json");
+  expect(imported.code).toBe(0);
   const events = (r: { stdout: string }) => lines(r.stdout);
   const r = await tracedBuild("default", deadline, game, "--json");
   expect(r.code).toBe(0);
@@ -462,10 +471,12 @@ test("og build --json prints check and build events; the build lands in dist/ or
   expect(existsSync(join(game, "dist", "og-build.json"))).toBe(true);
   expect(existsSync(join(game, "dist", build.manifest.entry))).toBe(true);
   // A host that uploads what the manifest lists uploads the licences.
-  for (const licence of ["licences/NOTICE", "licences/assets/fonts/own/OFL-own.txt"]) {
+  const credits = ["licences/assets/props/NOTICE-leaf.svg.txt", "licences/kit/assets/props/NOTICE-leaf.svg.txt"];
+  for (const licence of ["licences/NOTICE", "licences/assets/fonts/own/OFL-own.txt", ...credits]) {
     expect(build.manifest.files.map((f: { path: string }) => f.path)).toContain(licence);
     expect(existsSync(join(game, "dist", licence))).toBe(true);
   }
+  for (const file of credits) expect(readFileSync(join(game, "dist", file), "utf8")).toContain(credit.text);
   const elsewhere = join(root, "elsewhere");
   const moved = await tracedBuild("elsewhere", deadline, game, "--json", "--no-check", "--out", elsewhere);
   expect(moved.code).toBe(0);
