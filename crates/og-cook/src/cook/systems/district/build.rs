@@ -607,11 +607,12 @@ pub(super) fn build(
                 name: format!("lot {k}"),
                 footprint: lot.footprint.clone(),
                 sides: lot.sides.clone(),
+                joined: lot.joined.clone(),
                 slope: 0.0,
                 seed: lot.seed,
             },
         ));
-        let (q, sides) = (&lot.footprint, &lot.sides);
+        let (q, sides) = (&lot.footprint, (&lot.sides[..], &lot.joined[..]));
         let (rule, desc, made) = match raise(&fits, q, sides, 0.0, draw.0, lot.seed, &ground) {
             Ok(built) => built,
             Err(why) => {

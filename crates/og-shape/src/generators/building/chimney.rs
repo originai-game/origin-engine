@@ -165,11 +165,22 @@ impl Chimneys {
             .filter_map(|r| self.run(walls, r))
             .collect();
         if runs.is_empty() {
-            // A pyramid's point.
-            runs.extend(slopes.peak().map(|from| Run {
-                from,
-                along: (walls[1] - walls[0]).normalize(),
-                length: 0.0,
+            // A pyramid's point; or, where a ridge falls along its length, as
+            // near its high end, which is over a wall, as the walls carry one.
+            let mid = walls.iter().copied().sum::<DVec2>() / walls.len() as f64;
+            let along = (walls[1] - walls[0]).normalize();
+            let carried = |p: &DVec2| {
+                (self.plan(*p, along, self.projection).iter()).all(|c| inside(walls, *c))
+            };
+            runs.extend(slopes.peak().map(|peak| {
+                Run {
+                    from: (0..=100)
+                        .map(|k| peak.lerp(mid, f64::from(k) / 100.0))
+                        .find(carried)
+                        .unwrap_or(mid),
+                    along,
+                    length: 0.0,
+                }
             }));
         }
         runs.sort_by(|a, b| b.length.total_cmp(&a.length));

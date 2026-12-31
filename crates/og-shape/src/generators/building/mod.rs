@@ -266,6 +266,10 @@ pub struct Building {
     /// where that is known: a street, the house next door. Empty: a wall's
     /// place about the first edge says.
     pub faces: Vec<(DVec2, Sides)>,
+    /// Lines (in x and z) another's ground begins at: the way over each, and
+    /// how far along it from the origin. No roof reaches over one, and a wall
+    /// that stands on one has no eave.
+    pub joined: Vec<(DVec2, f64)>,
     pub seed: u64,
     pub ground: Option<Ground>,
     pub foundation: Foundation,
@@ -1009,7 +1013,14 @@ pub fn build(b: &Building) -> Result<Built, String> {
     }
     // The top storey's walls that stand under eaves, and where those start;
     // how much runs down this house, from the next.
-    let eaved = roof::eaved(&laid.last().expect("a storey").outer, b.roof.kind);
+    let joined: Vec<(DVec2, f64)> = (b.joined.iter())
+        .map(|(way, c)| (DVec2::new(way.x, -way.y), *c))
+        .collect();
+    let top_walls = &laid.last().expect("a storey").outer;
+    let eaved: Vec<bool> = (roof::eaved(top_walls, b.roof.kind).into_iter())
+        .zip(trim::shared(top_walls, &joined))
+        .map(|(eaved, shared)| eaved && !shared)
+        .collect();
     let soffit = pitch.soffit(top);
     // What hangs from the eaves hangs from the drawn ones.
     let edge = pitch.swept(b.form);
@@ -1022,6 +1033,8 @@ pub fn build(b: &Building) -> Result<Built, String> {
         let wall_top = l.floor + l.height + if last { parapet } else { 0.0 };
         let own = stonework::round(&l.outer);
         let first = out.walls.len();
+        // The walls the next house stands against.
+        let shared = trim::shared(&l.outer, &joined);
         let ruined = b.stonework.as_ref().is_some_and(|s| s.ruin.is_some());
         for i in 0..if ruined { 0 } else { n } {
             let (a, bq) = (l.outer[i], l.outer[(i + 1) % n]);
@@ -1134,6 +1147,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     b.courses
                         .iter()
                         .filter(|c| (c.from as usize..=c.to as usize).contains(&k))
+                        .filter(|_| !shared[i])
                         .filter_map(|c| Ledge::course(c, len, l.floor)),
                 );
                 let stepped = b.storeys.get(k + 1).is_some_and(|s| s.inset > 0.0);
@@ -1214,19 +1228,30 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     [y0, y0 + c.height],
                     c.projection,
                     &wall_holes,
+                    &joined,
                 )
                 .map_err(|e| format!("storey {k}: {e}"))?;
             }
         }
         if let Some(q) = &b.quoins {
-            trim::quoins(&mut acc, &l.outer, [l.floor, l.floor + l.height], q);
+            trim::quoins(
+                &mut acc,
+                &l.outer,
+                &joined,
+                [l.floor, l.floor + l.height],
+                q,
+            );
         }
         if last && parapet > 0.0 && panels {
             // The parapet's cap, or a coping standing out past both faces.
             let c = at_least_0(b.roof.coping, "the parapet's coping")?;
             let (o, i) = if c > 0.0 {
                 (
-                    face::offset(&l.outer, -c).ok_or("the coping turns the walls inside out")?,
+                    (joined.iter()).fold(
+                        face::offset(&l.outer, -c)
+                            .ok_or("the coping turns the walls inside out")?,
+                        |o, (way, at)| face::clip(&o, *way, *at),
+                    ),
                     face::offset(&l.inner, c).ok_or("the coping closes over the roof")?,
                 )
             } else {
@@ -1378,7 +1403,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
             0,
         );
         let mut slopes = Vec::new();
-        let life = roof::roof(&f, b.roof.kind, &pitch, base)?;
+        let life = roof::roof(&f, b.roof.kind, &pitch, base, &joined)?;
         // What a style draws is over what stops a body.
         let (drawn, how) = if b.form.is_life() {
             (life, SOLID)
@@ -1391,7 +1416,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 }
             }
             (
-                roof::heavy(&f, b.roof.kind, &pitch, base, b.form)?,
+                roof::heavy(&f, b.roof.kind, &pitch, base, b.form, &joined)?,
                 trim::DRAWN,
             )
         };

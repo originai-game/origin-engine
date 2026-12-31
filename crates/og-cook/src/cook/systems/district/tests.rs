@@ -1,6 +1,6 @@
 //! Whole towns stood without a cook: what holds of any seed's.
 
-use glam::{DVec2, Vec3Swizzles as _};
+use glam::{DVec2, DVec3, Vec3, Vec3Swizzles as _};
 use og_shape::generators::building as b;
 use og_shape::generators::layout::{self, Layout, LayoutDesc, LotsDesc, Region, StreetDesc};
 use serde_json::json;
@@ -84,7 +84,7 @@ fn stand(plan: &Layout) -> Vec<Option<(b::Building, b::Built)>> {
             let made = raise(
                 &[(0, &rule)],
                 &l.footprint,
-                &l.sides,
+                (&l.sides, &l.joined),
                 0.0,
                 0,
                 l.seed,
@@ -93,6 +93,13 @@ fn stand(plan: &Layout) -> Vec<Option<(b::Building, b::Built)>> {
             made.ok().map(|(_, desc, made)| (desc, made))
         })
         .collect()
+}
+
+/// Twice a polygon's area, its sign which way round it runs.
+fn area(q: &[DVec2]) -> f64 {
+    (0..q.len())
+        .map(|i| q[i].perp_dot(q[(i + 1) % q.len()]))
+        .sum()
 }
 
 fn away(p: DVec2, a: DVec2, c: DVec2) -> f64 {
@@ -195,4 +202,189 @@ fn a_corners_house_opens_on_both_its_streets() {
         }
     }
     assert!(corners > 60, "{corners} corners");
+}
+
+/// A rule's houses in a row, each its own height and roof.
+fn row() -> Vec<Rule> {
+    let kinds = [
+        (b::RoofKind::Gable, 42.0, 2),
+        (b::RoofKind::Hip, 27.0, 3),
+        (b::RoofKind::Mansard, 68.0, 1),
+        (b::RoofKind::Hip, 40.0, 1),
+        (b::RoofKind::Gable, 48.0, 1),
+        (b::RoofKind::Gambrel, 60.0, 2),
+        (b::RoofKind::Flat, 0.0, 2),
+    ];
+    let of = |(kind, angle, upper): (b::RoofKind, f64, usize)| {
+        let mut rule = house();
+        let d = &mut rule.building;
+        let above = d.storeys.pop().expect("a storey");
+        d.storeys.extend((0..upper).map(|_| above.clone()));
+        d.uses
+            .iter_mut()
+            .for_each(|u| u.to = u.to.min(upper as u32));
+        (d.uses.iter_mut().filter(|u| u.to > 0)).for_each(|u| u.to = upper as u32);
+        d.interior = None;
+        d.roof.kind = kind;
+        d.roof.angle = angle;
+        d.roof.upper = 20.0;
+        d.roof.rise = 2.0;
+        d.courses = vec![b::Course {
+            label: "cornice".into(),
+            from: upper as u32,
+            to: upper as u32,
+            bottom: 2.4,
+            height: 0.3,
+            projection: 0.28,
+        }];
+        d.quoins = (kind == b::RoofKind::Mansard).then_some(b::Quoins {
+            long: 0.6,
+            short: 0.35,
+            height: 0.32,
+            gap: 0.02,
+            projection: 0.04,
+        });
+        if kind == b::RoofKind::Flat {
+            (d.roof.parapet, d.roof.coping) = (0.8, 0.12);
+        }
+        rule
+    };
+    kinds.map(of).into()
+}
+
+/// Houses that share a wall keep their roofs and trim to themselves, in life
+/// and in a style: whatever their heights and roofs, no part of one's is over
+/// or in the other's walls or roof, and each reaches the wall they share.
+#[test]
+fn no_roof_reaches_into_the_house_next_door() {
+    const ROOF: [&str; 7] = [
+        "roof", "gable", "eave", "fascia", "coping", "cornice", "quoin",
+    ];
+    // A hair for the shared wall itself.
+    const HAIR: f64 = 0.005;
+    let styled = og_core::form::Form {
+        roundness: 0.4,
+        simplicity: 0.6,
+        exaggeration: 0.4,
+    };
+    let level = |q: &[DVec2]| lattice(q, 1.0, &|_| 0.0);
+    let mut met = 0;
+    for (seed, slant, form) in [
+        (1, 0.0, og_core::form::Form::LIFE),
+        (2, 45.0, og_core::form::Form::LIFE),
+        (1, 0.0, styled),
+        (2, 45.0, styled),
+    ] {
+        let mut rules = row();
+        rules.iter_mut().for_each(|r| r.building.form = form);
+        let plan = town(seed, slant);
+        // Each lot's walls, its roof's triangles and its cornice's corners.
+        type Stood = (Vec<DVec2>, Vec<[DVec3; 3]>, Vec<DVec2>);
+        let stood: Vec<Option<Stood>> = (plan.lots.iter().enumerate())
+            .map(|(k, l)| {
+                let rule = &rules[k % rules.len()];
+                let sides = (&l.sides[..], &l.joined[..]);
+                let of = raise(&[(0, rule)], &l.footprint, sides, 0.0, 0, l.seed, &level);
+                let (_, desc, made) = of.ok()?;
+                let at = |p: [f32; 3]| Vec3::from(p).as_dvec3();
+                let roof = (made.parts.iter())
+                    .filter(|(label, _)| ROOF.contains(&&**label))
+                    .flat_map(|(_, m)| {
+                        (m.indices.as_chunks::<3>().0.iter())
+                            .map(|t| t.map(|i| at(m.positions[i as usize])))
+                    })
+                    .collect();
+                let cornice = (made.parts.iter())
+                    .filter(|(label, _)| label == "cornice")
+                    .flat_map(|(_, m)| m.positions.iter().map(|p| at(*p).xz()))
+                    .collect();
+                Some((desc.footprint, roof, cornice))
+            })
+            .collect();
+        // How far inside a convex polygon a point is.
+        let inside = |q: &[DVec2], p: DVec2| {
+            let mid = q.iter().copied().sum::<DVec2>() / q.len() as f64;
+            (0..q.len())
+                .map(|i| {
+                    let (a, c) = (q[i], q[(i + 1) % q.len()]);
+                    let n = (c - a).normalize_or_zero().perp();
+                    (p - a).dot(n) * (mid - a).dot(n).signum()
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        let points = |t: &[DVec3; 3]| {
+            let t = t.map(|p| p.xz());
+            (0..=6).flat_map(move |i| {
+                (0..=6 - i).map(move |j| {
+                    let (u, v) = (f64::from(i) / 6.0, f64::from(j) / 6.0);
+                    t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v
+                })
+            })
+        };
+        for (i, lot) in plan.lots.iter().enumerate() {
+            let Some((own, roof, cornice)) = &stood[i] else {
+                continue;
+            };
+            let q = &lot.footprint;
+            for (j, other) in plan.lots.iter().enumerate() {
+                let Some((walls, over, _)) = &stood[j] else {
+                    continue;
+                };
+                // No roof stands out so far.
+                let near = |p: &DVec2| inside(&other.footprint, *p) > -2.0;
+                if i == j {
+                    continue;
+                }
+                let name = format!("seed {seed}, slant {slant}, {form:?}: lot {i}'s roof");
+                for p in roof.iter().flat_map(points).filter(near) {
+                    let deep = inside(walls, p);
+                    assert!(
+                        deep < HAIR,
+                        "{name} is {deep:.3} m in lot {j}'s walls at {p}"
+                    );
+                    // One that stands upright is over nothing.
+                    let under = (over.iter().map(|t| t.map(|p| p.xz())))
+                        .filter(|[a, c, d]| (c - a).perp_dot(d - a).abs() > 1e-3)
+                        .map(|t| inside(&t, p))
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    assert!(under < HAIR, "{name} is {under:.3} m in lot {j}'s at {p}");
+                }
+            }
+            // Along a street its cornice stands out as far at either end.
+            for k in (0..q.len()).filter(|k| lot.sides[*k] == b::Sides::Front) {
+                let (a, c) = (q[k], q[(k + 1) % q.len()]);
+                if !([a, c].iter()).all(|p| own.iter().any(|w| w.distance(*p) < 1e-6)) {
+                    continue;
+                }
+                let e = (c - a).normalize();
+                let out = |p: &DVec2| -(*p - a).dot(e.perp()) * area(own).signum();
+                let far = cornice.iter().map(out).fold(0.0, f64::max);
+                for end in [a, c] {
+                    let there = (cornice.iter().filter(|p| (**p - end).dot(e).abs() < 1.0))
+                        .map(out)
+                        .fold(0.0, f64::max);
+                    assert!(
+                        there > 0.9 * far,
+                        "seed {seed}: lot {i}'s cornice is {there:.2} m out at {end}, not {far:.2}"
+                    );
+                }
+            }
+            for k in (0..q.len()).filter(|k| lot.joined[*k] && lot.sides[*k] == b::Sides::Sides) {
+                let (a, c) = (q[k], q[(k + 1) % q.len()]);
+                // A setback behind may leave no wall along it.
+                if own.iter().filter(|p| away(**p, a, c) < 1e-6).count() < 2 {
+                    continue;
+                }
+                let gap = (roof.iter().flatten())
+                    .map(|p| away(p.xz(), a, c))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(
+                    gap < HAIR,
+                    "seed {seed}: lot {i}'s roof stops {gap:.3} m short"
+                );
+                met += 1;
+            }
+        }
+    }
+    assert!(met > 100, "{met} shared walls");
 }

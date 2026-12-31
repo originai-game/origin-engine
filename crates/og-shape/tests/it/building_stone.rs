@@ -29,6 +29,7 @@ fn tower(sides: u32, radius: f64, ruin: Option<Ruin>) -> Building {
             .collect(),
         plot: Vec::new(),
         faces: Vec::new(),
+        joined: Vec::new(),
         seed: 4,
         form: og_core::form::Form::LIFE,
         ground: None,

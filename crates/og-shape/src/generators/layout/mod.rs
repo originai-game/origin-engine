@@ -160,6 +160,8 @@ pub struct Lot {
     /// do, and a third where its tip is cut), the lot beside it or the ground
     /// behind.
     pub sides: Vec<Sides>,
+    /// Which of its edges another lot runs along too.
+    pub joined: Vec<bool>,
     /// Its front edge's length.
     pub frontage: f64,
     /// The depth of its block's ring of lots.
@@ -359,7 +361,7 @@ pub fn layout(desc: &LayoutDesc) -> Result<Layout, String> {
     Ok(Layout {
         streets,
         blocks,
-        lots,
+        lots: lots::joined(lots),
         sites,
         notes,
     })

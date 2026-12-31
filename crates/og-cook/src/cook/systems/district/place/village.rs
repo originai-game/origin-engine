@@ -664,6 +664,7 @@ impl Village {
                 street: y.lane,
                 footprint: pad.to_vec(),
                 sides: Vec::new(),
+                joined: Vec::new(),
                 frontage: y.wide,
                 depth: y.deep,
                 seed: y.seed,

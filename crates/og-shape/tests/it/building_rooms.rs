@@ -40,6 +40,7 @@ fn no_wall_between_rooms_stands_across_the_stairs() {
                 .to_vec(),
             plot: Vec::new(),
             faces: Vec::new(),
+            joined: Vec::new(),
             seed,
             form: og_core::form::Form::LIFE,
             ground: None,

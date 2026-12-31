@@ -12,6 +12,7 @@ use super::acc::{Acc, SOLID, Use, at, dir};
 use super::leaf::LeafMake;
 use crate::generators::Mesh;
 use crate::generators::grammar::face;
+use crate::generators::grammar::roof::on_line;
 
 /// Drawn and not collided: door leaves and stair trim.
 pub(super) const DRAWN: Use = Use {
@@ -525,7 +526,8 @@ pub(super) fn dress(
 
 /// A course round `outer` (counter-clockwise in plan) from `y0` to `y1`,
 /// `p` out of the walls, cut where `holes[i]` (each wall's openings, as
-/// `[s0, s1, y0, y1]` from its start) cross it.
+/// `[s0, s1, y0, y1]` from its start) cross it. It stops at the walls the next
+/// house stands against, on one of `lines`, and reaches over none.
 pub(super) fn course(
     acc: &mut Acc,
     label: &str,
@@ -533,16 +535,25 @@ pub(super) fn course(
     y: [f64; 2],
     p: f64,
     holes: &[Vec<[f64; 4]>],
+    lines: &[(DVec2, f64)],
 ) -> Result<(), String> {
     if acc.form.is_life() {
-        return band(acc, Some(label), outer, y, p, 0.0, holes, SOLID);
+        return band(acc, Some(label), outer, y, p, 0.0, holes, lines, SOLID);
     }
-    band(acc, None, outer, y, p, 0.0, holes, SOLID)?;
+    band(acc, None, outer, y, p, 0.0, holes, lines, SOLID)?;
     let form = acc.form;
     let (out, tall) = (p + form.push(0.0, 0.25), form.push(0.0, 0.15));
     let y = [y[0] - tall, y[1] + tall];
     let slant = form.roundness * out.min(y[1] - y[0]);
-    band(acc, Some(label), outer, y, out, slant, holes, DRAWN)
+    band(acc, Some(label), outer, y, out, slant, holes, lines, DRAWN)
+}
+
+/// Which of `outer`'s walls stand on one of `lines`, against the next house.
+pub(super) fn shared(outer: &[DVec2], lines: &[(DVec2, f64)]) -> Vec<bool> {
+    let n = outer.len();
+    (0..n)
+        .map(|i| on_line(lines, [outer[i], outer[(i + 1) % n]]))
+        .collect()
 }
 
 /// [`course`]'s band, its outer edges cut back by `slant`.
@@ -555,6 +566,7 @@ fn band(
     p: f64,
     slant: f64,
     holes: &[Vec<[f64; 4]>],
+    lines: &[(DVec2, f64)],
     how: Use,
 ) -> Result<(), String> {
     if p <= 0.0 || y[1] <= y[0] {
@@ -565,7 +577,8 @@ fn band(
     let po = face::offset(outer, -p)
         .ok_or_else(|| format!("a {label_of} standing {p} m out turns the walls inside out"))?;
     let n = outer.len();
-    for i in 0..n {
+    let shared = shared(outer, lines);
+    for i in (0..n).filter(|i| !shared[*i]) {
         let (a, b) = (outer[i], outer[(i + 1) % n]);
         let len = a.distance(b);
         let e = (b - a) / len;
@@ -589,15 +602,39 @@ fn band(
             runs.push((from, len));
         }
         // A run's outer end: the mitre at a corner, square at a cut.
-        let (pa, pb) = (po[i], po[(i + 1) % n]);
-        let outer_at = |s: f64| -> DVec2 {
-            if s <= 1e-9 {
-                pa
-            } else if s >= len - 1e-9 {
-                pb
-            } else {
-                a + e * s + out * p
+        // Against the next house, in line with the wall they share.
+        let ends = [
+            ((i + n - 1) % n, a, po[i]),
+            ((i + 1) % n, b, po[(i + 1) % n]),
+        ];
+        let [(pa, na), (pb, nb)] = ends.map(|(j, corner, mitre)| {
+            if !shared[j] {
+                return (mitre, None);
             }
+            let along = (outer[(j + 1) % n] - outer[j]).normalize();
+            let on = along.dot(out);
+            let end = match on.abs() > 0.2 {
+                true => corner + along * (p / on),
+                false => corner + out * p,
+            };
+            (end, Some(-along.perp()))
+        });
+        let outer_at = |s: f64| -> DVec2 {
+            let (from, to) = if s <= 1e-9 {
+                (a, pa)
+            } else if s >= len - 1e-9 {
+                (b, pb)
+            } else {
+                (a + e * s, a + e * s + out * p)
+            };
+            // Behind the house the next one's ground may be nearer.
+            (lines.iter()).fold(to, |to, (m, c)| {
+                let (left, over) = ((c - from.dot(*m)).max(0.0), (to - from).dot(*m));
+                match over > left + 1e-6 {
+                    true => from + (to - from) * (left / over),
+                    false => to,
+                }
+            })
         };
         for (r0, r1) in runs {
             let (i0, i1) = (a + e * r0, a + e * r1);
@@ -617,9 +654,14 @@ fn band(
                 let n = (up * p + dir(out) * slant).normalize();
                 acc.surface(label, &ring, &[], n, &level, how);
             }
-            // Square ends where an opening cuts it.
+            // Its ends where an opening cuts it or the next house begins.
             for (s, inner, outp, n) in [(r0, i0, o0, -e), (r1, i1, o1, e)] {
-                if s > 1e-9 && s < len - 1e-9 {
+                let end = match s {
+                    s if s <= 1e-9 => na,
+                    s if s >= len - 1e-9 => nb,
+                    _ => Some(n),
+                };
+                if let Some(n) = end {
                     let cap = [
                         at(inner, y[0]),
                         at(outp, edge[0]),
@@ -635,15 +677,23 @@ fn band(
 }
 
 /// Quoins at `outer`'s convex corners from `y0` to `y1`; a style draws fewer
-/// and larger ones over life's, which stop a body.
-pub(super) fn quoins(acc: &mut Acc, outer: &[DVec2], y: [f64; 2], q: &Quoins) {
+/// and larger ones over life's, which stop a body. A wall on one of
+/// `lines`, which the next house stands against, has none, nor do they reach
+/// over it.
+pub(super) fn quoins(
+    acc: &mut Acc,
+    outer: &[DVec2],
+    lines: &[(DVec2, f64)],
+    y: [f64; 2],
+    q: &Quoins,
+) {
     let form = acc.form;
     if form.is_life() {
-        return quoins_of(outer, y, q, |a, [e, out], [s, d, y]| {
+        return quoins_of(outer, lines, y, q, |a, [e, out], [s, d, y]| {
             block(acc, "quoin", a, e, out, s, d, y, SOLID);
         });
     }
-    quoins_of(outer, y, q, |a, [e, out], [s, d, y]| {
+    quoins_of(outer, lines, y, q, |a, [e, out], [s, d, y]| {
         pitched_block(acc, None, a, e, out, s, d, y, 0.0, SOLID);
     });
     let drawn = Quoins {
@@ -653,7 +703,7 @@ pub(super) fn quoins(acc: &mut Acc, outer: &[DVec2], y: [f64; 2], q: &Quoins) {
         gap: q.gap,
         projection: q.projection + form.push(0.0, 0.2),
     };
-    quoins_of(outer, y, &drawn, |a, [e, out], span| {
+    quoins_of(outer, lines, y, &drawn, |a, [e, out], span| {
         soft_block(acc, "quoin", [a, e, out], span);
     });
 }
@@ -661,6 +711,7 @@ pub(super) fn quoins(acc: &mut Acc, outer: &[DVec2], y: [f64; 2], q: &Quoins) {
 /// Hands `lay` each block of `q` at its corner, in a wall's frame.
 fn quoins_of(
     outer: &[DVec2],
+    lines: &[(DVec2, f64)],
     y: [f64; 2],
     q: &Quoins,
     mut lay: impl FnMut(DVec2, [DVec2; 2], Span),
@@ -670,6 +721,7 @@ fn quoins_of(
     if q.height <= 0.0 || q.projection <= 0.0 || step <= 0.0 {
         return;
     }
+    let shared = shared(outer, lines);
     for i in 0..n {
         let (prev, c, next) = (outer[(i + n - 1) % n], outer[i], outer[(i + 1) % n]);
         let (e0, e1) = ((c - prev).normalize(), (next - c).normalize());
@@ -688,12 +740,22 @@ fn quoins_of(
             let (d, yy) = ([0.0, q.projection], [y0, y0 + q.height]);
             // Along the wall after the corner, covering the corner's square,
             // and along the wall before it, back from the corner.
-            lay(
-                c,
-                [e1, -e1.perp()],
-                [[-q.projection, l1.min(len1 / 2.0)], d, yy],
-            );
-            lay(c, [e0, -e0.perp()], [[-l0.min(len0 / 2.0), 0.0], d, yy]);
+            let [before, after] = [shared[(i + n - 1) % n], shared[i]];
+            // How far along a wall that runs `e` the line it ends at, on out of
+            // the corner along `on`, leans at a block's face.
+            let lean = |e: DVec2, on: DVec2| q.projection * on.dot(e) / on.dot(-e.perp()).max(0.2);
+            if !after {
+                let from = if before {
+                    lean(e1, e0).max(0.0)
+                } else {
+                    -q.projection
+                };
+                lay(c, [e1, -e1.perp()], [[from, l1.min(len1 / 2.0)], d, yy]);
+            }
+            if !before {
+                let to = if after { lean(e0, -e1).min(0.0) } else { 0.0 };
+                lay(c, [e0, -e0.perp()], [[-l0.min(len0 / 2.0), to], d, yy]);
+            }
             k += 1;
             y0 += step;
         }

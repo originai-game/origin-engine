@@ -70,13 +70,41 @@ impl Pitch {
     }
 }
 
+/// Whether both `ends` of a wall lie on one of `lines` ([`roof`]).
+pub(crate) fn on_line(lines: &[(DVec2, f64)], ends: [DVec2; 2]) -> bool {
+    let on = |(m, c): &(DVec2, f64)| ends.iter().all(|p| (p.dot(*m) - c).abs() < 1e-4);
+    lines.iter().any(on)
+}
+
+/// What of `s` lies on this side of each of `lines` on `f`'s plane.
+fn held(f: &Face, s: Face, lines: &[(DVec2, f64)]) -> Option<Face> {
+    let mut poly = s.poly.clone();
+    for &(m, c) in lines {
+        let m = f.along(m);
+        let g = DVec2::new(m.dot(s.x), m.dot(s.y));
+        // A hair over, so what stands on the line is left as it is.
+        let c = c + 1e-6 - m.dot(s.origin - f.origin);
+        if g.length() < 1e-9 {
+            if c < 0.0 {
+                return None;
+            }
+        } else if poly.iter().any(|p| p.dot(g) > c) {
+            poly = face::simplify(&face::clip(&poly, g, c - 1e-6));
+        }
+    }
+    (poly.len() >= 3 && face::area2(&poly) > EPS).then_some(Face { poly, ..s })
+}
+
 /// The roof on `f` (a face facing up or out); `base` is the lot's height,
-/// from which a gable's texture reads its height.
+/// from which a gable's texture reads its height. It ends at `lines`, each
+/// the way over it on `f`'s plane and how far along that it lies: where the
+/// next house stands.
 pub(crate) fn roof(
     f: &Face,
     kind: RoofKind,
     p: &Pitch,
     base: f64,
+    lines: &[(DVec2, f64)],
 ) -> Result<Vec<(Role, Face)>, String> {
     if kind == RoofKind::Flat {
         return Ok(vec![(
@@ -149,7 +177,12 @@ pub(crate) fn roof(
             p.thickness
         ));
     }
-    trim(f, p.thickness, &mut out);
+    if !lines.is_empty() {
+        out = (out.into_iter())
+            .filter_map(|(role, s)| Some((role, held(f, s, lines)?)))
+            .collect();
+    }
+    trim(f, p.thickness, lines, &mut out);
     Ok(out)
 }
 
@@ -167,8 +200,9 @@ fn facing(mut pts: Vec<DVec3>, want: DVec3) -> Vec<DVec3> {
 /// The slopes' undersides where they stand out past the face (each slope's
 /// plan less the face, `thickness` under the slope), and a board
 /// `thickness` deep under every edge of a slope no other slope shares (the
-/// eaves and the verges).
-fn trim(f: &Face, thickness: f64, out: &mut Vec<(Role, Face)>) {
+/// eaves and the verges); along one of `lines` only past the walls, which
+/// reach up to the slope there.
+fn trim(f: &Face, thickness: f64, lines: &[(DVec2, f64)], out: &mut Vec<(Role, Face)>) {
     use i_overlay::core::fill_rule::FillRule;
     use i_overlay::core::overlay_rule::OverlayRule;
     use i_overlay::float::single::SingleFloatOverlay;
@@ -226,14 +260,43 @@ fn trim(f: &Face, thickness: f64, out: &mut Vec<(Role, Face)>) {
             if m.dot((a + b) / 2.0 - mid) < 0.0 {
                 m = -m;
             }
-            let pts = facing(vec![a, b, b + down, a + down], m);
-            let id = f.child(TAG, out.len() as u64);
-            if let Some(board) = planar(&pts, (b - a).normalize(), Uv::wall(0.0, 0.0), id, f.detail)
+            for [a, b] in
+                past_walls(&f.poly, lines, [plan(a), plan(b)]).map(|t| t.map(|t| a.lerp(b, t)))
             {
-                out.push((Role::Fascia, board));
+                let pts = facing(vec![a, b, b + down, a + down], m);
+                let id = f.child(TAG, out.len() as u64);
+                if let Some(board) =
+                    planar(&pts, (b - a).normalize(), Uv::wall(0.0, 0.0), id, f.detail)
+                {
+                    out.push((Role::Fascia, board));
+                }
             }
         }
     }
+}
+
+/// The stretches of a roof's edge `ends` that want a board, as shares of it:
+/// all of it, or on one of `lines` what no wall of `walls` stands under.
+fn past_walls(
+    walls: &[DVec2],
+    lines: &[(DVec2, f64)],
+    ends: [DVec2; 2],
+) -> impl Iterator<Item = [f64; 2]> {
+    let [a, b] = ends;
+    let n = walls.len();
+    let under = (0..n).map(|i| [walls[i], walls[(i + 1) % n]]).find(|w| {
+        lines
+            .iter()
+            .any(|l| on_line(&[*l], *w) && on_line(&[*l], ends))
+    });
+    let (from, to) = under.map_or((1.0, 1.0), |w| {
+        let along = |p: DVec2| ((p - a).dot(b - a) / a.distance_squared(b)).clamp(0.0, 1.0);
+        let [s, t] = w.map(along);
+        (s.min(t), s.max(t))
+    });
+    [[0.0, from], [to, 1.0]]
+        .into_iter()
+        .filter(move |[s, t]| (t - s) * a.distance(b) > EPS)
 }
 
 /// The roof as a style of `form` draws it over the walls life's stands on:
@@ -246,11 +309,12 @@ pub(crate) fn heavy(
     p: &Pitch,
     base: f64,
     form: Form,
+    lines: &[(DVec2, f64)],
 ) -> Result<Vec<(Role, Face)>, String> {
     if kind == RoofKind::Flat {
-        return roof(f, kind, p, base);
+        return roof(f, kind, p, base, lines);
     }
-    let mut out = roof(f, kind, &p.swept(form), base)?;
+    let mut out = roof(f, kind, &p.swept(form), base, lines)?;
     let mat = form.push(0.05, 0.55);
     let lip = mat * (0.3 + form.roundness);
     let roll = form.push(0.08, 0.6);
@@ -280,19 +344,41 @@ pub(crate) fn heavy(
         let m = (b - a).cross(f.n).normalize_or_zero();
         m * m.dot((a + b) / 2.0 - middle(i)).signum()
     };
-    // Where the lip stands out at a corner: both its edges' ways.
-    let mut ways: std::collections::BTreeMap<[i64; 3], Vec<DVec3>> = Default::default();
+    let plan = |p: DVec3| DVec2::new((p - f.origin).dot(f.x), (p - f.origin).dot(f.y));
+    // Where the lip stands out at a corner: both its edges' ways, and how far
+    // over each: not at all where the next house begins.
+    let mut ways: std::collections::BTreeMap<[i64; 3], Vec<(DVec3, f64)>> = Default::default();
     for e in edges.values().filter(|e| e.len() == 1) {
-        for p in [e[0].1, e[0].2] {
-            ways.entry(key(p)).or_default().push(out_of(&e[0]));
+        let (_, a, b) = e[0];
+        let over = f64::from(!on_line(lines, [plan(a), plan(b)]));
+        for p in [a, b] {
+            ways.entry(key(p)).or_default().push((out_of(&e[0]), over));
         }
     }
-    let way = |p: DVec3| match ways[&key(p)][..] {
-        [a, b] => (a + b) / (1.0 + a.dot(b)).max(0.3),
-        ref all => all[0],
+    let free = |p: DVec3| match ways[&key(p)][..] {
+        [(a, 1.0), (b, 1.0)] => (a + b) / (1.0 + a.dot(b)).max(0.3),
+        [(a, s), (b, t)] => {
+            let d = a.dot(b);
+            let square = 1.0 - d * d;
+            if square < 0.05 {
+                return a * s.min(t);
+            }
+            (a * (s - t * d) + b * (t - s * d)) / square
+        }
+        ref all => all[0].0 * all[0].1,
+    };
+    // As far as the lip may stand out that way: another line may be near.
+    let way = |p: DVec3| {
+        let w = free(p);
+        (lines.iter()).fold(w, |w, (m, c)| {
+            let to = lip * f.along(*m).dot(w);
+            let left = (c - plan(p).dot(*m)).max(0.0);
+            if to > left + 1e-6 { w * (left / to) } else { w }
+        })
     };
     let mut strip = |a: [DVec3; 2], b: [DVec3; 2], want: DVec3| {
-        let x = (a[1] - a[0]).normalize();
+        let ways = [a, b].map(|[p, q]| (q - p).try_normalize());
+        let Some(x) = ways[0].or(ways[1]) else { return };
         for tri in [[a[0], a[1], b[1]], [a[0], b[1], b[0]]] {
             let id = f.child(TAG, out.len() as u64);
             let pts = facing(tri.to_vec(), want);
@@ -308,7 +394,19 @@ pub(crate) fn heavy(
                 let at = |up: f64, over: f64| [a, b].map(|p| p + f.n * up + way(p) * over);
                 strip(at(mat, 0.0), at(0.45 * mat, lip), m + f.n);
                 strip(at(0.45 * mat, lip), at(0.0, lip), m);
-                strip(at(0.0, lip), at(0.0, 0.0), -f.n);
+                if !on_line(lines, [plan(a), plan(b)]) {
+                    strip(at(0.0, lip), at(0.0, 0.0), -f.n);
+                    continue;
+                }
+                // Along a line it has no depth: only its ends, which stop there.
+                for p in [a, b].into_iter().filter(|p| way(*p) != DVec3::ZERO) {
+                    let at = |up: f64, over: f64| p + f.n * up + way(p) * over;
+                    strip(
+                        [at(mat, 0.0), at(0.45 * mat, lip)],
+                        [at(0.0, 0.0), at(0.0, lip)],
+                        m,
+                    );
+                }
             }
             [(i, a, b), (j, ..)] => {
                 let e = (b - a).normalize();
@@ -322,8 +420,23 @@ pub(crate) fn heavy(
                 if up.dot(f.n) <= 0.0 || di.dot(dj) < -0.97 {
                     continue;
                 }
+                // Along the fold, as far as the lines let it.
                 let at = |d: DVec3, on: f64, over: f64| {
-                    [a, b].map(|p| p + lifted + d * (roll * on) + up * (roll * over))
+                    let [p, q] = [a, b].map(|p| p + lifted + d * (roll * on) + up * (roll * over));
+                    let (mut s, mut t) = (0.0f64, 1.0f64);
+                    for (m, c) in lines {
+                        let [u, v] = [p, q].map(|p| plan(p).dot(*m) - c);
+                        if u > 0.0 && v < u {
+                            s = s.max((u / (u - v)).min(1.0));
+                        } else if v > 0.0 && u < v {
+                            t = t.min((u / (u - v)).max(0.0));
+                        }
+                    }
+                    if (s, t) == (0.0, 1.0) {
+                        [p, q]
+                    } else {
+                        [p.lerp(q, s), p.lerp(q, t.max(s))]
+                    }
                 };
                 strip(at(di, 1.0, 0.0), at(di, 0.6, 0.45), di + up);
                 strip(at(di, 0.6, 0.45), at(dj, 0.6, 0.45), up);
