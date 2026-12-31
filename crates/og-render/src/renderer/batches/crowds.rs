@@ -71,6 +71,7 @@ impl Renderer {
                     transmissive: m.transmissive,
                     dissolve: m.dissolve || d.reveal,
                     effects: m.effects,
+                    screened: false,
                     shader: m.shader,
                     lean: false,
                     reveal: d.reveal,

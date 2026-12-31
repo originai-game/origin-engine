@@ -361,11 +361,12 @@ impl<C: Cell> Variants<C> {
     /// What batches added of their own ([`Features::OWN`]) stays with the
     /// ones drawn with it.
     pub(crate) fn start_drawn(&self, features: Features) {
-        let told = self.declared & (Features::DISSOLVE | Features::WORN);
-        for own in Features::OWN {
-            if self.drawn_with(|l| l.features & told == own & (Features::DISSOLVE | Features::WORN))
-            {
-                self.start(features | own);
+        let told = self.declared & (Features::DISSOLVE | Features::WORN | Features::GI_OWN);
+        for drawn in [features, features.without(Features::GI_OWN)] {
+            for own in Features::OWN {
+                if self.drawn_with(|l| l.features & told == (drawn | own) & told) {
+                    self.start(drawn | own);
+                }
             }
         }
     }
@@ -514,11 +515,14 @@ impl<C: Cell> Variants<C> {
     /// with the most of its features (the last drawn of equals), so a
     /// feature that turns on takes none already shown off the picture.
     /// Another filter bucket's when the active one has none, so switching
-    /// `shadow_filter` never hitches or drops draws.
+    /// `shadow_filter` never hitches or drops draws. None without
+    /// [`Features::GI_OWN`] for a pass that needs it: it would light a room's
+    /// capture, kept for good, by the open sky.
     fn stand_in(&self, wanted: Features) -> Option<&C::Value> {
         let nearest = |bucket: usize| {
             (self.buckets[bucket].leans())
                 .filter(|l| l.cell.poll().is_some())
+                .filter(|l| l.features.contains(wanted & Features::GI_OWN))
                 .max_by_key(|l| ((l.features & wanted).0.count_ones(), l.used.get()))
         };
         let active = self.bucket_index(wanted);
@@ -552,10 +556,15 @@ impl<C: Cell> Variants<C> {
             return false;
         }
         // The frame's, and those of batches that add their own to it.
-        let own = Features::OWN.map(|own| self.exact(wanted | own));
-        match own.iter().all(Option::is_none) {
+        // Each with a gather of its own and without (`Features::GI_OWN`).
+        let camera = self.wanted(features.without(Features::GI_OWN));
+        let mut own = (Features::OWN.iter())
+            .flat_map(|&own| [wanted | own, camera | own])
+            .filter_map(|f| self.exact(f))
+            .peekable();
+        match own.peek().is_none() {
             true => pending(full),
-            false => own.into_iter().flatten().any(|l| pending(&l.cell)),
+            false => own.any(|l| pending(&l.cell)),
         }
     }
 

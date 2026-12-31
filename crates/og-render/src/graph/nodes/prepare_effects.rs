@@ -163,6 +163,7 @@ impl Renderer {
             self.prepare_frame_pipelines(PrepareFramePipelinesInputs {
                 scene,
                 ao: effects.ao_array,
+                probe_light: effects.probe_light,
                 batches: &mut prep.batches,
                 ahead: &mut prep.ahead,
                 skinned_batches: &mut prep.skinned_batches,
@@ -189,7 +190,7 @@ impl Renderer {
                     continue;
                 }
                 let key = (b.faces, b.blend, true, b.lit_cut(self.samples, false));
-                let features = b.features(true, self.frame_features);
+                let features = b.camera_features(true, self.frame_features);
                 self.lit.pbr_pipelines[&key].start(features);
                 if effects.prepass && !b.transparent {
                     self.prepass.prepass_pipelines[&(b.faces, true, b.lit_discard(1))]

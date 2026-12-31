@@ -264,7 +264,7 @@ impl Renderer {
                 (&ahead, crate::deferred::Priority::Frame),
                 prepass,
                 self.samples,
-                self.frame_features,
+                (self.frame_features, self.lit.gathers),
             );
             m.ensure_shadow_pipelines(
                 &self.device,

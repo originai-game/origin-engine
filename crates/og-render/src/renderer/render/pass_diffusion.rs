@@ -72,9 +72,12 @@ impl Renderer {
         let made = (rigid.iter()).all(|b| {
             let over = self.over_prepass(b, over) && self.prepass_pipeline_of(b, false).is_some();
             let over = over && b.lit_discard(self.samples);
-            self.lit_pipeline_of(b, false, true, over, true).is_some()
-        }) && (skinned.iter())
-            .all(|b| self.lit_pipeline_of(b, true, true, false, true).is_some());
+            self.lit_pipeline_of(b, false, true, over, true, true)
+                .is_some()
+        }) && (skinned.iter()).all(|b| {
+            self.lit_pipeline_of(b, true, true, false, true, true)
+                .is_some()
+        });
         if (self.lit.diffusion.as_ref()).is_none_or(|d| d.samples != self.samples) {
             self.lit.diffusion = Some(Diffusion::new(&self.device, self.samples));
         }
@@ -103,7 +106,7 @@ impl Renderer {
         // one without a pipeline is not drawn.
         let (whole_skinned, spread_skinned) = (skinned.iter().zip(lit_skinned))
             .map(|(b, &lit)| match self.diffuses(b) {
-                true => (None, self.lit_pipeline_of(b, true, true, false, true)),
+                true => (None, self.lit_pipeline_of(b, true, true, false, true, true)),
                 false => (lit, None),
             })
             .unzip();

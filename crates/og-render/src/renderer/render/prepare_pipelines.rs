@@ -6,6 +6,8 @@ pub(super) struct PrepareFramePipelinesInputs<'a> {
     pub(super) scene: &'a RenderScene,
     /// The AO texture is bound (screen-space AO or GI).
     pub(super) ao: bool,
+    /// The prepass gathers the probes' light (post/probe_light.rs).
+    pub(super) probe_light: bool,
     pub(super) batches: &'a mut [Batch],
     /// The batches of instances not drawn yet (`Renderer::ahead_batches`).
     pub(super) ahead: &'a mut [Batch],
@@ -29,6 +31,7 @@ impl Renderer {
         PrepareFramePipelinesInputs {
             scene,
             ao,
+            probe_light,
             batches,
             ahead,
             skinned_batches,
@@ -60,6 +63,8 @@ impl Renderer {
         let decals =
             !scene.effects.decals.is_empty() && !self.info.without.contains(LitFeatures::DECALS);
         self.lit.plain_effects = ao || decals;
+        self.lit.screened = probe_light && self.samples == 1;
+        self.lit.gathers = secondary || !scene.lighting.reflection_probes.is_empty();
         // The deferred lit pipelines take it as a feature of their variants
         // (pipeline_features.rs), so turning AO or decals on or off draws
         // with a variant already made while the new one compiles. The
@@ -94,6 +99,12 @@ impl Renderer {
             m.settle();
             m.start_drawn(self.frame_features);
             if self.lit.plain_effects {
+                let features = match self.lit.screened {
+                    true => {
+                        (self.frame_features).without(crate::pipeline_features::Features::GI_OWN)
+                    }
+                    false => self.frame_features,
+                };
                 m.start_effects(
                     &self.device,
                     [
@@ -102,7 +113,7 @@ impl Renderer {
                         &self.shared.fx_layout,
                     ],
                     self.samples,
-                    self.frame_features,
+                    features,
                 );
             }
         }
@@ -123,6 +134,17 @@ impl Renderer {
             {
                 b.effects = true;
             }
+        }
+        // At one sample a pixel the prepass drew every pixel the opaque pass
+        // does. With more, an edge covers pixels it left to the sky.
+        // A material shader's own shape is see-through to the lighting and yet
+        // drawn as opaque: it gathers for itself, as every such material does.
+        for b in (batches.iter_mut())
+            .chain(ahead.iter_mut())
+            .chain(skinned_batches.iter_mut())
+            .chain(skinned_visible.iter_mut())
+        {
+            b.screened = self.lit.screened && b.effects && !b.transparent && b.shader.is_none();
         }
         // A target's depth texture, and the depth a view's soft particles
         // fade against, are drawn by the view's own prepass (views.rs):
@@ -177,7 +199,7 @@ impl Renderer {
             asset_rev: self.rw.cache.asset_rev,
             material_serial: scene.material_serial(),
             samples: self.samples,
-            frame_features: self.frame_features,
+            frame_features: self.camera_features(),
             bindless_active,
             mdi_prepass,
             need_prepass,
@@ -217,7 +239,7 @@ impl Renderer {
                     batches,
                     &self.rw.cache.materials,
                     self.samples,
-                    self.frame_features,
+                    (self.frame_features, self.lit.gathers),
                     mdi_prepass,
                 );
             }

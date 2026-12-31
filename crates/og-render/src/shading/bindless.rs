@@ -442,7 +442,7 @@ impl BindlessTable {
         batches: &[Batch],
         materials: &[crate::GpuMaterial],
         samples: u32,
-        features: Features,
+        (features, gathers): (Features, bool),
         mdi_prepass: bool,
     ) {
         let declared = self.module.declared & !Features::EFFECTS;
@@ -465,10 +465,13 @@ impl BindlessTable {
                 let key = (b.faces, pass);
                 let features = match pass {
                     Pass::Prepass => b.prepass_features(false, features),
-                    Pass::Lit { .. } => features,
+                    Pass::Lit { .. } => b.camera_features(false, features),
                 };
                 if let Some(v) = self.pipelines.get(&key) {
                     v.start(features);
+                    if gathers {
+                        v.start(features | Features::GI_OWN);
+                    }
                     continue;
                 }
                 let faces = b.faces;
@@ -526,6 +529,9 @@ impl BindlessTable {
                     })
                 });
                 v.start(features);
+                if gathers {
+                    v.start(features | Features::GI_OWN);
+                }
                 self.pipelines.insert(key, v);
             }
         }

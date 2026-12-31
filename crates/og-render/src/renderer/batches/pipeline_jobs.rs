@@ -29,6 +29,18 @@ macro_rules! add_job {
     }};
 }
 
+/// Asks for a slot queued in `jobs` with `own` too.
+macro_rules! want_too {
+    (($jobs:expr, $own:expr), $slot:expr) => {{
+        let slot = $slot;
+        if let Some((.., owns)) = $jobs.iter_mut().find(|(s, ..)| *s == slot)
+            && !owns.contains(&$own)
+        {
+            owns.push($own);
+        }
+    }};
+}
+
 impl Renderer {
     /// The pipelines this frame's batches need and no map holds yet, each
     /// with the slot it goes in, once each; each job owns what it makes its
@@ -59,7 +71,10 @@ impl Renderer {
             .map(|b| (b, false))
             .chain(skinned.iter().map(|b| (b, true)));
         for (b, is_skinned) in all {
-            let own_features = b.own(is_skinned);
+            // With a gather of its own where the camera's pass needs one, and for
+            // the passes that are not the camera's.
+            let own_features = b.own(is_skinned).with(Features::GI_OWN, !b.screened);
+            let secondary_features = b.own(is_skinned) | Features::GI_OWN;
             let discard = b.lit_discard(samples);
             // The cuts its lit pipelines are made with: the main pass's over
             // the prepass's depth past the one every pass without it draws.
@@ -366,6 +381,9 @@ impl Renderer {
                         }))
                     }
                 );
+                if self.lit.gathers {
+                    want_too!((jobs, secondary_features), Slot::Lean(key));
+                }
                 let key = (b.faces, prepass_discard, b.compact);
                 if prepass {
                     add_job!(
@@ -428,6 +446,9 @@ impl Renderer {
                         Work::Variants(self.standard_job(key)),
                         later: !(!b.physical && main(cut) || secondary && Some(cut) == cuts[0])
                     );
+                    if self.lit.gathers && Some(cut) == cuts[0] {
+                        want_too!((jobs, secondary_features), Slot::Pbr(key));
+                    }
                 }
             }
             let uses_standard_shadow = b.cast

@@ -357,6 +357,9 @@ pub(crate) struct Batch {
     pub(crate) dissolve: bool,
     /// Needs the effect shader (its material's or the frame's effects).
     pub(crate) effects: bool,
+    /// The camera's opaque pass reads its probes' light off the screen
+    /// (post/probe_light.rs): the prepass drew every pixel of it.
+    pub(crate) screened: bool,
     /// Its material's shader.
     pub(crate) shader: Option<usize>,
     /// Drawn with the lean pipelines ([`GpuMaterial::lean`]; never skinned).
@@ -579,6 +582,32 @@ impl Batch {
         frame: crate::pipeline_features::Features,
     ) -> crate::pipeline_features::Features {
         frame | self.own(skinned)
+    }
+
+    /// [`Self::features`] of the camera's opaque pass, which needs no gather
+    /// of its own where the screen holds one for it ([`Self::screened`]).
+    pub(crate) fn camera_features(
+        &self,
+        skinned: bool,
+        frame: crate::pipeline_features::Features,
+    ) -> crate::pipeline_features::Features {
+        let features = self.features(skinned, frame);
+        match self.screened {
+            true => features.without(crate::pipeline_features::Features::GI_OWN),
+            false => features,
+        }
+    }
+
+    /// [`Self::features`] of its clusters in lit view `view` (0 the camera).
+    pub(crate) fn view_features(
+        &self,
+        view: u32,
+        frame: crate::pipeline_features::Features,
+    ) -> crate::pipeline_features::Features {
+        match view {
+            0 => self.camera_features(false, frame),
+            _ => self.features(false, frame),
+        }
     }
 
     /// [`Self::features`] of its prepass: where it is rigid, without the
