@@ -64,17 +64,22 @@ const INTERFACE = `An interface is one set, made for this game: one idea from it
   og api show file:ui-part                                        a piece built of metal, wood, paper or glass, with no image model
   og inspect openings <piece>.png --at x,y --out marked.png       where content goes in it
 
+How they are joined. What stands in <> comes from your design: its names, sizes, colours and places.
+
   // src/skin.ts: a part for each piece, and for each control the screens use
   export const SKIN: Skin = {
-    theme: { colors: {} },
-    parts: { vitals: { art: { src: "base/ui/vitals", size: [1280, 434], open: { health: [361, 164, 1221, 223] } } }, blood: { class: "rounded-none bg-[#140c0a]", pieces: { fill: "bg-linear-to-b from-[#d8442e] to-[#7c1510]" } } },
+    theme: { colors: { <role>: "<colour>" } },
+    parts: {
+      "<piece>": { art: { src: "base/ui/<piece>", size: [<width>, <height>], open: { "<opening>": [<left>, <top>, <right>, <bottom>] } } },   // a picture drawn whole
+      "<control>": { class: "<classes>", pieces: { "<inner piece>": "<classes>" } },                                                      // drawn by classes
+    },
   };
 
   // src/ui.tsx: GameDesc.ui; \`screens\` is the game's defineScreenStack
-  const Vitals = () => <Plate part="vitals" width={340}><Opening name="health"><Progress part="blood" label={t("health")} value={hp()} max={max()} trail /></Opening></Plate>;
+  const Piece = () => <Plate part="<piece>" width={<px>}><Opening name="<opening>"><Progress part="<control>" ... /></Opening></Plate>;
   export function mountUi(world: World) {
     setSkin(world, SKIN);
-    mount(world, () => <Hud stack={screens} bottomStart={Vitals} />, {});
+    mount(world, () => <Hud stack={screens} <place>={Piece} />, {});
   }
 
   og play "show:playing;wait:1;screenshot:hud.png"                 look at it over the running game, and change what does not belong
