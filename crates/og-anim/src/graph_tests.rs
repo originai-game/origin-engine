@@ -941,6 +941,88 @@ fn shoe_skeleton() -> SkeletonAsset {
 }
 
 #[test]
+fn standing_turn_holds_the_shoe_and_recovers_a_trailing_foot_without_snapping() {
+    let (mut world, anim) = new_world();
+    anim.add_skeleton(1, shoe_skeleton()).unwrap();
+    idle_walk_graph(&anim);
+    let actor = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+            AnimationGraph {
+                asset: 1,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    for foot in [4, 7] {
+        world
+            .spawn((FootLock {
+                skeleton: actor.to_bits(),
+                foot,
+                pelvis_drop: 0.06,
+                max_distance: 0.55,
+                max_plant_speed: 1.4,
+                release: 0.2,
+                ..Default::default()
+            },))
+            .unwrap();
+    }
+    for _ in 0..3 {
+        world.step().unwrap();
+    }
+    let toe = || anim.node_matrix(actor, 1, 8).unwrap().w_axis.truncate();
+    let before = toe();
+    let rotation = og_core::facing::from_heading(0.1);
+    world
+        .insert(
+            actor,
+            Transform {
+                quaternion: rotation,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    world.step().unwrap();
+    assert!((rotation * toe() - before).with_y(0.).length() < 0.001);
+
+    // Brake with the right foot a quarter metre behind its rest position,
+    // then turn away from it. Check the same toe even across unlock/relock.
+    let mut last = rotation * toe();
+    for tick in 1..=90 {
+        let position = Vec3::Z * (tick as f32 * 0.0125).min(0.25);
+        let yaw = (tick as f32 - 40.).clamp(0., 45.) * 2_f32.to_radians();
+        let quaternion = og_core::facing::from_heading(yaw);
+        world
+            .insert(
+                actor,
+                Transform {
+                    position,
+                    quaternion,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        world.step().unwrap();
+        let now = position + quaternion * toe();
+        if tick == 40 {
+            assert!(
+                (toe() - before).with_y(0.).length() < 0.01,
+                "trailing foot did not recover"
+            );
+        }
+        assert!(
+            now.distance(last) < 0.08,
+            "tick {tick}: {last:?} -> {now:?}"
+        );
+        last = now;
+    }
+}
+
+#[test]
 fn walking_support_rolls_from_heel_to_bending_toe_then_releases() {
     for speed in [1.2, 1.6, 2.] {
         check_walking_support(speed, false, false);

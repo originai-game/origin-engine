@@ -570,6 +570,25 @@ pub(super) fn prepare_foot_lock(
         };
         nlerp(Quat::IDENTITY, rotation_arc(Vec3::Y, normal), blend)
     });
+    // An ankle pivot alone sweeps the toe across the ground. Hold the
+    // footprint's heading and unwind it over the remaining airborne step.
+    let tilt = if matches!(turn, Some(Turn::Hold(_) | Turn::Step(_)))
+        && matches!(lock, Lock::Held(..) | Lock::Turning(..))
+    {
+        let last = (previous[1] - previous[0]).with_y(0.);
+        let now = (points[1] - points[0]).with_y(0.);
+        let remaining = match (turn, old) {
+            (Some(Turn::Step(t)), Lock::Turning(_, _, phase, _)) => (1. - t) / (1. - phase),
+            (Some(Turn::Step(t)), _) => 1. - t,
+            _ => 1.,
+        };
+        let angle = og_core::math::atan2(now.cross(last).y, now.dot(last));
+        let yaw = og_core::facing::from_heading(angle * remaining);
+        points = sole.map(|s| animated + frame.transform_vector3(yaw * s));
+        tilt * yaw
+    } else {
+        tilt
+    };
     let soles = sole.map(|s| frame.transform_vector3(tilt * s));
     let mut target = match lock {
         Lock::Free => None,
@@ -580,7 +599,8 @@ pub(super) fn prepare_foot_lock(
                 + frame
                     .transform_vector3(knee - foot_model.translation)
                     .length();
-            Some(at - soles[i] + Vec3::Y * (0.08 * length * 4. * t * (1. - t)))
+            let arc = 4. * t * (1. - t);
+            Some(at - soles[i] + Vec3::Y * (0.06 * length * arc * arc))
         }
         Lock::Releasing(delta, t) | Lock::TurnRelease(delta, t) => {
             Some(animated + delta * (1. - t / fl.release))
