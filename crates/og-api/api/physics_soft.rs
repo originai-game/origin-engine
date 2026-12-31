@@ -85,7 +85,7 @@ pub struct Rope {
     #[og::max(64)]
     #[og::tunable]
     pub iterations: u32,
-    /// Velocity decay rate (0: none): each substep h keeps 1 / (1 + damping * h) of a point's velocity.
+    /// How fast points approach the local air velocity (0: no air drag). Each substep h keeps 1 / (1 + damping * h) of their velocity relative to the air.
     #[og::default(0.6)]
     #[og::min(0)]
     #[og::max(100)]
@@ -98,7 +98,7 @@ pub struct Rope {
     #[og::max(10)]
     #[og::tunable]
     pub gravityScale: f32,
-    /// A steady acceleration of its own, added to og.Wind's push (its velocity as an acceleration, per second).
+    /// A steady acceleration independent of og.Wind. It still applies when damping is zero.
     #[og::unit(mps2)]
     #[og::tunable]
     pub wind: Vector3,

@@ -271,13 +271,13 @@ pub struct Rope {
     /// XPBD constraint passes per substep (compliance stays physical).
     #[reflect(min = 1, max = 64, default = 12, tunable)]
     pub iterations: u32,
-    /// How fast its points' velocity decays (0: none lost).
+    /// How fast its points approach the local air velocity (0: no air drag).
     #[reflect(min = 0, max = 100, unit = "1/s", default = 0.6, tunable)]
     pub damping: f32,
     /// Multiplies og.Physics.gravity.
     #[reflect(name = "gravityScale", min = -10, max = 10, default = 1, tunable)]
     pub gravity_scale: f32,
-    /// A steady acceleration (wind).
+    /// A steady acceleration independent of air drag.
     #[reflect(unit = "m/s2", tunable)]
     pub wind: Vec3,
     /// The thickness it collides at (0: no collision). A rope tied inside a
