@@ -22,7 +22,9 @@
 //!   mean metres per sample, the largest, volume in m³); each layer's
 //!   coverage; its `rivers`, each from its start to its end with its length, the
 //!   water it carries (m³/s) and its width at both, and its `falls` (the lip, the
-//!   drop, the width and the water); its `lakes`; `dryLedges`, the drops of 3 m or
+//!   drop, the width and the water); its `lakes`; `fedFalls`, the falls asked of the
+//!   water stage, each with the water `added` for it (m³/s) and the `head` it rises
+//!   at; `dryLedges`, the drops of 3 m or
 //!   more no river reaches, with the ground that `drains` over them (m²) beside
 //!   the water stage's `source`; its `roads`, each with its length, its `steepest` ten metres, its
 //!   height every 25 m (`profile`) and where it fords or bridges water (and
@@ -362,10 +364,25 @@ impl crate::action::Action for PreviewTerrainAction {
                 );
             }
         }
+        for f in report["fedFalls"].as_array().into_iter().flatten() {
+            let _ = writeln!(
+                human,
+                "  fall asked for at x {} z {}: {} m3/s added, {} at x {} z {}",
+                f["lip"][0],
+                f["lip"][1],
+                f["added"],
+                match f["from"].as_str() {
+                    Some("edge") => "a river from beyond the terrain,",
+                    _ => "a spring",
+                },
+                f["head"][0],
+                f["head"][1],
+            );
+        }
         for l in report["dryLedges"].as_array().into_iter().flatten() {
             let _ = writeln!(
                 human,
-                "  no water falls at x {} z {}, a drop of {} m: {} m2 of ground drain over it, and a river starts at {} m2 (the water stage's `source`)",
+                "  no water falls at x {} z {}, a drop of {} m: {} m2 of ground drain over it, and a river starts at {} m2 (the water stage's `source`); its `falls` brings one here",
                 l["at"][0], l["at"][1], l["drop"], l["drains"], l["source"],
             );
         }

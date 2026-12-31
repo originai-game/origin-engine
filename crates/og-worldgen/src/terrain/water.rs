@@ -56,6 +56,7 @@
 use og_core::glam::Vec3;
 use og_timeline::{Path, PathDesc, PathKind};
 
+use super::falls::{self as asked, Fall, Fed, LEDGE};
 use crate::hydrology::{Drainage, NONE};
 use crate::spline;
 
@@ -64,7 +65,7 @@ use crate::spline;
 const CURRENT: f32 = 1.0;
 
 /// The water stage's numbers.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Water {
     /// Square metres of ground draining to a sample before a river starts there.
     pub source: f32,
@@ -89,6 +90,21 @@ pub struct Water {
     pub lake_depth: f32,
     /// The smallest basin kept as a lake (m²).
     pub lake_area: f32,
+    /// Falls to have, each fed the water it lacks ([`asked`]).
+    pub falls: Vec<Fall>,
+}
+
+impl Water {
+    /// The depth of a river draining `ratio` times the ground of its source (m).
+    pub(super) fn depth_at(&self, ratio: f32) -> f32 {
+        // ratio^0.4 = (ratio²)^(1/5).
+        (self.depth * root(ratio * ratio, 5)).min(self.max_depth)
+    }
+
+    /// The water of a river draining `area` m² of ground (m³/s).
+    pub(super) fn flow(&self, area: f32) -> f32 {
+        CURRENT * (2.0 / 3.0) * self.width * self.depth * (area / self.source)
+    }
 }
 
 impl Default for Water {
@@ -105,6 +121,7 @@ impl Default for Water {
             min_length: 40.0,
             lake_depth: 1.0,
             lake_area: 600.0,
+            falls: Vec::new(),
         }
     }
 }
@@ -457,7 +474,7 @@ fn smooth(points: &mut [[f32; 2]], passes: u32) {
     }
 }
 
-fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
+pub(super) fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
     let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
     (dx * dx + dz * dz).sqrt()
 }
@@ -533,9 +550,8 @@ fn stations(at: &[[f32; 2]], areas: &[f32], step: f32, p: &Water) -> Vec<Vertex>
             along,
             // Never narrower than a channel the spacing can carve.
             half: (0.5 * (p.width * ratio.sqrt()).min(p.max_width)).max(0.75 * step),
-            // ratio^0.4 = (ratio²)^(1/5).
-            depth: (p.depth * root(ratio * ratio, 5)).min(p.max_depth),
-            flow: CURRENT * (2.0 / 3.0) * p.width * p.depth * (areas[j] / p.source),
+            depth: p.depth_at(ratio),
+            flow: p.flow(areas[j]),
             ..Default::default()
         }
     };
@@ -1559,15 +1575,13 @@ pub struct DryLedge {
     pub drains: f32,
 }
 
-/// The least drop named as a dry ledge (m), how near one another two are
-/// one (m), and how many are named.
-const DRY_DROP: f32 = 3.0;
+/// How near one another two dry ledges are one (m), and how many are named.
 const DRY_APART: f32 = 30.0;
 const DRY_NAMED: usize = 3;
 
 /// The ledges of `h`, the ground the water stage found, that the most ground
 /// drains over and none of `rivers` (their points: x, z and width) does: what the routed water drops
-/// [`DRY_DROP`] or more by, steeper than 45°, with a tenth of the `source` a
+/// [`LEDGE`] or more by, steeper than 45°, with a tenth of the `source` a
 /// river starts at or more. The ones a fall was likeliest meant at come
 /// first, so an author without one learns what it lacks.
 pub fn dry_ledges(
@@ -1581,31 +1595,14 @@ pub fn dry_ledges(
 ) -> Vec<DryLedge> {
     let mut d = Drainage::default();
     d.solve(h, cols, rows, cell, &roots(h, cols, rows, sea), None);
-    let position = |c: usize| [(c % cols) as f32 * cell[0], (c / cols) as f32 * cell[1]];
-    // The next sample down, where the way there is steeper than 45°.
-    let steep = |i: usize| {
-        let to = d.main(i);
-        (to != NONE && h[i] - h[to as usize] > dist(position(i), position(to as usize)))
-            .then_some(to as usize)
-    };
-    let mut lips = vec![true; h.len()];
-    for i in 0..h.len() {
-        if let Some(to) = steep(i) {
-            lips[to] = false;
-        }
-    }
-    let mut found: Vec<DryLedge> = (0..h.len())
-        .filter(|&i| lips[i] && d.gathered[i] * cell[0] * cell[1] >= 0.1 * source)
-        .filter_map(|i| {
-            let mut foot = i;
-            while let Some(to) = steep(foot) {
-                foot = to;
-            }
-            (h[i] - h[foot] >= DRY_DROP).then(|| DryLedge {
-                at: position(i),
-                drop: h[i] - h[foot],
-                drains: d.gathered[i] * cell[0] * cell[1],
-            })
+    let mut found: Vec<DryLedge> = (ledges(&d, h, cols, cell).into_iter())
+        .filter(|&(i, foot)| {
+            d.gathered[i] * cell[0] * cell[1] >= 0.1 * source && h[i] - h[foot] >= LEDGE
+        })
+        .map(|(i, foot)| DryLedge {
+            at: position(i, cols, cell),
+            drop: h[i] - h[foot],
+            drains: d.gathered[i] * cell[0] * cell[1],
         })
         .collect();
     found.sort_by(|a, b| b.drains.total_cmp(&a.drains));
@@ -1625,6 +1622,52 @@ pub fn dry_ledges(
         }
     }
     named
+}
+
+/// Sample `i`'s place (lattice metres).
+pub(super) fn position(i: usize, cols: usize, cell: [f32; 2]) -> [f32; 2] {
+    [(i % cols) as f32 * cell[0], (i / cols) as f32 * cell[1]]
+}
+
+/// Every drop steeper than 45° the drainage `d` of `h` runs down: the sample
+/// at its lip and the one at its foot.
+pub(super) fn ledges(d: &Drainage, h: &[f32], cols: usize, cell: [f32; 2]) -> Vec<(usize, usize)> {
+    let at = |i: usize| position(i, cols, cell);
+    // The next sample down, where the way there is steeper than 45°.
+    let steep = |i: usize| {
+        let to = d.main(i);
+        (to != NONE && h[i] - h[to as usize] > dist(at(i), at(to as usize))).then_some(to as usize)
+    };
+    let mut lips = vec![true; h.len()];
+    for to in (0..h.len()).filter_map(steep) {
+        lips[to] = false;
+    }
+    (0..h.len())
+        .filter(|&i| lips[i])
+        .filter_map(|i| {
+            let mut foot = steep(i)?;
+            while let Some(to) = steep(foot) {
+                foot = to;
+            }
+            Some((i, foot))
+        })
+        .collect()
+}
+
+/// What each fall `p` asks for is given on `h`, the ground the water stage
+/// found: its lip, and the water added for it and where.
+pub fn fed_falls(
+    h: &[f32],
+    cols: usize,
+    rows: usize,
+    cell: [f32; 2],
+    sea: Option<f32>,
+    p: &Water,
+) -> Result<Vec<Fed>, String> {
+    let mut d = Drainage::default();
+    d.solve(h, cols, rows, cell, &roots(h, cols, rows, sea), None);
+    let (_, lake_map, _) = lakes(&d, h, cols, cell, p);
+    asked::feed(&mut d, h, cols, rows, cell, &lake_map, p).map(|(fed, _)| fed)
 }
 
 /// Where water leaves the terrain: its edges and the sea.
@@ -1666,7 +1709,7 @@ fn lakes(
             index[l] = kept.len() as u32;
             let o = d.outlets[l] as usize;
             let level = d.level[o];
-            let position = |c: usize| [(c % cols) as f32 * cell[0], (c / cols) as f32 * cell[1]];
+            let position = |c: usize| position(c, cols, cell);
             let outlet = match d.main(o) {
                 NONE => None,
                 to => {
@@ -1709,15 +1752,16 @@ pub(super) fn water(
     cell: [f32; 2],
     sea: Option<f32>,
     p: &Water,
-) -> Made {
+) -> Result<Made, String> {
     let n = h.len();
     let area = cell[0] * cell[1];
     let small = cell[0].min(cell[1]);
     let below = |i: usize| sea.is_some_and(|s| h[i] < s);
     let mut d = Drainage::default();
     d.solve(h, cols, rows, cell, &roots(h, cols, rows, sea), None);
-    let downstream: Vec<u32> = (0..n).map(|i| d.main(i)).collect();
     let (lakes, lake_map, kept) = lakes(&d, h, cols, cell, p);
+    let (fed, heads) = asked::feed(&mut d, h, cols, rows, cell, &lake_map, p)?;
+    let downstream: Vec<u32> = (0..n).map(|i| d.main(i)).collect();
     let lake = |i: usize| (lake_map[i] != 0).then(|| lake_map[i] as usize - 1);
     // A kept lake's outlet: where all its water leaves.
     let mut outlet_of = vec![None; n];
@@ -1742,6 +1786,9 @@ pub(super) fn water(
         lake(i).map_or(g, |l| g.max(lakes[l].level))
     };
     let mut river = vec![false; n];
+    for i in heads {
+        river[i] = open(i);
+    }
     for &i in d.order.iter().rev() {
         let i = i as usize;
         if d.gathered[i] >= threshold && (open(i) || outlet_of[i].is_some()) {
@@ -1813,7 +1860,7 @@ pub(super) fn water(
             }
         }
     }
-    let position = |c: usize| [(c % cols) as f32 * cell[0], (c / cols) as f32 * cell[1]];
+    let position = |c: usize| position(c, cols, cell);
     let length_of = |r: &Route| -> f32 {
         r.cells
             .windows(2)
@@ -2075,6 +2122,9 @@ pub(super) fn water(
         rivers.push(Reach::new(points, route.from.map(|l| l as u32)));
     }
 
+    let half = [(cols - 1) as f32 * cell[0], (rows - 1) as f32 * cell[1]].map(|s| 0.5 * s);
+    asked::check(&fed, &rivers, half, small, p)?;
+
     // The channels, one profile per sample.
     let carve = Carve::new(&rivers, p.freeboard, small);
     let apart = dist([0.0; 2], cell);
@@ -2093,7 +2143,7 @@ pub(super) fn water(
         }
     }
     let shore = distance(&wet, cols, rows, cell);
-    Made {
+    Ok(Made {
         heights: carved,
         waters: Waters {
             rivers,
@@ -2105,7 +2155,7 @@ pub(super) fn water(
         },
         shore,
         length,
-    }
+    })
 }
 
 impl Waters {

@@ -292,6 +292,14 @@ impl Recipe {
                     ] {
                         number(&at(key), v, lo, hi)?;
                     }
+                    for (k, f) in w.falls.iter().enumerate() {
+                        let at = |key: &str| at(&format!("falls[{k}].{key}"));
+                        // As narrow as a river at its source, as wide as one grows.
+                        number(&at("width"), f.width, w.width, w.max_width)?;
+                        for (key, v) in ["x", "y"].iter().zip(f.at) {
+                            number(&at(&format!("at.{key}")), v, -1e6, 1e6)?;
+                        }
+                    }
                 }
                 Step::Clamp(r) => range(&at("minHeight..maxHeight"), *r)?,
                 Step::Edge(e) => e.check().map_err(|e| format!("stages[{i}]: {e}"))?,

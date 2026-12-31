@@ -144,7 +144,13 @@ impl Recipe {
                     g.add(ShoreStage { sea, width: *width }, &[heights])?
                 }
                 Step::Water(w) => {
-                    let at = g.add(WaterStage { sea, water: *w }, &[heights])?;
+                    let at = g.add(
+                        WaterStage {
+                            sea,
+                            water: w.clone(),
+                        },
+                        &[heights],
+                    )?;
                     lengths.push(g.port(at, "length")?);
                     water = Some([
                         g.port(at, "rivers")?,
