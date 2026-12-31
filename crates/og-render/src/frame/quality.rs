@@ -164,7 +164,8 @@ pub struct RenderQuality {
     /// 16; 1: trilinear): fewer blur a surface seen at a grazing angle
     /// sooner, for less texture bandwidth.
     /// [`crate::RenderInfo::sprite_anisotropy`] caps it. Changing it makes
-    /// the materials' groups again at the next frame. 16 by default.
+    /// the materials' groups again, a few in each of the next frames. 16 by
+    /// default.
     pub max_anisotropy: u32,
     /// The clouds' samples along each view ray through a layer times this
     /// (48 at 1, within 8 to 256; the rain shafts' 12 within 6 to 32), and

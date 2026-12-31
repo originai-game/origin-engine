@@ -4,8 +4,8 @@ use super::*;
 
 /// Output of [`Renderer::material_bind_group`].
 pub(crate) struct MaterialBindOutput {
-    pub bind_group: wgpu::BindGroup,
-    pub array: Option<wgpu::BindGroup>,
+    pub bind_group: MaterialGroup,
+    pub array: Option<MaterialGroup>,
     pub factors: wgpu::Buffer,
     pub stochastic: wgpu::Buffer,
     pub bindless_fits: bool,
@@ -202,31 +202,29 @@ impl Renderer {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         );
-        let entries = [
-            factors.as_entire_binding(),
-            wgpu::BindingResource::TextureView(&base),
-            wgpu::BindingResource::TextureView(&metal),
-            wgpu::BindingResource::TextureView(&rough),
-            wgpu::BindingResource::TextureView(&normal_view),
-            wgpu::BindingResource::TextureView(&emissive_view),
-            wgpu::BindingResource::TextureView(&ao_view),
-            wgpu::BindingResource::Sampler(&self.shared.material_sampler),
-            wgpu::BindingResource::TextureView(&gradient_view),
-            wgpu::BindingResource::TextureView(&dissolve_view),
-            stochastic.as_entire_binding(),
+        let parts = vec![
+            MaterialPart::Buffer(factors.clone()),
+            MaterialPart::View(base),
+            MaterialPart::View(metal),
+            MaterialPart::View(rough),
+            MaterialPart::View(normal_view),
+            MaterialPart::View(emissive_view),
+            MaterialPart::View(ao_view),
+            MaterialPart::Sampler,
+            MaterialPart::View(gradient_view),
+            MaterialPart::View(dissolve_view),
+            MaterialPart::Buffer(stochastic.clone()),
         ];
-        let group = bind_group(
-            &self.device,
-            "material",
-            &self.shared.material_layout,
-            &entries,
-        );
+        let sampler = &self.shared.material_sampler;
         let array = arrays.map(|(a, base, normal)| {
-            let mut entries = entries.clone();
-            entries[1] = wgpu::BindingResource::TextureView(&base);
-            entries[4] = wgpu::BindingResource::TextureView(&normal);
-            bind_group(&self.device, "material (array maps)", &a.layout, &entries)
+            let mut parts = parts.clone();
+            parts[1] = MaterialPart::View(base);
+            parts[4] = MaterialPart::View(normal);
+            let label = "material (array maps)";
+            MaterialGroup::new(&self.device, label, &a.layout, parts, sampler)
         });
+        let layout = &self.shared.material_layout;
+        let group = MaterialGroup::new(&self.device, "material", layout, parts, sampler);
         Ok(MaterialBindOutput {
             bind_group: group,
             array,
@@ -249,7 +247,7 @@ impl Renderer {
         stochastic: &wgpu::Buffer,
         relief: Option<&wgpu::TextureView>,
         pack_batch: &mut crate::gpu::upload_budget::UploadBatch,
-    ) -> Result<wgpu::BindGroup, RenderError> {
+    ) -> Result<MaterialGroup, RenderError> {
         if self.lit.physical.is_none() {
             self.lit.physical = Some(physical::PhysicalPipelines::new(
                 &self.device,
@@ -321,22 +319,23 @@ impl Renderer {
                 usage: wgpu::BufferUsages::UNIFORM,
             },
         );
-        Ok(bind_group(
+        Ok(MaterialGroup::new(
             &self.device,
             "physical material",
             &physical.material_layout,
-            &[
-                factors.as_entire_binding(),
-                wgpu::BindingResource::TextureView(&base),
-                wgpu::BindingResource::TextureView(&normal),
-                wgpu::BindingResource::TextureView(&emissive),
-                wgpu::BindingResource::Sampler(&self.shared.material_sampler),
-                wgpu::BindingResource::TextureView(&gradient),
-                wgpu::BindingResource::TextureView(pack),
-                uniform.as_entire_binding(),
-                stochastic.as_entire_binding(),
-                wgpu::BindingResource::TextureView(relief.unwrap_or(&self.shared.default_white)),
+            vec![
+                MaterialPart::Buffer(factors.clone()),
+                MaterialPart::View(base),
+                MaterialPart::View(normal),
+                MaterialPart::View(emissive),
+                MaterialPart::Sampler,
+                MaterialPart::View(gradient),
+                MaterialPart::View(pack.clone()),
+                MaterialPart::Buffer(uniform),
+                MaterialPart::Buffer(stochastic.clone()),
+                MaterialPart::View(relief.unwrap_or(&self.shared.default_white).clone()),
             ],
+            &self.shared.material_sampler,
         ))
     }
 

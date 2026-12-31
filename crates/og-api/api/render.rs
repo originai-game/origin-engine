@@ -1194,7 +1194,7 @@ pub struct RenderSettings {
     /// Under TAA, the temporal resolve from the render scale (DisplaySettings.renderScale) to the output: auto (the default and medium: fsr3 below scale 1, taau at it), taau (low) or fsr3 (high). A device lacking fsr3 (RenderCapabilities.upscalers) draws taau. Switching restarts the history.
     #[og::default(auto)]
     pub upscaler: Upscaler,
-    /// The most samples a material map's anisotropic filter takes (1 to 16; 1 is trilinear): fewer blur a surface seen at a grazing angle sooner, for less texture bandwidth. Low sets 4, medium 8, high and the default 16. A device that filters no anisotropy (a software rasterizer) takes 1 whatever this says. Changing it remakes the materials' bindings next frame.
+    /// The most samples a material map's anisotropic filter takes (1 to 16; 1 is trilinear): fewer blur a surface seen at a grazing angle sooner, for less texture bandwidth. Low sets 4, medium 8, high and the default 16. A device that filters no anisotropy (a software rasterizer) takes 1 whatever this says. The materials take a change over the next frames, a few in each.
     #[og::default(16)]
     #[og::min(1)]
     #[og::max(16)]

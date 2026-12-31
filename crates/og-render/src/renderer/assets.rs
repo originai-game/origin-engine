@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The most materials that take a new sampler in one frame.
+const RESAMPLED_PER_FRAME: usize = 32;
+
 impl Renderer {
     /// Whether this scene texture's current revision reached the GPU,
     /// rather than its upload being deferred behind the frame budget.
@@ -730,10 +733,10 @@ impl Renderer {
         };
         // The scene's material style: every lit material takes it where it
         // leaves a field at its default, so a change restyles them all.
-        let mut restyle = self.rw.cache.material_style != scene.look.stylise.material;
+        let restyle = self.rw.cache.material_style != scene.look.stylise.material;
         self.rw.cache.material_style = scene.look.stylise.material;
-        // The quality's anisotropy: a new materials' sampler, which every
-        // material's group (and the bindless one) binds.
+        // The quality's anisotropy: a new materials' sampler, which the
+        // bindless group binds, and every material's in its turn (below).
         let anisotropy = scene.frame.quality.anisotropy(self.info.sprite_anisotropy);
         if anisotropy != self.shared.material_anisotropy {
             self.shared.material_anisotropy = anisotropy;
@@ -742,7 +745,7 @@ impl Renderer {
             if let Some(bt) = &mut self.lit.bindless {
                 bt.mark_dirty();
             }
-            restyle = true;
+            self.rw.cache.resampling = true;
         }
         // Every material as it was and its uniform up to date: nothing to do
         // (a pass over thousands of materials costs most of a millisecond
@@ -907,6 +910,7 @@ impl Renderer {
                 bind_group,
                 physical,
                 array,
+                anisotropy,
                 side: if shape { Side::Back } else { material.side() },
                 shape,
                 transparent: (material.is_transparent() && !shape) || transmissive,
@@ -988,6 +992,24 @@ impl Renderer {
             }
         }
         pack_batch.flush(&self.queue);
+        // A new sampler reaches the materials a few to a frame: a street's
+        // two thousand written at once took 0.13 s on DX12. Until its turn a
+        // material draws with the sampler it has, and only its groups are
+        // made again, so nothing kept by `asset_rev` goes. A frame that
+        // waits (a capture) has them all.
+        if self.rw.cache.resampling {
+            let most = if crate::deferred::waits() {
+                usize::MAX
+            } else {
+                RESAMPLED_PER_FRAME
+            };
+            let stale = |m: &&mut GpuMaterial| m.anisotropy != anisotropy;
+            let mut behind = self.rw.cache.materials.iter_mut().filter(stale);
+            for m in behind.by_ref().take(most) {
+                m.resample(&self.device, &self.shared.material_sampler, anisotropy);
+            }
+            self.rw.cache.resampling = behind.next().is_some();
+        }
         if !replaced.is_empty() || !patched.is_empty() {
             let came = |h: &TextureHandle| {
                 replaced_set.contains(&h.index()) || patched.contains(&h.index())
@@ -1980,5 +2002,53 @@ mod tests {
             assert_eq!(moving, 1.0, "its first target alone");
             assert_eq!(packed[entry as usize][1], lift);
         }
+    }
+
+    /// A step of quality in a scene of many materials: no display frame gives
+    /// more than a few of them the new sampler, all come to it, and what a
+    /// changed material has made again (the lists, the probes' scene) is not.
+    /// A capture has it on all at once.
+    #[test]
+    #[ignore = "requires GPU"]
+    fn a_new_sampler_reaches_many_materials_a_few_a_frame() {
+        let mut renderer = Renderer::new_blocking(&crate::RenderDesc {
+            width: 32,
+            height: 32,
+            ..Default::default()
+        })
+        .unwrap();
+        // A software adapter's is 1, which no quality changes.
+        renderer.info.sprite_anisotropy = 16;
+        let mut scene = RenderScene::new();
+        let mesh = scene.add_mesh(crate::shapes::cuboid(Vec3::ONE));
+        let count = 2 * RESAMPLED_PER_FRAME + 5;
+        for i in 0..count {
+            let material = scene.add_standard_material(StandardMaterial {
+                roughness: i as f32 / count as f32,
+                ..Default::default()
+            });
+            scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
+        }
+        // How many materials filter with `n` after the next frame.
+        let mut frame = |scene: &mut RenderScene, display: bool, n: u16| {
+            scene.frame.display = display;
+            scene.frame.tick += 1;
+            scene.frame.quality.max_anisotropy = u32::from(n);
+            renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+            let materials = &renderer.rw.cache.materials;
+            let on = materials.iter().filter(|m| m.anisotropy == n).count();
+            (on, renderer.rw.cache.asset_rev)
+        };
+        assert_eq!(frame(&mut scene, false, 16).0, count);
+        let (on, rev) = frame(&mut scene, true, 16);
+        assert_eq!(on, count);
+        let steps = [1, 2, 3, 4].map(|_| frame(&mut scene, true, 8));
+        let few = RESAMPLED_PER_FRAME;
+        assert_eq!(steps, [few, 2 * few, count, count].map(|on| (on, rev)));
+        // Another step before all have come to the last one.
+        frame(&mut scene, true, 4);
+        let steps = [1, 2, 3].map(|_| frame(&mut scene, true, 2).0);
+        assert_eq!(steps, [few, 2 * few, count]);
+        assert_eq!(frame(&mut scene, false, 16).0, count);
     }
 }

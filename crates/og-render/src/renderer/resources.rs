@@ -40,12 +40,16 @@ pub(crate) struct GpuMaterial {
     pub(crate) factors: wgpu::Buffer,
     pub(crate) params: Option<[[f32; 4]; MAX_SHADER_PARAMS]>,
     /// The standard group: every pass but a physical material's lit one.
-    pub(crate) bind_group: wgpu::BindGroup,
+    pub(crate) bind_group: MaterialGroup,
     /// A physical material's group for its lit pass (`physical.rs`).
-    pub(crate) physical: Option<wgpu::BindGroup>,
+    pub(crate) physical: Option<MaterialGroup>,
     /// An array-map material's group for its lit and prepass passes
     /// ([`material::ArrayMaps`]); its shadows bind the standard group.
-    pub(crate) array: Option<wgpu::BindGroup>,
+    pub(crate) array: Option<MaterialGroup>,
+    /// The anisotropy its groups' sampler filters with: behind
+    /// [`SharedResources::material_anisotropy`] until its turn to take the
+    /// new one (`assets.rs`).
+    pub(crate) anisotropy: u16,
     pub(crate) side: Side,
     /// Drawn in the sorted pass, back to front: blended or transmissive.
     pub(crate) transparent: bool,
@@ -110,7 +114,90 @@ pub(crate) struct GpuMaterial {
     pub(crate) bindless_record: crate::bindless::BindlessMaterialGpu,
 }
 
+/// A material's group and what it binds, so that it can be made again with
+/// another sampler and nothing else of the material.
+pub(crate) struct MaterialGroup {
+    group: wgpu::BindGroup,
+    label: &'static str,
+    layout: wgpu::BindGroupLayout,
+    parts: Vec<MaterialPart>,
+}
+
+#[derive(Clone)]
+pub(crate) enum MaterialPart {
+    Buffer(wgpu::Buffer),
+    View(wgpu::TextureView),
+    /// The materials' sampler ([`SharedResources::material_sampler`]).
+    Sampler,
+}
+
+impl MaterialGroup {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        label: &'static str,
+        layout: &wgpu::BindGroupLayout,
+        parts: Vec<MaterialPart>,
+        sampler: &wgpu::Sampler,
+    ) -> MaterialGroup {
+        MaterialGroup {
+            group: Self::bind(device, label, layout, &parts, sampler),
+            label,
+            layout: layout.clone(),
+            parts,
+        }
+    }
+
+    fn resample(&mut self, device: &wgpu::Device, sampler: &wgpu::Sampler) {
+        self.group = Self::bind(device, self.label, &self.layout, &self.parts, sampler);
+    }
+
+    fn bind(
+        device: &wgpu::Device,
+        label: &str,
+        layout: &wgpu::BindGroupLayout,
+        parts: &[MaterialPart],
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        let resources: Vec<_> = (parts.iter())
+            .map(|p| match p {
+                MaterialPart::Buffer(b) => b.as_entire_binding(),
+                MaterialPart::View(v) => wgpu::BindingResource::TextureView(v),
+                MaterialPart::Sampler => wgpu::BindingResource::Sampler(sampler),
+            })
+            .collect();
+        crate::bind_group(device, label, layout, &resources)
+    }
+}
+
+impl std::ops::Deref for MaterialGroup {
+    type Target = wgpu::BindGroup;
+    fn deref(&self) -> &wgpu::BindGroup {
+        &self.group
+    }
+}
+
+impl<'a> From<&'a MaterialGroup> for Option<&'a wgpu::BindGroup> {
+    fn from(group: &'a MaterialGroup) -> Self {
+        Some(&group.group)
+    }
+}
+
 impl GpuMaterial {
+    /// Its groups made again with `sampler`, which filters with `anisotropy`:
+    /// its uniform, its textures and what was made from them stay.
+    pub(crate) fn resample(
+        &mut self,
+        device: &wgpu::Device,
+        sampler: &wgpu::Sampler,
+        anisotropy: u16,
+    ) {
+        self.bind_group.resample(device, sampler);
+        for group in [&mut self.physical, &mut self.array].into_iter().flatten() {
+            group.resample(device, sampler);
+        }
+        self.anisotropy = anisotropy;
+    }
+
     /// What a shadow drawn with it is known by: another after an edit, and
     /// after a texture it reads came (over its stand-in, a clear one) or
     /// changed.
@@ -173,6 +260,9 @@ pub(crate) struct SceneCache {
     /// it moved (engine s96). A shader parameter change needs no pass on
     /// the frame after it: its uniform's stamp ends its motion (s100).
     pub(crate) material_serial: Option<u64>,
+    /// Whether materials are left that filter with the sampler before
+    /// [`SharedResources::material_sampler`] (`GpuMaterial::anisotropy`).
+    pub(crate) resampling: bool,
     /// The lit features of every material, as the material pass last left
     /// them: what a frame's lit variants need for its materials
     /// (`Features::of_material`).

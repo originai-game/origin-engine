@@ -121,7 +121,7 @@ impl<'f> DrawCtx<'f> {
     /// A scattered copy's material group, by material index.
     pub(super) fn scatter_material(&self, m: usize) -> Option<&'f wgpu::BindGroup> {
         let &DrawCtx { r, .. } = self;
-        r.rw.cache.materials.get(m).map(|g| &g.bind_group)
+        r.rw.cache.materials.get(m).map(|g| &*g.bind_group)
     }
 
     /// A scattered copy's mesh buffers and index count, by mesh index.

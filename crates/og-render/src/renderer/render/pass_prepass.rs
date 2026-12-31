@@ -359,7 +359,7 @@ impl Renderer {
             .filter(|m| !m.frame.is_empty())
         {
             stats.prepass_draws += bundled!("prepass: meshlets", |p| {
-                let material = |b: &Batch| &self.rw.cache.materials[b.material].bind_group;
+                let material = |b: &Batch| &*self.rw.cache.materials[b.material].bind_group;
                 m.draw(p, batches, 0, None, self.frame_features, material)
                     + m.draw_resolve(p, batches, true, self.frame_features, material)
             });
