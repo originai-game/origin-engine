@@ -53,7 +53,44 @@ export const playGroup: typeof og.anim.playGroup = (world, { actors, position, h
   return { ok: true, value: parts.map(p => p.clip) };
 };
 
-export const gaitSpeed: typeof og.anim.gaitSpeed = (previous, velocity, dt, acceleration, scale) => {
+export const stride: typeof og.anim.stride = (idle, first, walk, run) => {
+  const speed = (clip: typeof walk) => {
+    const v = clip.placement?.velocity;
+    return v ? Math.hypot(v.x, v.z) : 0;
+  };
+  const starting = speed(first), walking = speed(walk), running = speed(run);
+  if (!(starting > 0 && walking > 0 && running > walking && Number.isFinite(starting + running)))
+    throw new RangeError("stride needs a first step with a placement speed, and increasing walk and run placement speeds");
+  const moving = [{ param: "speed", op: "gt", value: 0 }] as const;
+  const stopped = [{ param: "speed", op: "le", value: 0 }] as const;
+  return {
+    clips: [idle, first, walk, run], params: ["speed"],
+    motions: {
+      idle: { kind: "clip", clip: idle.name },
+      first: { kind: "clip", clip: first.name, looping: false },
+      walk: { kind: "clip", clip: walk.name },
+      run: { kind: "clip", clip: run.name },
+      travel: { kind: "blend1d", param: "speed", children: [
+        { motion: "idle", threshold: 0 }, { motion: "walk", threshold: walking }, { motion: "run", threshold: running },
+      ] },
+      // One child, so the step plays as far as the body has really moved.
+      launch: { kind: "blend1d", param: "speed", children: [{ motion: "first", threshold: starting }] },
+    },
+    layers: [{ name: "base", entry: "idle", states: [
+      { name: "idle", motion: "idle" }, { name: "first", motion: "launch", gait: true },
+      { name: "move", motion: "travel", gait: true, sync: "stride" },
+    ], transitions: [
+      { from: "idle", to: "first", conditions: moving, fade: 0.1 },
+      // Taken while a stride still fades out: it goes on instead of starting over.
+      { from: "idle", to: "move", conditions: moving, fade: 0.18 },
+      { from: "first", to: "idle", conditions: stopped, fade: 0.18 },
+      { from: "first", to: "move", exit: 1, fade: 0.08 },
+      { from: "move", to: "idle", conditions: stopped, fade: 0.18 },
+    ] }],
+  };
+};
+
+export const gaitSpeed: typeof og.anim.gaitSpeed = (previous, velocity, dt, acceleration = 8, scale = 1) => {
   if (!(scale > 0)) throw new RangeError("gaitSpeed requires a positive character scale");
   const target = Math.hypot(velocity.x, velocity.z) / scale;
   const step = Math.max(0, dt) * Math.max(0, acceleration) / scale;
