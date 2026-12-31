@@ -234,6 +234,20 @@ row!(
 );
 
 row!(
+    /// Recorded hip headings in radians, partner offset in the lead's frame
+    /// (m) and in-place travel in recording axes (m/s). Zero scale: absent.
+    ClipPlacement, "og.ClipPlacement" {
+        scale: f32,
+        start_yaw: f32,
+        relative_yaw: f32,
+        offset_x: f32,
+        offset_z: f32,
+        velocity_x: f32,
+        velocity_z: f32,
+    }
+);
+
+row!(
     /// A clip: `frames` samples per channel at `rate` Hz from 0 to `duration`
     /// (the last at `duration`); `source_rate` is 1 / the source's smallest key interval.
     ClipRow, "og.AnimClip" {
@@ -370,6 +384,7 @@ impl BlobKind for Animation {
             FollowRow::schema(),
             JointShapesRow::schema(),
             SkinRow::schema(),
+            ClipPlacement::schema(),
             ClipRow::schema(),
             ChannelRow::schema(),
             EventRow::schema(),

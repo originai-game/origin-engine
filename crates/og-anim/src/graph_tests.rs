@@ -97,6 +97,7 @@ fn make_dummy_clip(name: &str) -> ClipAsset {
         duration: 1.0,
         rate: 10.0,
         source_rate: 10.0,
+        placement: Default::default(),
         frames: ClipAsset::frames_for(1.0, 10.0),
         channels: Vec::new(),
         events: Vec::new(),
@@ -1511,6 +1512,38 @@ fn ik_chain_rotates_tip_to_target_rotation() {
 }
 
 #[test]
+fn recorded_velocity_reaches_the_controller_without_also_moving_the_transform() {
+    let (mut world, anim) = new_world();
+    anim.set_environment(SlopedGround(None));
+    anim.add_skeleton(1, make_chain_skeleton(1.)).unwrap();
+    let mut clip = make_dummy_clip("in place");
+    clip.placement.scale = 1.;
+    clip.placement.velocity_z = 6.;
+    anim.add_clip(10, clip).unwrap();
+    let e = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                root_motion: ROOT_MOTION_PLANAR,
+                root_motion_mode: 1,
+                ..Default::default()
+            },
+            AnimationPlayer {
+                clip: 10,
+                speed: 1.5,
+                weight: 0.5,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    world.step().unwrap();
+    let delta = world.get::<Skeleton>(e).unwrap().root_delta;
+    assert!(delta.distance(Vec3::Z * 0.075) < 1e-6);
+    assert_eq!(world.get::<Transform>(e).unwrap().position, Vec3::ZERO);
+}
+
+#[test]
 fn motion_warp_converges_root_motion_to_target() {
     let (mut world, anim) = new_world();
     anim.add_skeleton(1, make_chain_skeleton(1.0)).unwrap();
@@ -1525,6 +1558,7 @@ fn motion_warp_converges_root_motion_to_target() {
         duration: 1.0,
         rate: 30.0,
         source_rate: 30.0,
+        placement: Default::default(),
         frames: 31,
         channels: vec![Channel {
             node: 0,
@@ -1592,6 +1626,7 @@ fn inertialize_transition_decays_c1_and_roundtrips_snapshot() {
             duration: 1.0,
             rate: 30.0,
             source_rate: 30.0,
+            placement: Default::default(),
             frames: 31,
             channels: vec![Channel {
                 node: 1,

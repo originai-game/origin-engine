@@ -1440,6 +1440,7 @@ mod tests {
             duration: 1.0,
             rate: 1.0,
             source_rate: 1.0,
+            placement: Default::default(),
             frames: 2,
             channels: vec![og_anim::Channel {
                 node: 1,

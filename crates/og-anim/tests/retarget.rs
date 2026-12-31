@@ -742,6 +742,81 @@ fn low_stride_stays_free_but_a_turn_locks_the_ball_not_the_ankle() {
 }
 
 #[test]
+fn recorded_travel_uses_leg_length_and_signed_weighted_time() {
+    let source = skeleton();
+    let mut target = source.clone();
+    for i in [5, 6, 8, 9] {
+        target.nodes[i].rest.translation *= 0.75;
+    }
+    let mut c = clip(
+        "stride",
+        1. / 30.,
+        &[],
+        vec![(
+            1,
+            "hips",
+            ChannelPath::Translation,
+            3,
+            Box::new(|_| vec![0., 1., 0.]),
+        )],
+    );
+    c.placement.scale = 1.;
+    c.placement.velocity_x = 2.;
+    c.placement.velocity_z = 4.;
+    c.placement.offset_x = -3.;
+    c.placement.offset_z = 5.;
+    c.placement.relative_yaw = 0.7;
+    let map = HumanoidMap::detect(&source);
+    let out = retarget(
+        &source,
+        &map,
+        &target,
+        &map,
+        &c,
+        &RetargetOptions::default(),
+    )
+    .unwrap();
+    let flipped = mirror(&target, &out.clip).unwrap();
+    let p = flipped.placement;
+    assert!((p.offset_x - 2.25).abs() < 1e-5 && (p.offset_z - 3.75).abs() < 1e-5);
+    assert_eq!(p.relative_yaw, -0.7);
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    anim.add_skeleton(1, target).unwrap();
+    anim.add_clip(10, flipped).unwrap();
+    for (root_motion, speed) in [
+        (ROOT_MOTION_PLANAR, 6.),
+        (ROOT_MOTION_PLANAR, -3.),
+        (ROOT_MOTION_OFF, 2.),
+    ] {
+        let e = world
+            .spawn((
+                Transform::default(),
+                Skeleton {
+                    asset: 1,
+                    root_motion,
+                    ..Default::default()
+                },
+                AnimationPlayer {
+                    clip: 10,
+                    speed,
+                    weight: 0.4,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        world.step().unwrap();
+        let delta = world.get::<Skeleton>(e).unwrap().root_delta;
+        let expected = if root_motion == ROOT_MOTION_OFF {
+            Vec3::ZERO
+        } else {
+            Vec3::new(-1.5, 0., 3.) * speed * 0.4 / 60.
+        };
+        assert!(delta.distance(expected) < 1e-5, "{delta} vs {expected}");
+    }
+}
+
+#[test]
 fn root_motion_composes_every_turn_when_a_tick_wraps_several_times() {
     let mut world = World::new(&WorldDesc::default()).unwrap();
     let anim = install(&mut world).unwrap();

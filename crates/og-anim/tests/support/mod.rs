@@ -114,6 +114,7 @@ pub fn clip(
         duration,
         rate,
         source_rate: rate,
+        placement: Default::default(),
         frames,
         channels,
         events: events

@@ -767,21 +767,49 @@ fn read_visibility(
     Ok(out)
 }
 
+fn placement_of(
+    extras: Option<&serde_json::Value>,
+    clip: &str,
+) -> Result<ClipPlacement, CookError> {
+    let Some(p) = extras.and_then(|e| e.get("placement")) else {
+        return Ok(ClipPlacement::default());
+    };
+    let fields = p
+        .as_object()
+        .ok_or_else(|| CookError(format!("clip '{clip}': extras.placement must be an object")))?;
+    let number = |field: &str| {
+        fields
+            .get(field)
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32)
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| {
+                CookError(format!(
+                    "clip '{clip}': extras.placement.{field} needs a finite number"
+                ))
+            })
+    };
+    let moving = fields.contains_key("velocityXMps") || fields.contains_key("velocityZMps");
+    Ok(ClipPlacement {
+        scale: 1.,
+        start_yaw: number("startYawDegrees")?.to_radians(),
+        relative_yaw: number("relativeYawDegrees")?.to_radians(),
+        offset_x: number("offsetXMeters")?,
+        offset_z: number("offsetZMeters")?,
+        velocity_x: if moving { number("velocityXMps")? } else { 0. },
+        velocity_z: if moving { number("velocityZMps")? } else { 0. },
+    })
+}
+
 fn events_of(
-    json: Option<&serde_json::Value>,
-    anim_index: usize,
+    extras: Option<&serde_json::Value>,
     clip: &str,
     settings: &AnimSettings,
     duration: f32,
 ) -> Result<Vec<(String, f32)>, String> {
     let mut events: Vec<(String, f32)> = Vec::new();
-    if let Some(list) = json
-        .and_then(|j| {
-            j.get("animations")?
-                .get(anim_index)?
-                .get("extras")?
-                .get("og.events")
-        })
+    if let Some(list) = extras
+        .and_then(|j| j.get("og.events"))
         .and_then(|e| e.as_array())
     {
         for e in list {
@@ -1362,6 +1390,7 @@ fn cook_with(
 
     // Clips.
     let mut clips = Vec::new();
+    let mut placements = Vec::new();
     let mut store = Samples {
         tolerance: settings.compress.then_some(settings.tolerance),
         ..Samples::default()
@@ -1450,15 +1479,9 @@ fn cook_with(
             );
         }
         let event_first = events.len() as u32;
-        for (n, t) in events_of(
-            json.as_ref(),
-            source_index.unwrap_or(usize::MAX),
-            &name,
-            settings,
-            duration,
-        )
-        .map_err(CookError)?
-        {
+        let extras =
+            source_index.and_then(|i| json.as_ref()?.get("animations")?.get(i)?.get("extras"));
+        for (n, t) in events_of(extras, &name, settings, duration).map_err(CookError)? {
             let (name_offset, name_len) = strings.add(&n);
             events.push(EventRow {
                 clip: clips.len() as u32,
@@ -1468,6 +1491,7 @@ fn cook_with(
             });
         }
         let (name_offset, name_len) = strings.add(&name);
+        placements.push(placement_of(extras, &name)?);
         clips.push(ClipRow {
             name_offset,
             name_len,
@@ -1516,6 +1540,7 @@ fn cook_with(
             });
         }
         let (name_offset, name_len) = strings.add(&clip.name);
+        placements.push(clip.placement);
         clips.push(ClipRow {
             name_offset,
             name_len,
@@ -1822,6 +1847,7 @@ fn cook_with(
         .table("joints", &joints, 0)
         .table("inverse_binds", &inverse_binds, 0)
         .table("clips", &clips, row_hash::<ClipRow>())
+        .table("placements", &placements, row_hash::<ClipPlacement>())
         .table("channels", &store.channels, row_hash::<ChannelRow>())
         .table("samples", &store.samples, 0)
         .table("packed", &store.packed, 0)

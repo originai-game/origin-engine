@@ -329,6 +329,7 @@ pub fn move_clip(name: &str, skeleton: &SkeletonAsset, poses: &[Vec<Trs>]) -> Cl
         duration,
         rate: MOVE_RATE,
         source_rate: MOVE_RATE,
+        placement: Default::default(),
         frames: ClipAsset::frames_for(duration, MOVE_RATE),
         channels,
         events: Vec::new(),

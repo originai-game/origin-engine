@@ -209,6 +209,7 @@ fn controller_root_motion_stops_at_a_wall_and_restores() {
             duration: 1.0,
             rate: 1.0,
             source_rate: 1.0,
+            placement: Default::default(),
             frames: 2,
             channels: vec![Channel {
                 node: 0,

@@ -13,7 +13,7 @@
 //! therefore swaps at its middle instead of drawing both frames at once.
 
 use crate::asset::{ChannelPath, ClipAsset, NONE, SkeletonAsset};
-use crate::schema::{BLENDSHAPES, ROOT_MOTION_FULL, ROOT_MOTION_OFF};
+use crate::schema::{BLENDSHAPES, ROOT_MOTION_FULL, ROOT_MOTION_OFF, ROOT_MOTION_PLANAR};
 use crate::xform::{Trs, nlerp, twist_y};
 use og_core::glam::{Quat, Vec3};
 
@@ -410,7 +410,13 @@ impl RootMotion {
         b: f32,
     ) -> Trs {
         let pa = self.planar(&self.sample_model(skeleton, clip, binding, a));
-        let pb = self.planar(&self.sample_model(skeleton, clip, binding, b));
+        let mut pb = self.planar(&self.sample_model(skeleton, clip, binding, b));
+        // Restore travel in recording space before changing to the moving
+        // root's frame. Signed spans already account for speed and wrapping.
+        let p = clip.placement;
+        if self.mode == ROOT_MOTION_PLANAR && (p.velocity_x != 0. || p.velocity_z != 0.) {
+            pb.translation += Vec3::new(p.velocity_x, 0., p.velocity_z) * (b - a);
+        }
         let r = &self.reference;
         let d = r.to_mat4() * pa.inverse() * pb.to_mat4() * r.inverse();
         let (_, rotation, translation) = d.to_scale_rotation_translation();
