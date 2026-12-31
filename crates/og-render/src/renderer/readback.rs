@@ -1,6 +1,7 @@
 //! Frame readback, pipeline warming and temporal state.
 
 use super::*;
+use crate::probes::RoomLight;
 
 /// The minimum frames [`Renderer::render_capture`] draws where screen GI or
 /// reflections accumulate: SSGI's noise repeats every 64 frames and the SSR
@@ -440,18 +441,20 @@ impl Renderer {
     }
 
     /// Whether `p`'s capture is one to keep for as long as its room stands:
-    /// drawn in the irradiance field's light, or where there is none.
+    /// drawn with all of it in the irradiance field's light, or where there is
+    /// none.
     pub fn room_keeps(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
         (self.probes.ready(p, scene, self.room_lit(p, scene)))
-            .is_some_and(|c| c.lit == Some(true) || !self.traces_field(scene))
+            .is_some_and(|c| c.lit == Some(RoomLight::Whole) || !self.traces_field(scene))
     }
 
-    /// Whether no later frame draws `p`'s capture again while its room and
-    /// the sky stand: it is in the irradiance field's light, or the field does
-    /// not reach the room.
+    /// Whether `p`'s capture shows its room while that and the sky stand: it is
+    /// in the irradiance field's light, or the field does not reach the room.
+    /// A later frame still draws a hall again of which more comes to be lit.
     pub fn room_settled(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
         let lit = self.room_lit(p, scene);
-        (self.probes.ready(p, scene, lit)).is_some_and(|c| c.lit == Some(true) || lit.is_none())
+        (self.probes.ready(p, scene, lit))
+            .is_some_and(|c| c.lit > Some(RoomLight::Dark) || lit.is_none())
     }
 
     /// Whether the view shows `p`'s room large: the camera is in its reach, or
@@ -477,8 +480,8 @@ impl Renderer {
         (self.gi_probes.as_ref()).is_none_or(|g| g.shown(frames))
     }
 
-    /// Whether the irradiance field lights `p`'s room (`None`: it does not reach it).
-    pub(crate) fn room_lit(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> Option<bool> {
+    /// How much of `p`'s room the irradiance field lights (`None`: it does not reach it).
+    fn room_lit(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> Option<RoomLight> {
         (self.gi_probes.as_ref())
             .filter(|_| self.traces_field(scene))
             .and_then(|g| g.lights(p, scene.frame.camera.position))

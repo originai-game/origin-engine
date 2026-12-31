@@ -219,31 +219,48 @@ impl ReflectionProbe {
     }
 }
 
+/// How much of a room the irradiance field lights
+/// ([`crate::gi_probes::GiProbes::lights`]). What it does not light holds the
+/// open sky's light indoors.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Eq, Ord)]
+pub(crate) enum RoomLight {
+    Dark,
+    /// Round its capture point: a hall may be longer than the field reaches
+    /// from one end.
+    Point,
+    Whole,
+}
+
 /// When a probe's faces were drawn, and under what.
 #[derive(Clone, Copy)]
 pub(crate) struct Captured {
     pub tick: u64,
     pub sky: Option<f32>,
     pub view: CaptureView,
-    /// Whether the irradiance field lit the room then
-    /// ([`crate::gi_probes::GiProbes::lights`]). Where it did not reach
-    /// (`None`), the faces hold the open sky's light indoors.
-    pub lit: Option<bool>,
+    /// How much of the room the irradiance field lit then. Where it did not
+    /// reach (`None`), the faces hold the open sky's light indoors.
+    pub lit: Option<RoomLight>,
 }
 
 impl Captured {
     /// Whether `p`'s faces are to be drawn again: the sky's light changed, or
-    /// the field lights its room as it did not then (`lit`). Faces in the open
+    /// the field lights more of its room than then (`lit`). Faces in the open
     /// sky's light are out as soon as it comes: nothing is to show them from
     /// within, whether or not its probes show their light yet.
-    fn stale(&self, p: &ReflectionProbe, sky: Option<f32>, lit: Option<bool>) -> bool {
+    fn stale(&self, p: &ReflectionProbe, sky: Option<f32>, lit: Option<RoomLight>) -> bool {
         p.stale(self.sky, sky) || (p.mode == ProbeMode::Baked && self.lit < lit)
+    }
+
+    /// Whether the faces show the room, if only until they are drawn again: a
+    /// hall lit in part shows as it is until the whole is drawn.
+    fn shows(&self, p: &ReflectionProbe, sky: Option<f32>, lit: Option<RoomLight>) -> bool {
+        !self.stale(p, sky, lit) || (self.lit > Some(RoomLight::Dark) && !p.stale(self.sky, sky))
     }
 
     /// Whether the faces drawn instead wait for that light to settle: the
     /// field stands in for them until then.
-    fn waits(&self, lit: Option<bool>) -> bool {
-        self.lit.is_none() && lit == Some(false)
+    fn waits(&self, lit: Option<RoomLight>) -> bool {
+        self.lit.is_none() && lit == Some(RoomLight::Dark)
     }
 }
 
@@ -275,10 +292,10 @@ pub(crate) struct ProbeSlot {
 pub(crate) struct Refresh {
     view: Option<(Vec3, Vec3, f32, u32)>,
     pub drawn: usize,
-    /// The sky's light, and whether the irradiance field lit the room, as the
+    /// The sky's light, and how much of the room the field lit, as the
     /// next cube's first face was drawn: what changes before its last leaves
     /// the cube stale.
-    pub begun: (Option<f32>, Option<bool>),
+    pub begun: (Option<f32>, Option<RoomLight>),
 }
 
 impl Refresh {
@@ -594,7 +611,7 @@ impl Probes {
         &self,
         p: &ReflectionProbe,
         scene: &crate::RenderScene,
-        lit: Option<bool>,
+        lit: Option<RoomLight>,
     ) -> Option<Captured> {
         let view = p.capture_view(scene);
         let sky = ReflectionProbe::sky_light(scene);
@@ -603,7 +620,7 @@ impl Probes {
         saved
             .chain(slots)
             .filter(|&(id, size, _)| id == p.id && size == p.face_size())
-            .find_map(|(.., c)| c.filter(|c| c.view == view && !c.stale(p, sky, lit)))
+            .find_map(|(.., c)| c.filter(|c| c.view == view && c.shows(p, sky, lit)))
     }
 
     /// GPU bytes of the probes' faces and their capture targets.
@@ -665,8 +682,8 @@ impl Probes {
     /// `probe_table`): the probes whose layer holds their light (a baked
     /// map, or a capture), so one not captured yet (or never, on a device
     /// without the probes' pass) leaves its box to the sky and the
-    /// irradiance field rather than reflecting a black layer. `lit`: whether
-    /// the field lights a probe's room. `paced`: a frame of play, which draws
+    /// irradiance field rather than reflecting a black layer. `lit`: how much
+    /// of a probe's room the field lights. `paced`: a frame of play, which draws
     /// one face of one room: a whole cube is several frames' work.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare<'m>(
@@ -678,7 +695,7 @@ impl Probes {
         scene: &crate::RenderScene,
         samples: u32,
         baked: impl Fn(EnvironmentMapHandle) -> Option<&'m wgpu::TextureView>,
-        lit: impl Fn(&ReflectionProbe) -> Option<bool>,
+        lit: impl Fn(&ReflectionProbe) -> Option<RoomLight>,
         paced: bool,
     ) -> ProbeFrame {
         let mut frame = ProbeFrame::default();
@@ -840,7 +857,8 @@ impl Probes {
             let stale = s
                 .captured
                 .is_some_and(|c| c.stale(p, frame.sky_light, lit(p)));
-            if !stale && s.captured.is_some() && s.layer == Some(layer) {
+            let shows = (s.captured).is_some_and(|c| c.shows(p, frame.sky_light, lit(p)));
+            if shows && s.layer == Some(layer) {
                 table.push((*p, layer));
             }
             let faces = match (p.mode, s.captured) {
