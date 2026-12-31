@@ -39,13 +39,27 @@
 
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
-#elif defined(_WIN32)
+#endif
+#if defined(_WIN32)
+#include <process.h>
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 using namespace facebook;
 
 namespace {
+
+/// Ends the process as it is, its other threads wherever they are.
+[[noreturn]] void quit(int status) {
+  std::fflush(stdout);
+#if defined(_WIN32)
+  // (ExitProcess runs the driver's own shutdown, which waits for its threads.)
+  TerminateProcess(GetCurrentProcess(), (UINT)status);
+#endif
+  _exit(status);
+}
 
 /// Memory the engine owns, shown to JavaScript without a copy.
 class Borrowed : public jsi::MutableBuffer {
@@ -477,6 +491,7 @@ int main(int argc, char **argv) {
       jsi::Value report = rt.global().getProperty(rt, "__og_report");
       if (report.isObject() && report.getObject(rt).isFunction(rt))
         std::printf("%s\n", report.getObject(rt).getFunction(rt).call(rt).toString(rt).utf8(rt).c_str());
+      if (!og_c_window_leave()) quit(status);
       // The engine, then the window its renderer presents to.
       jsi::Value close = rt.global().getProperty(rt, "__og_close");
       if (close.isObject() && close.getObject(rt).isFunction(rt))

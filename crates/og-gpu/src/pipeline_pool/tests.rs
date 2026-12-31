@@ -55,6 +55,28 @@ fn shutdown_guard_cancels_queued_jobs_and_joins_workers_cleanly() {
     assert_eq!(ran.load(Ordering::SeqCst), 0);
 }
 
+/// A host that closes is told in time that a driver is still at a pipeline,
+/// and what waits behind it is not begun.
+#[test]
+fn a_shutdown_does_not_wait_past_its_limit_for_a_compile() {
+    let (pool, guard) = PipelinePool::new(1);
+    let (begun, release) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+    let (b, r) = (begun.clone(), release.clone());
+    let _slow = pool.submit_fn(Priority::Frame, move || {
+        b.wait();
+        r.wait();
+    });
+    begun.wait();
+    let ran = Arc::new(AtomicU32::new(0));
+    let n = ran.clone();
+    let _next = pool.submit_fn(Priority::Frame, move || n.fetch_add(1, Ordering::SeqCst));
+    let limit = std::time::Duration::from_millis(20);
+    assert!(!guard.shutdown_within(limit));
+    release.wait();
+    assert!(guard.shutdown_within(std::time::Duration::from_secs(60)));
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
+}
+
 #[test]
 fn waiting_on_held_background_job_promotes_and_completes_once() {
     let (pool, guard) = PipelinePool::new(1);

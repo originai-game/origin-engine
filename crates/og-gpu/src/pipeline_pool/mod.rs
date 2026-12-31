@@ -255,13 +255,35 @@ pub struct ShutdownGuard {
 impl ShutdownGuard {
     /// Joins every worker thread immediately (idempotent on subsequent Drop).
     pub fn shutdown(&self) {
+        self.cancel();
         let handles = {
             let mut h = self.handles.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *h)
         };
-        if handles.is_empty() {
-            return;
+        for handle in handles {
+            let _ = handle.join();
         }
+    }
+
+    /// Cancels what has not begun and waits up to `limit` for what has, which
+    /// nothing stops. False when some of it still runs: its device and the
+    /// pool are then to be left as they are until the process ends.
+    fn shutdown_within(&self, limit: std::time::Duration) -> bool {
+        self.cancel();
+        let q = self.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
+        let (q, _) = (self.inner.idle_cv)
+            .wait_timeout_while(q, limit, |q| q.running > 0)
+            .unwrap_or_else(|e| e.into_inner());
+        let idle = q.running == 0;
+        drop(q);
+        if idle {
+            self.shutdown();
+        }
+        idle
+    }
+
+    /// No job begins any more.
+    fn cancel(&self) {
         let dropped_jobs: Vec<(u64, Job)> = {
             let mut q = self.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
             q.shutting_down = true;
@@ -280,9 +302,6 @@ impl ShutdownGuard {
         // Dropping outside lock fires each job's `CancelOnDrop` guard, waking
         // any live waiter instead of hanging forever.
         drop(dropped_jobs);
-        for handle in handles {
-            let _ = handle.join();
-        }
     }
 }
 
@@ -961,12 +980,10 @@ pub fn global_pool() -> &'static PipelinePool {
     }
 }
 
-/// Cleanly joins all worker threads of [`global_pool`] (e.g. host teardown).
-pub fn shutdown_global_pool() {
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some((_, guard)) = GLOBAL_POOL.get() {
-        guard.shutdown();
-    }
+/// Ends [`global_pool`] as a host closes ([`ShutdownGuard::shutdown_within`]).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn shutdown_global_pool(limit: std::time::Duration) -> bool {
+    (GLOBAL_POOL.get()).is_none_or(|(_, guard)| guard.shutdown_within(limit))
 }
 
 /// Web direct-async pipeline compilation with bounded priority scheduling and

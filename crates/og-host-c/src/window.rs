@@ -373,7 +373,14 @@ impl App {
     fn translate(&mut self, event: WindowEvent) {
         let s = self.scale.max(f64::MIN_POSITIVE);
         match event {
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => self.closed = true,
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => {
+                // Gone for the player at once: what the process has to finish
+                // is not theirs to watch.
+                if let Some(w) = &self.window {
+                    w.set_visible(false);
+                }
+                self.closed = true;
+            }
             WindowEvent::Resized(size) => self.resized = Some((size, self.scale)),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.scale = scale_factor;
@@ -1076,6 +1083,15 @@ pub extern "C" fn og_c_locale() -> *const c_char {
         *a.borrow_mut() = CString::new(tag).unwrap_or_default();
         a.borrow().as_ptr()
     })
+}
+
+/// The window was closed: whether the engine may be torn down. False while a
+/// thread still compiles a pipeline after two seconds: nothing stops it, a
+/// driver takes ten for one, and the device under it cannot go, so the shell
+/// ends the process instead. What the game saved is on the disk by then.
+#[unsafe(no_mangle)]
+pub extern "C" fn og_c_window_leave() -> bool {
+    og_render::shutdown_pipelines(Duration::from_secs(2))
 }
 
 /// Closes the window: the engine's renderer goes first (its surface is the
