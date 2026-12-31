@@ -109,6 +109,31 @@ impl Renderer {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl Renderer {
+    /// Before a window's first frame: until one is whole, its frames draw
+    /// what they can to [`RenderTarget::Offscreen`] and wait for no pipeline
+    /// (`frame_skipped` says so), so that the window's thread stays free.
+    pub fn retry_first(&mut self) {
+        self.awaiting_display = true;
+    }
+
+    /// Presents what `draw` draws over the whole surface, in place of a
+    /// frame: a host's loading screen.
+    pub fn present_drawn(
+        &mut self,
+        draw: impl FnOnce(&wgpu::Device, &wgpu::Queue, &wgpu::TextureView),
+    ) -> Result<(), RenderError> {
+        if let Some((surface, view, _)) =
+            self.acquire_surface_frame(&RenderTarget::Surface, false)?
+        {
+            draw(&self.device, &self.queue, &view);
+            self.queue.present(surface);
+        }
+        Ok(())
+    }
+}
+
 /// Where the frame's passes after the graph draw: the output, or a view of
 /// it in its other encoding, and whether the frame goes through the glass
 /// source on its way.

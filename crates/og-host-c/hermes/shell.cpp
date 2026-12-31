@@ -377,6 +377,14 @@ int main(int argc, char **argv) {
             return toJs(rt, answer);
           }));
   rt.global().setProperty(
+      rt, "__og_window_loading",
+      jsi::Function::createFromHostFunction(
+          rt, jsi::PropNameID::forAscii(rt, "__og_window_loading"), 1,
+          [](jsi::Runtime &, const jsi::Value &, const jsi::Value *args, size_t n) {
+            if (n > 0) og_c_window_loading((float)args[0].asNumber());
+            return jsi::Value::undefined();
+          }));
+  rt.global().setProperty(
       rt, "__og_window_fullscreen",
       jsi::Function::createFromHostFunction(
           rt, jsi::PropNameID::forAscii(rt, "__og_window_fullscreen"), 1,

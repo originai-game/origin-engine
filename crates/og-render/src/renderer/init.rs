@@ -1084,7 +1084,6 @@ impl Renderer {
             glass: Box::new(glass),
             glass_targets: None,
             awaiting_display: cfg!(target_arch = "wasm32"),
-            #[cfg(target_arch = "wasm32")]
             planned_display: false,
             ssr: Box::new(ssr),
             oit: Box::new(oit),

@@ -57,7 +57,8 @@ impl Renderer {
         // A native first frame waits for every pipeline it draws with. It is
         // planned once beforehand, as a browser's is, so that all of them
         // are asked for together and the wait is as long as the slowest,
-        // not as long as each pass's in turn.
+        // not as long as each pass's in turn. Behind a window's loading
+        // screen it is retried as a browser's instead, and waits for none.
         let first = cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0;
         let planning = first && self.awaiting_display;
         if first && !planning {
@@ -151,11 +152,10 @@ impl Renderer {
                 })
                 || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
         #[cfg(not(target_arch = "wasm32"))]
-        let blocked = planning;
-        #[cfg(not(target_arch = "wasm32"))]
-        if blocked {
-            self.pass_pipelines_ahead(scene);
-        }
+        let blocked = planning
+            && (!self.pass_pipelines_ahead(scene)
+                || !self.planned_display
+                || crate::frame_pipelines_pending() != 0);
         #[cfg(target_arch = "wasm32")]
         if blocked
             && (!self.awaiting_display
@@ -192,7 +192,6 @@ impl Renderer {
             // the first batch plan return control to the Worker.
             crate::deferred::dispatch_pending();
         }
-        #[cfg(target_arch = "wasm32")]
         let pending = crate::meshes_deferred() != 0;
         self.sync(scene)?;
         stages.end("sync");
@@ -217,7 +216,6 @@ impl Renderer {
 
         // The first plan could not see batches whose meshes were deferred.
         // Rebuild once when the last upload lands, not on every slice.
-        #[cfg(target_arch = "wasm32")]
         if blocked && self.planned_display && (!pending || crate::meshes_deferred() != 0) {
             if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
@@ -278,10 +276,7 @@ impl Renderer {
         // The draw keys depend on actual batches, not on completed compute
         // pipelines. Plan once while those compile, without encoding a pass.
         if blocked {
-            #[cfg(target_arch = "wasm32")]
-            {
-                self.planned_display = true;
-            }
+            self.planned_display = true;
             // What the frame's later stages would ask for only once these
             // are made: a second wait as long as its slowest pipeline.
             self.upload_paint(scene, target);

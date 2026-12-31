@@ -54,6 +54,7 @@ uint8_t *og_c_column(double address, uint32_t length);
  * `capture` writes the last presented frame as a PNG (opened with keep);
  * `audio` answers OG_BYTES containing OGWire Option<NativeWindowAudio> (null without one);
  * byte answers are borrowed until the next C answer on this thread;
+ * `loading` moves the loading screen the window opens with (0 to 1) or, negative, lifts it;
  * `fullscreen` puts the window fullscreen or takes it out; `locale` answers
  * the OS's locale tag (NULL for none), valid until the next call;
  * `close` drops the renderer and the window, after the engine. */
@@ -62,6 +63,7 @@ OgValue og_c_window_open(uint32_t engine, uint32_t width, uint32_t height,
 bool og_c_window_pump(void);
 OgValue og_c_window_audio(void);
 bool og_c_window_capture(const char *path);
+void og_c_window_loading(float done);
 void og_c_window_fullscreen(bool on);
 const char *og_c_locale(void);
 void og_c_window_close(void);

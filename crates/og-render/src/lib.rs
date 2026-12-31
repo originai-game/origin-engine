@@ -646,9 +646,10 @@ pub struct Renderer {
     /// passes, and its textures for the output's size.
     glass: Box<glass::GlassPasses>,
     glass_targets: Option<glass::GlassTargets>,
-    /// The web presenter retries incomplete frames before revealing the scene.
+    /// The presenter retries incomplete frames before revealing the scene: the
+    /// web's always, a window's behind its loading screen
+    /// ([`Renderer::retry_first`]).
     awaiting_display: bool,
-    #[cfg(target_arch = "wasm32")]
     planned_display: bool,
     /// Screen-space reflections' passes, targets and history (`ssr.rs`).
     ssr: Box<ssr::SsrRenderer>,
