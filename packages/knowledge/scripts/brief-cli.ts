@@ -57,6 +57,31 @@ function audioMain(rest: string[]): number {
   return 0;
 }
 
+/** What follows the picture of a screen or of a piece: the interface built from it. */
+const INTERFACE = `An interface is one set, made for this game: one idea from its world, a face or two for its words, and pieces of its own: the frame of what runs low, the sockets, the plate of a menu's orders, the keys, the page of the settings. The picture of the whole screen (og brief uiScreen), or the first piece you keep, is the --reference of the rest, so that one hand made them all.
+
+  og brief uiPart "<piece>" --reference design/hud.png    a painted piece; og process cut trims it
+  og api show file:ui-part                                        a piece built of metal, wood, paper or glass, with no image model
+  og inspect openings <piece>.png --at x,y --out marked.png       where content goes in it
+
+  // src/skin.ts: a part for each piece, and for each control the screens use
+  export const SKIN: Skin = {
+    theme: { colors: {} },
+    parts: { vitals: { art: { src: "base/ui/vitals", size: [1280, 434], open: { health: [361, 164, 1221, 223] } } }, blood: { class: "rounded-none bg-[#140c0a]", pieces: { fill: "bg-linear-to-b from-[#d8442e] to-[#7c1510]" } } },
+  };
+
+  // src/ui.tsx: GameDesc.ui; \`screens\` is the game's defineScreenStack
+  const Vitals = () => <Plate part="vitals" width={340}><Opening name="health"><Progress part="blood" label={t("health")} value={hp()} max={max()} trail /></Opening></Plate>;
+  export function mountUi(world: World) {
+    setSkin(world, SKIN);
+    mount(world, () => <Hud stack={screens} bottomStart={Vitals} />, {});
+  }
+
+  og play "show:playing;wait:1;screenshot:hud.png"                 look at it over the running game, and change what does not belong
+  og inspect ui                                                   what still has the engine's plain look
+
+og api show Skin says how each is done; defineScreenStack, defineSettings and Hud do what is not seen.`;
+
 export function main(argv: string[]): number {
   if (argv[0] === "audio") return audioMain(argv.slice(1));
   const [kind, subject, ...rest] = argv;
@@ -110,6 +135,7 @@ export function main(argv: string[]): number {
     const params = brief.image ?? brief.model;
     console.log(`${brief.prompt}\n\n${brief.medium}: ${JSON.stringify(params)}${brief.ui ? `\nui: ${JSON.stringify(brief.ui)}` : ""}\nreferences:${brief.references.map((r) => `\n  ${r.role}: ${r.path}`).join("") || " none"}`);
     if (brief.kind === "character" && brief.medium === "model") console.log("\nIts import gives it bones and skin weights: file.import({ kind: \"model\", source, skeleton: {} }). A person then plays every humanoid clip; a four-legged animal walks with og.Gait.");
+    if (brief.kind === "uiScreen" || brief.kind === "uiPart") console.log(`\n${INTERFACE}`);
     if (brief.scene) console.log(`\nWhat such a picture may hold, and the entries that draw each (og api show <entry>). It is a list to look things up in, not a recipe: the picture says which of it this place has. Go down it with the picture beside you; without an image model, write what each line above says of this place, and go by that:\n\n${sceneText(brief.scene)}`);
   }
   return 0;
