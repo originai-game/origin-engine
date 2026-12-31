@@ -663,10 +663,11 @@ fn far_rooms_do_not_hold_the_loading_screen() {
     assert_eq!((rooms, state.pending), ((vec![], vec![1]), false));
 }
 
-/// Rooms read ahead have the name they have read one by one: a texture the
-/// GPU holds is loaded back on the engine's thread, the only one it can be.
+/// A room has one name whether it is read ahead or alone, and whether its
+/// textures were let go of before it stood in the scene (they are loaded back,
+/// on the engine's thread, the only one that can) or after (none is).
 #[test]
-fn a_room_read_ahead_loads_its_released_textures() {
+fn a_rooms_name_does_not_depend_on_its_released_textures() {
     use glam::Vec3;
     let texture = |v| og_render::TextureData {
         width: 1,
@@ -675,8 +676,12 @@ fn a_room_read_ahead_loads_its_released_textures() {
         color_space: og_render::ColorSpace::Srgb,
         mips: og_render::Mips::None,
     };
-    let name = |v, ahead: bool| {
+    let name = |v, ahead: bool, stood: bool| {
         let mut scene = og_render::RenderScene::new();
+        let room = ReflectionProbe::new(1, Vec3::ZERO, Vec3::splat(4.0));
+        if stood {
+            scene.lighting.reflection_probes.push(room);
+        }
         let mesh = scene.add_mesh(og_render::shapes::cuboid(Vec3::ONE));
         let here = std::thread::current().id();
         // As many as are shared out over the lanes.
@@ -688,6 +693,7 @@ fn a_room_read_ahead_loads_its_released_textures() {
             });
             scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
             scene.release_texture_source(map, move || {
+                assert!(!stood, "loaded back");
                 if std::thread::current().id() != here {
                     return Err("another thread has no engine".into());
                 }
@@ -695,15 +701,17 @@ fn a_room_read_ahead_loads_its_released_textures() {
             });
             assert!(scene.texture_released(map));
         }
-        let room = ReflectionProbe::new(1, Vec3::ZERO, Vec3::splat(4.0));
         let mut content = og_render::ProbeContent::default();
         if ahead {
             content.read(&scene, &[room], || ());
         }
         content.room(&scene, &room).hash
     };
-    assert_eq!(name(1, true), name(1, false));
-    assert_ne!(name(1, true), name(2, true), "other texels");
+    let first = name(1, false, false);
+    for (ahead, stood) in [(true, false), (true, true), (false, true)] {
+        assert_eq!(name(1, ahead, stood), first);
+        assert_ne!(name(2, ahead, stood), first, "other texels");
+    }
 }
 
 /// What the disk cache kept of a room is not shown once a lamp in it, the

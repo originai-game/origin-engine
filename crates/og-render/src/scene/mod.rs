@@ -34,6 +34,7 @@ use crate::texture::TextureUpload;
 use glam::{Mat4, Vec3};
 pub use og_render_data::scene::*;
 use recovery::Texture;
+pub(crate) use recovery::content_hash;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_SCENE_ID: AtomicU64 = AtomicU64::new(1);

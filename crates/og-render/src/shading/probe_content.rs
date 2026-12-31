@@ -16,9 +16,10 @@
 //! hashed once per revision ([`ProbeContent`] keeps them).
 
 use crate::probes::ReflectionProbe;
+use crate::scene::content_hash;
 use crate::{
-    MaterialHandle, MeshData, MeshHandle, RenderScene, StandardMaterial, TextureData,
-    TextureHandle, TextureUpload,
+    MaterialHandle, MeshData, MeshHandle, RenderScene, StandardMaterial, TextureHandle,
+    TextureSource,
 };
 use glam::{Mat4, Vec3};
 use og_core::hash::StableHasher;
@@ -101,42 +102,36 @@ fn read_mesh(data: Option<&MeshData>) -> MeshEntry {
 
 /// What of a texture is hashed.
 enum Texels<'a> {
-    Rgba(&'a TextureData),
-    Encoded(&'a TextureUpload),
+    Read(u64),
+    Unread(&'a TextureSource),
     /// A render target: what it holds changes as it is drawn.
     Drawn(Option<(u32, u32)>),
 }
 
 impl Texels<'_> {
-    /// A released texture is loaded back here, which only the thread the
-    /// scene lives on can do: its source is the engine's.
+    /// A texture released unread is loaded back here, which only the thread
+    /// the scene lives on can do: its source is the engine's.
     fn of(scene: &RenderScene, t: TextureHandle) -> Texels<'_> {
-        if let Some(data) = scene.texture(t) {
-            Texels::Rgba(data)
-        } else if let Some(up) = scene.texture_upload(t) {
-            Texels::Encoded(up)
-        } else {
-            Texels::Drawn(scene.texture_size(t))
+        if let Some(hash) = scene.released_hash(t) {
+            return Texels::Read(hash);
+        }
+        match scene.texture_source(t.index()) {
+            Ok(TextureSource::Target(_)) | Err(_) => Texels::Drawn(scene.texture_size(t)),
+            Ok(source) => Texels::Unread(source),
         }
     }
 
     fn hash(&self) -> u64 {
-        let mut h = StableHasher::new();
+        let drawn = |size: &Option<(u32, u32)>| {
+            let mut h = StableHasher::new();
+            h.write_str(&format!("{size:?}"));
+            h.finish()
+        };
         match self {
-            Texels::Rgba(data) => {
-                h.write_u32(data.width);
-                h.write_u32(data.height);
-                h.write(&data.rgba);
-            }
-            Texels::Encoded(up) => {
-                h.write_str(&format!("{:?}", up.desc));
-                for level in &up.levels {
-                    h.write(&level.bytes());
-                }
-            }
-            Texels::Drawn(size) => h.write_str(&format!("{size:?}")),
+            Texels::Read(hash) => *hash,
+            Texels::Unread(source) => content_hash(source).unwrap_or_else(|| drawn(&None)),
+            Texels::Drawn(size) => drawn(size),
         }
-        h.finish()
     }
 }
 
@@ -190,6 +185,7 @@ impl ProbeContent {
         }
         self.unread = Some(Vec::new());
         for p in probes {
+            between();
             self.room(scene, p);
         }
         let mut textures = self.unread.take().unwrap_or_default();
