@@ -69,6 +69,8 @@ mod mip_tail;
 mod model_animation;
 #[path = "../no_renderer.rs"]
 mod no_renderer;
+#[path = "../opening.rs"]
+mod opening;
 #[path = "../pipes.rs"]
 mod pipes;
 #[path = "../play_candidates.rs"]

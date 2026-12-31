@@ -133,6 +133,18 @@ pub struct EngineFrameAnswer {
     pub nextMs: f64,
 }
 
+/// How far the opening scene is: what the first tick left before the camera.
+pub struct EngineOpening {
+    /// The last frame showed all of it, or the game does not leave its loading screen to the engine: the screen may lift.
+    pub whole: bool,
+    /// The host is to take one tick now: the first has not run (it waits for a cell's files, or the game's start does).
+    pub tick: bool,
+    /// Parts of it that are ready: pipelines, uploads, textures, terrain tiles and streaming groups. Only goes up.
+    pub made: u32,
+    /// Parts of it still to come.
+    pub left: u32,
+}
+
 /// The focused text control's host overlay, in surface CSS pixels.
 pub struct EngineTextTarget {
     /// Retained UI node path.

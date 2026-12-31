@@ -4,9 +4,19 @@ use super::*;
 
 impl Streams {
     pub(crate) fn preparing(&self) -> bool {
-        self.groups
-            .iter()
-            .any(|g| g.state == State::Loading || g.state == State::Resident && !g.ready)
+        self.groups.iter().any(Group::coming)
+    }
+
+    /// Whether group `name` is.
+    pub(crate) fn coming(&self, name: &str) -> bool {
+        self.find(name).is_some_and(|i| self.groups[i].coming())
+    }
+}
+
+impl Group {
+    /// Whether it loads, or is resident with its assets not all in place.
+    fn coming(&self) -> bool {
+        self.state == State::Loading || self.state == State::Resident && !self.ready
     }
 }
 

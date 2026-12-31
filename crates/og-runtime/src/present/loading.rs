@@ -25,7 +25,7 @@ struct Reported {
 }
 
 /// project.ts's choice (`engine` without one).
-fn screen(eng: &Engine) -> LoadingScreen {
+pub(crate) fn screen(eng: &Engine) -> LoadingScreen {
     match eng.state.borrow().project.as_ref().and_then(|p| p.loading) {
         Some(LoadingScreen::Game) => LoadingScreen::Game,
         Some(LoadingScreen::Page) => LoadingScreen::Page,
@@ -85,7 +85,10 @@ const MADE_A_FRAME: u32 = 4;
 /// og.loading.idle waits for), then, once the game no longer waits, those.
 pub(crate) fn compile_step(rs: &mut crate::present::extract::RenderState) {
     let rest = !rs.compile;
-    if rest && (!rs.compile_rest || rs.loading) || og_render::frame_skipped() != 0 {
+    if rest && (!rs.compile_rest || rs.loading)
+        || og_render::frame_skipped() != 0
+        || rs.opening.covered()
+    {
         return;
     }
     let few = few(rs);

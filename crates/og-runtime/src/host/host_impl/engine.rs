@@ -224,6 +224,9 @@ macro_rules! __og_host_bindings_engine {
             fn og_present_fullscreen(&self, engine: u32, on: bool) {
                 $crate::og_present_fullscreen(engine, on)
             }
+            fn og_present_opening(&self, engine: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_present_opening(engine))
+            }
         }
 
         impl $crate::host_impl::api::CommandsApi for $host {

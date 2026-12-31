@@ -354,6 +354,8 @@ pub(crate) struct RenderState {
     /// Streaming groups whose models were hidden this frame; extraction
     /// warns about missing or failed groups (`world::stream::warn_waiting`).
     pub waiting_groups: std::collections::BTreeSet<String>,
+    /// The opening scene, while a host's loading screen covers it.
+    pub opening: crate::present::opening::Opening,
     /// The engine this state draws (its id: the paths a river follows are
     /// its own, `timeline::path_of`).
     pub engine: u32,
@@ -736,6 +738,7 @@ impl RenderState {
             ui: None,
             notes: Vec::new(),
             waiting_groups: Default::default(),
+            opening: Default::default(),
             glyphs_judged: Default::default(),
             vfx_drawn: 0,
             vfx_dropped: 0,
@@ -854,6 +857,7 @@ impl RenderState {
         crate::present::loading::compile_step(self);
         let notes = std::mem::take(&mut self.notes);
         let waiting_groups = std::mem::take(&mut self.waiting_groups);
+        self.opening.drawn(&waiting_groups);
         let warm_tick = std::mem::take(&mut self.warm_tick);
         let finished_ms = crate::author::probe::now_ms();
         CompletedFrame {

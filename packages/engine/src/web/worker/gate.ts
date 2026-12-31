@@ -142,10 +142,16 @@ export class Gate {
     if (run.uploadsPending() > 0) setTimeout(() => this.landed(), 50);
   }
 
-  /** Tells the page the pipelines ready of those requested (each count only goes up; its bar never goes back): the splash's "Preparing graphics 41/96". */
-  #countPipelines({ async: requested, settled: ready }: ReturnType<typeof pipelineStats>): void {
-    const fraction = requested ? ready / requested : 0;
-    self.postMessage({ type: "progress", value: onBar("present", fraction), fraction, stage: "present", count: [ready, requested] });
+  /** Tells the page how much of the first frame is ready: the splash's "Preparing graphics 41/96" (its bar never goes back). Of the opening scene that is everything it waits for, else the pipelines. */
+  #count(): void {
+    const run = this.#run;
+    const { async: requested, settled } = pipelineStats(run.glue);
+    const opening = run.whole ? null : run.engine!.opening();
+    if (opening?.ok === false) return run.crash(opening.reason);
+    const o = opening?.value ?? { made: settled, left: requested - settled };
+    const all = o.made + o.left;
+    const fraction = all ? o.made / all : 0;
+    self.postMessage({ type: "progress", value: onBar("present", fraction), fraction, stage: "present", count: [o.made, all] });
   }
 
   /** One rendered frame without a tick: the first frame behind the play gate. */
@@ -157,7 +163,7 @@ export class Gate {
     try {
       if (run.presentBusy()) {
         // A slow GPU still draws the frames before: pipelines are made meanwhile, and counted.
-        if (waiting.frames && !run.firstFrame) this.#countPipelines(pipelineStats(run.glue));
+        if (waiting.frames && !run.firstFrame) this.#count();
         if (!waiting.again) waiting.again = setTimeout(() => {
           waiting.again = 0;
           this.present();
@@ -170,6 +176,15 @@ export class Gate {
       trace?.frame("gate", start!, answered);
       if (!answered.ok) return run.crash(answered.reason ?? "the engine refused a frame");
       const awaitingFirst = !run.firstFrame;
+      // What the opening scene still waits for beside its pipelines, which only another frame brings nearer.
+      let arriving = false;
+      if (!run.whole) {
+        const o = engine.opening();
+        if (!o.ok) return run.crash(o.reason);
+        run.whole = o.value.whole;
+        // (One for the draws the frame skipped.)
+        arriving = o.value.left > pipelineStats(run.glue).framePending + run.uploadsPending() + 1;
+      }
       run.relay(answered);
       if (awaitingFirst && answered.rendered !== false) {
         // Keep draining budgeted uploads while pipelines compile. Once the queue stalls or
@@ -181,7 +196,7 @@ export class Gate {
           if (!waiting.since) waiting.since = performance.now();
           waiting.frames++;
           const initial = pipelineStats(run.glue);
-          this.#countPipelines(initial);
+          this.#count();
           const poll = () => {
             waiting.again = 0;
             if (run.firstFrame || run.crashed || run.engine !== engine) return;
@@ -189,8 +204,8 @@ export class Gate {
             // A backpressured slice can resume before the last unrelated
             // pipeline settles. Retry once per observed batch of completions.
             const resume = uploads > 0 && now.settled > initial.settled;
-            if (!advance && !resume && now.framePending > 0) {
-              this.#countPipelines(now);
+            if (!advance && !resume && !arriving && now.framePending > 0) {
+              this.#count();
               waiting.again = setTimeout(poll, 50);
             } else this.present();
           };

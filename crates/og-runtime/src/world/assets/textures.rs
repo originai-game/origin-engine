@@ -613,7 +613,13 @@ pub(crate) struct Decoded {
 
 impl Decoded {
     pub(crate) fn preparing(&self) -> bool {
-        !self.pending.is_empty() || !self.arrays_pending.is_empty()
+        self.awaited() > 0 || !self.arrays_pending.is_empty()
+    }
+
+    /// The textures a host or worker still has to answer: each is decoded or
+    /// failed in the end. (An array whose layers failed stays pending.)
+    pub(crate) fn awaited(&self) -> usize {
+        self.pending.len()
     }
 
     /// Removed textures cannot keep their former model or proxy hidden.

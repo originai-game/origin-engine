@@ -642,6 +642,25 @@ impl Reveal {
             .any(|fades| fades.values().any(busy))
     }
 
+    /// Behind a loading screen, where no tick would end a fade: the frames
+    /// draw what is fading in whole. How far a fade is by its ticks, which a
+    /// capture reads and the hash takes, stays as it was. Whether the last
+    /// frame drew less than that.
+    pub(crate) fn open(&mut self) -> bool {
+        let mut less = !self.arrivals.held.is_empty();
+        for fades in [&mut self.entities, &mut self.proxies, &mut self.lights] {
+            for f in fades.values_mut() {
+                less |= f.held.take().is_some() || f.late > -f.ticks;
+                f.late = -f.ticks;
+            }
+        }
+        for fades in [&mut self.arrivals.entities, &mut self.arrivals.proxies] {
+            less |= !fades.is_empty();
+            fades.clear();
+        }
+        less
+    }
+
     /// After a restore without this state's checkpoint: nothing fades, and
     /// the next step sees nothing appear. The settings stay.
     pub(crate) fn forget(&mut self) {

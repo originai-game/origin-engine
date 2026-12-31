@@ -53,7 +53,7 @@ impl RenderBackend for Width {
 }
 
 /// A model of one triangle for each of `count` textures of its own.
-fn write_model(root: &std::path::Path, name: &str, count: u32, options: &str) {
+pub(crate) fn write_model(root: &std::path::Path, name: &str, count: u32, options: &str) {
     let bytes: Vec<u8> = [
         0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0,
     ]
