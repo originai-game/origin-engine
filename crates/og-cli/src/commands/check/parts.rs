@@ -5,7 +5,7 @@
 //! OG9112: a screen's design the skin names that is no PNG of the project.
 
 use super::codes::{NO_BEAT, NO_DESIGN, NO_OPENING, NO_PART};
-use super::icons::{imported, literal, resolve};
+use super::icons::{import_of, imported, literal, resolve};
 use super::{Diagnostic, Path, PathBuf, Report, typescript_path};
 use oxc_allocator::Allocator;
 use oxc_ast::{AstKind, ast::*};
@@ -195,6 +195,20 @@ fn beat<'a>(
     }
 }
 
+/// Where the object starts that a call of `setSkin` gives as the skin.
+fn given_skin<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> Option<u32> {
+    let Expression::Identifier(id) = &call.callee else {
+        return None;
+    };
+    if import_of(id, None, sem)? != ("@origingame/engine/ui", "setSkin") {
+        return None;
+    }
+    match resolve(call.arguments.get(1)?.as_expression()?, sem)? {
+        Expression::ObjectExpression(o) => Some(o.span.start),
+        _ => None,
+    }
+}
+
 /// The name an `Opening` is given, and the parts the `Plate` around it can
 /// have. None through a component that may hold a plate of its own.
 fn opening<'a>(
@@ -269,6 +283,18 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
             let skin = sem.nodes().iter().any(
                 |n| matches!(n.kind(), AstKind::ImportSpecifier(s) if s.imported.name() == "Skin"),
             );
+            // The skins a file gives `setSkin` without the type.
+            let given: Vec<u32> = sem
+                .nodes()
+                .iter()
+                .filter_map(|n| match n.kind() {
+                    AstKind::CallExpression(call) => given_skin(call, sem),
+                    _ => None,
+                })
+                .collect();
+            let of_skin = |node: &AstNode| {
+                skin || matches!(sem.nodes().parent_kind(node.id()), AstKind::ObjectExpression(o) if given.contains(&o.span.start))
+            };
             let mut own = Vec::new();
             let mut found = BTreeMap::new();
             let mut placed = Vec::new();
@@ -278,7 +304,7 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
             for node in sem.nodes().iter() {
                 match node.kind() {
                     AstKind::ObjectProperty(p)
-                        if skin
+                        if of_skin(node)
                             && p.key
                                 .static_name()
                                 .is_some_and(|k| k.as_str() == Some("parts")) =>
@@ -286,7 +312,7 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
                         own.extend(parts(&p.value, sem)?);
                     }
                     AstKind::ObjectProperty(p)
-                        if skin
+                        if of_skin(node)
                             && p.key
                                 .static_name()
                                 .is_some_and(|k| k.as_str() == Some("timelines")) =>
@@ -301,7 +327,7 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
                         });
                     }
                     AstKind::ObjectProperty(p)
-                        if skin
+                        if of_skin(node)
                             && p.key
                                 .static_name()
                                 .is_some_and(|k| k.as_str() == Some("designs")) =>

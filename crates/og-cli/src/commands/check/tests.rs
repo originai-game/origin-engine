@@ -103,6 +103,12 @@ const hud = <><Text part="sign" /><MenuList part={cold() ? "order" : "ordr"} /><
     assert_eq!(raw.lines().count(), 1, "{raw}");
     assert!(raw.starts_with("hud.tsx(4,"), "{raw}");
     assert!(raw.contains("OG9108: the skin has no part `ordr`"), "{raw}");
+    // A skin written where it is given needs no type to be read.
+    let inline = check(
+        "import { setSkin } from '@origingame/engine/ui';
+        export const dress = (world) => setSkin(world, { parts: { order: {}, sign: {} } });",
+    );
+    assert_eq!(inline, raw);
     // Parts taken in from elsewhere are not read, so none can be called missing.
     let open = check(
         "import type { Skin } from '@origingame/engine/ui';
