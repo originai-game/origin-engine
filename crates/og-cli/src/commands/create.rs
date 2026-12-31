@@ -73,7 +73,7 @@ impl Action for CreateAction {
 
     const NAME: &'static str = "create";
     const CLI_PATH: &'static str = "create";
-    const SUMMARY: &'static str = "Create a project with connected menus and a gameplay HUD";
+    const SUMMARY: &'static str = "Create a project that opens in an empty world, with no interface (og brief uiScreen starts the HUD and the menus)";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "dir",

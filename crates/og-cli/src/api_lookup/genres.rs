@@ -173,7 +173,7 @@ pub fn entries(
                     .join(", ")
             );
         }
-        body.push_str("`og create` connects menus and a pause action in the HUD. In `src/ui.tsx`, give `mountUi` what stays on screen by its place in `Hud` (`topStart`, `bottom`) and what the player does as its `actions`: sockets with keys, or buttons under the thumbs on touch. The game chooses its rules and components.\n");
+        body.push_str("`og create` makes a world and no interface. The HUD and the menus start as a picture, `og brief uiScreen \"<the idea of this game's interface>: <each element and its words>\"`: it prints the request for it, which needs no running game, then how the pieces are drawn from it, put together and looked at. What is not seen is the engine's: `defineScreenStack` connects title, play, pause and result and begins a new game, `defineSettings` applies and keeps the player's settings, and `Hud` places what stays on screen (`topStart`, `bottom`) and what the player does (`actions`: sockets with keys, or buttons under the thumbs on touch). The game chooses its rules and components.\n");
         let needs = guide["needs"]
             .as_array()
             .filter(|needs| !needs.is_empty())

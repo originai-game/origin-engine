@@ -69,41 +69,45 @@ fn create_scaffolds_from_an_installed_distribution_and_new_is_rejected() {
     );
     let checked = og().arg("check").arg(dir.join(command)).output().unwrap();
     assert!(checked.status.success(), "{}", text(&checked));
-    // One public creation path exercises the starter UI flow, including
-    // repeated Start Game restores and the first pause after the rewind. A
-    // pad sees no Pause button in play: Start pausing it shows play began,
-    // and Back from the settings opened over the pause returns to it.
-    let run = og()
-                .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
-                .env("OG_RENDERER", "none")
-                .args(["run", dir.join(command).to_str().unwrap(), "--headless", "--json", "--commands",
-                    "wait:0.1;expect:ui:text:=Start Game;wait:0.1;gamepad:a;wait:0.05;gamepad:-;wait:0.55;show:title;wait:0.2;intent:GameCommand:{\"action\":\"start\",\"value\":\"\"};wait:0.6;gamepad:start;wait:0.05;gamepad:-;wait:0.25;expect:ui:text:=Paused;wait:0.1;gamepad:a;wait:0.05;gamepad:-;wait:0.35;gamepad:start;wait:0.05;gamepad:-;wait:0.25;gamepad:down;wait:0.05;gamepad:-;wait:0.15;gamepad:a;wait:0.05;gamepad:-;wait:0.25;expect:ui:text:=Settings;wait:0.1;gamepad:b;wait:0.05;gamepad:-;wait:0.25;expect:ui:text:=Paused;wait:0.1;quit"])
-                .output()
-                .unwrap();
-    assert!(run.status.success(), "{}", text(&run));
-    assert!(text(&run).contains("\"passed\":4"), "{}", text(&run));
+    // A new game puts nothing of the engine's on its screen: it opens in its world.
+    let run = |args: &[&str]| {
+        let out = og()
+            .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+            .env("OG_RENDERER", "none")
+            .args([
+                "run",
+                dir.join(command).to_str().unwrap(),
+                "--headless",
+                "--json",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out));
+        out
+    };
+    let shots = dir.join("shots");
+    run(&[
+        "--out",
+        shots.to_str().unwrap(),
+        "--commands",
+        "wait:0.5;dump_ui:ui.json;wait:0.1;quit",
+    ]);
+    let ui: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(shots.join("ui.json")).unwrap()).unwrap();
+    assert_eq!(ui["elements"], serde_json::json!([]), "{ui}");
     // A local --ticks budget counts executed steps, not the restored
-    // world's clock. Start Game at 1s restores tick 0 in step 61;
-    // after 120 steps the world is at tick 59, not tick 120.
-    let bounded = og()
-        .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
-        .env("OG_RENDERER", "none")
-        .args([
-            "run",
-            dir.join(command).to_str().unwrap(),
-            "--headless",
-            "--json",
-            "--ticks",
-            "120",
-            "--commands",
-            "wait:1;intent:GameCommand:{\"action\":\"start\",\"value\":\"\"};wait:2;quit",
-        ])
-        .output()
-        .unwrap();
-    assert!(bounded.status.success(), "{}", text(&bounded));
+    // world's clock. The restore at 1s returns to tick 0 before step 61;
+    // after 120 steps the world is at tick 60, not tick 120.
+    std::fs::write(
+        dir.join(command).join("src/main.ts"),
+        "import { og } from \"@origingame/engine\";\nexport default og.game({ start(world) { world.saveCheckpoint(\"start\"); }, commands: { again(world) { world.restoreCheckpoint(\"start\"); } } });\n",
+    )
+    .unwrap();
+    let bounded = run(&["--ticks", "120", "--commands", "wait:1;again;wait:2;quit"]);
     let stdout = String::from_utf8_lossy(&bounded.stdout);
     let summary: serde_json::Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
-    assert_eq!(summary["tick"], 59, "{}", text(&bounded));
+    assert_eq!(summary["tick"], 60, "{}", text(&bounded));
     assert_eq!(summary["quit"], false, "{}", text(&bounded));
     let refused = og()
         .current_dir(&dir)

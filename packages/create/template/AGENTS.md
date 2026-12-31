@@ -4,7 +4,7 @@ Edit TypeScript only; never write Rust or touch `.og/`, `cooked/`, `og-out/`, `d
 
 ## Layout & Discovery
 
-- `project.ts` (`defineProject`), `og-project.json`, `content/**/*.ts` (each default-exports one `file.<type>({...})` call, referenced via `ref("base/...")`), `lib/` (what content files share: they import from here and `src/schema/` alone), `assets/`, `src/main.ts`, `src/screens.tsx` (optional routes via `showScreen`), `src/skin.ts` (what every UI piece looks like; the screens hold content and places), `tests/*.og.ts`.
+- `project.ts` (`defineProject`), `og-project.json`, `content/**/*.ts` (each default-exports one `file.<type>({...})` call, referenced via `ref("base/...")`), `lib/` (what content files share: they import from here and `src/schema/` alone), `assets/`, `src/main.ts`, `tests/*.og.ts`.
 - Look up APIs via `og api find <words>`, `og api show <name>` (e.g. `og api show physics`, `og api show file:terrain`, `og api show useRecord`), `og api show <genre> --kind genre`, and `og api list --kind <kind>`.
 
 ## Scenes
@@ -18,15 +18,19 @@ Design each place before writing the first of its models: what the picture shows
 
 ## Interface
 
-Design the HUD and the menus before writing the first of them; `src/skin.ts` starts as a stand-in that looks the same in every new game. The steps are in `og api show Skin`, for ornate and for minimal styles:
+The interface is made for this game: one idea from its world, a face or two for its words, and pieces of its own. It starts as a picture, which needs no running game:
 
-1. Capture a frame of play and have the whole screen drawn over it: `og brief uiScreen` writes the request for an image model. Keep one design a screen, in `design/`, named in the skin's `designs`.
-2. Make its pieces: painted (`og brief uiPart`, `og process cut`), built without an image model (`og api show file:ui-part`), or flat, from classes.
-3. Measure where content goes (`og inspect openings`), write the parts in `src/skin.ts`, and change them until the screen agrees with its design: `og preview ui --screen playing` lays one over the other in `compare-playing.png`. `og inspect ui` names the parts still in the engine's plain look.
+```sh
+og brief uiScreen "<the idea of this game's interface>: <each element and its words>"
+```
+
+It prints the request for an image model, then how the pieces are drawn from the picture, put together and looked at over the running game.
+
+What is not seen is the engine's: `defineScreenStack` connects title, play, pause and result, holds the world under a menu and begins a new game; `defineSettings` applies volume, text size, motion and language and keeps them.
 
 ## Commands
 
-- See what you made by playing it: `og play "ui:activate:#start;go:<entity>;screenshot:there.png"`. The game opens once and stays open, its clock standing between calls, so look at what came back and then say the next steps. Say where to go, not which keys to hold for how long: `go` in `src/main.ts` names who goes and with which action, so write it with the player and its controls; `play` beside it holds the game's own ways to play, such as a fight, or any move of a 2D game, which has no `go`. `og play help` lists the steps; after a change, `og play quit` first, so the next call opens the game anew.
+- See what you made by playing it: `og play "go:<entity>;screenshot:there.png"`. The game opens once and stays open, its clock standing between calls, so look at what came back and then say the next steps. Say where to go, not which keys to hold for how long: `go` in `src/main.ts` names who goes and with which action, so write it with the player and its controls; `play` beside it holds the game's own ways to play, such as a fight, or any move of a 2D game, which has no `go`. `og play help` lists the steps; after a change, `og play quit` first, so the next call opens the game anew.
 - Once it plays as it should, keep it: `og play --save tests/<name>.og.ts` writes everything played since the game was opened as a test, `--save <name>.mp4` as a video: both play the steps again and find their way in a game that changed. To compare a look before and after, `--save <name>.input.json` keeps the input itself, and `og play "replay:<name>.input.json;screenshot:after.png"` gives a game just opened the same, tick by tick. `og explore` searches for what nobody thought to play: each thing it finds is a test to copy into `tests/` and a recording, and it prints the `og play "replay:..."` that shows it.
 - Verify & run: `og check`, `og test`, `og dev`, `og run --headless --commands "..."`, `og probe`, `og build`, `og preview ui`, `og inspect ui`, `og eval`, `og experiment`, `og schema`.
 - Author atomically with `og apply`/`set`/`mv`/`rm`.

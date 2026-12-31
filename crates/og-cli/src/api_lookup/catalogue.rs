@@ -211,7 +211,7 @@ Select HudCounter in the workbench and press the button to increment the count. 
 ```tsx
 {counter}```
 
-To mount it in a fresh `og create` game, import `{{ HudCounter }}` from `"./ui/HudCounter.tsx"` in `src/main.ts` and replace `ui: mountUi,` with `ui: world => mountUi(world, {{ topStart: () => HudCounter({{ initial: 0 }}) }}),`. Run `og check` and `og run .`, then start playing. For other controls use `og api list --kind control` and `og api show Button`."#
+To mount it in a fresh `og create` game, import `{{ mount }}` from `"@origingame/engine/ui"` and `{{ HudCounter }}` from `"./ui/HudCounter.tsx"` in `src/main.ts` and add `ui: (world) => mount(world, HudCounter, {{ initial: 0 }}),`. Run `og check` and `og run .`. A game's own HUD starts with `og brief uiScreen`. For other controls use `og api list --kind control` and `og api show Button`."#
         ),
     ));
     out.push(entry("commands", "import-asset", r#"Bring an asset file into the game with `og apply`'s `importAsset`, whatever it is: a model, texture, sky, heightmap, sound, video, GIF or font.
