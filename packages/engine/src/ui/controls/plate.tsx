@@ -63,8 +63,8 @@ export interface PlateProps extends HostProps {
  * here.
  *
  * ```tsx
- * <Plate part="boss" width={536} class="absolute top-1 self-center">
- *   <Opening name="health"><Progress part="blood" label={name} value={hp()} max={max()} trail /></Opening>
+ * <Plate part="boss" width={width}>
+ *   <Opening name="health"><Progress part="boss-health" label={name} value={hp()} max={max()} trail /></Opening>
  *   <Opening name="name"><Text part="boss-name">{name}</Text></Opening>
  * </Plate>
  * ```

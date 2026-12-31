@@ -80,7 +80,7 @@ export interface BossBarProps {
  * draws it whole, and its openings say where each goes.
  *
  * ```tsx
- * <BossBar part="king" healthPart="blood" width={680} name={t("king.name")} value={hp()} max={max()} trail />
+ * <BossBar part="boss" healthPart="boss-health" width={width} name={name} value={hp()} max={max()} trail />
  * ```
  *
  * Also known as: boss bar, boss health bar, enemy health bar, encounter header, posture bar

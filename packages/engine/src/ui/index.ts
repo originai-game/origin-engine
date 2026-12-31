@@ -342,11 +342,8 @@ export function Portal(props: { layer: UiLayer; class?: string | undefined; chil
  *
  * ```ts
  * setSkin(world, {
- *   theme: { colors: { accent: "#ffc21a" } },
- *   parts: {
- *     order: { class: "h-14 px-9 data-lit:scale-105 transition", frame: ORDER, states: { lit: ORDER_LIT },
- *       pieces: { label: "font-title uppercase text-fg-muted group-data-lit/part:text-fg" } },
- *   },
+ *   theme: { colors: COLORS },
+ *   parts: { order: { class: ORDER_CLASS, frame: ORDER, states: { lit: ORDER_LIT }, pieces: { label: ORDER_LABEL } } },
  * });
  * ```
  */

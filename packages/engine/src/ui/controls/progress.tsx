@@ -47,8 +47,8 @@ const percentOf = (value: number, max: number | undefined) => clampPct(max !== u
  * just lost. A painted frame goes round it as a `Plate`, the bar in its opening.
  *
  * ```tsx
- * <Plate part="vitals" width={340}>
- *   <Opening name="health"><Progress part="blood" label={t("health")} value={hp()} max={max()} trail /></Opening>
+ * <Plate part="frame" width={width}>
+ *   <Opening name="bar"><Progress part="bar" label={label} value={now()} max={max()} trail /></Opening>
  * </Plate>
  * ```
  *
