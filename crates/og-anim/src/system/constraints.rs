@@ -324,7 +324,7 @@ pub(super) fn prepare_foot_lock(
         _ => Vec3::ZERO,
     };
     let away = left.with_y(0.);
-    let astray = away.length() > 0.15 * length || left.y > dt * 0.6;
+    let astray = away.length() > 0.15 * length || left.y > 0.02 * length;
     if astray {
         pivot = None;
     }
@@ -628,8 +628,12 @@ pub(super) fn prepare_foot_lock(
             _ => previous[i],
         };
         let mut sweep = (fixed[i] - last) / dt;
-        if let Lock::Releasing(delta, _) | Lock::TurnRelease(delta, _) = lock {
+        if let Lock::Releasing(delta, t) | Lock::TurnRelease(delta, t) = lock {
             sweep -= delta / fl.release;
+            // A foot left far behind steps home instead of dragging there.
+            let u = t / fl.release;
+            let far = (delta.with_y(0.).length() - 0.15 * length).max(0.);
+            swing_clearance = swing_clearance.max(0.35 * far * 4. * u * (1. - u));
         }
         let fast = (sweep.with_y(0.).length() - fl.max_plant_speed).max(0.);
         swing_clearance = swing_clearance
