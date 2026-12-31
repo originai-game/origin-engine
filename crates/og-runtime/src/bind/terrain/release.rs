@@ -102,7 +102,10 @@ pub(crate) fn refuse(eng: &Engine, i: usize) -> Result<(), String> {
         let world = eng
             .world_ref()
             .map_err(|e| format!("og.terrain.destroy: {e}"))?;
-        match naming(eng, &world, &names(i, collision)) {
+        // The og.Terrain first: the og.Collider beside it may be the engine's.
+        let named = naming(eng, &world, &names(i, false))
+            .or_else(|| naming(eng, &world, &names(i, collision)));
+        match named {
             Some(Naming::Live(record)) => {
                 return Err(format!(
                     "og.terrain.destroy: a {record} still names the terrain or its geometry; despawn or change it first"
