@@ -86,6 +86,13 @@ pub struct Footprint {
 /// of an entity: the nearest ground surface it meets.
 pub type GroundRay<'a> = dyn Fn(Vec3, Vec3, f32, Entity) -> Result<Option<SurfaceHit>> + Sync + 'a;
 
+/// A drawn asset's handle, and whether it is a model or one geometry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Surface {
+    Geometry(u64),
+    Model(u64),
+}
+
 /// The host's environment queries and controller input. Animation owns the
 /// constraints; the assembly layer supplies the other domains' answers.
 pub trait AnimationEnvironment: Send + Sync {
@@ -172,13 +179,12 @@ pub trait AnimationEnvironment: Send + Sync {
     ) -> Option<Vec<Mat4>> {
         None
     }
-    /// What is drawn at and below `held`: the handle of each surface and its
-    /// place in the frame `held`'s own Transform is in.
-    fn held(&self, _ctx: &SystemContext<'_>, _held: Entity) -> Result<Vec<(u64, Mat4)>> {
+    /// What is drawn at and below `held`: each surface and its place in the frame `held`'s own Transform is in.
+    fn held(&self, _ctx: &SystemContext<'_>, _held: Entity) -> Result<Vec<(Surface, Mat4)>> {
         Ok(Vec::new())
     }
     /// The triangles of a surface [`Self::held`] names.
-    fn surface(&self, _handle: u64) -> Option<Vec<[Vec3; 3]>> {
+    fn surface(&self, _of: Surface) -> Option<Vec<[Vec3; 3]>> {
         None
     }
     /// A count that changes whenever [`Self::posed_nodes`] may answer
@@ -444,7 +450,7 @@ type RootMotions = BTreeMap<(u64, u32, u32), Arc<RootMotion>>;
 
 /// What a hand's grip is made from: its skeleton asset, and each thing with
 /// how far the hand closes on it and where its surfaces are.
-type GripKey = (u64, Vec<(f32, Vec<(u64, Mat4)>)>);
+type GripKey = (u64, Vec<(f32, Vec<(Surface, Mat4)>)>);
 
 /// Layer masks as node weights by (graph, layer, skeleton); `None` for a
 /// layer without a mask.
@@ -769,8 +775,8 @@ impl Shared {
         let map = HumanoidMap::detect(asset);
         let bones = twist_bones(asset, &map, &rest);
         let hands = map.hands(&rest);
-        let ease = (hands.each_ref())
-            .map(|h| h.as_ref().map_or(Vec::new(), |h| h.ease(asset, &rest)));
+        let ease =
+            (hands.each_ref()).map(|h| h.as_ref().map_or(Vec::new(), |h| h.ease(asset, &rest)));
         let r = Arc::new(TwistRig {
             bones,
             limits: map.joint_limits(&rest),
@@ -2017,15 +2023,14 @@ fn grips(
                 let mut fingers = None;
                 for (grip, things) in &key.1 {
                     let mut faces = Vec::new();
-                    for (handle, place) in things {
+                    for (surface, place) in things {
                         // One still loading is asked for again.
-                        let Some(surface) = env.surface(*handle) else {
+                        let Some(surface) = env.surface(*surface) else {
                             continue 'hands;
                         };
                         let place = at * *place;
-                        faces.extend(
-                            (surface.iter()).map(|t| t.map(|p| place.transform_point3(p))),
-                        );
+                        faces
+                            .extend((surface.iter()).map(|t| t.map(|p| place.transform_point3(p))));
                     }
                     fingers = hand.closed_on(asset, &rig.rest, &faces, *grip);
                     if fingers.is_some() {

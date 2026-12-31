@@ -278,8 +278,8 @@ fn controller(
         .map(|c| (parent, c)))
 }
 
-/// The triangles of a drawn asset by handle.
-type Triangles = Box<dyn Fn(u64) -> Option<Vec<[glam::Vec3; 3]>> + Send + Sync>;
+/// The triangles of a drawn asset.
+type Triangles = Box<dyn Fn(og_anim::Surface) -> Option<Vec<[glam::Vec3; 3]>> + Send + Sync>;
 
 /// What a hand closes on: the records that draw it, and their surfaces.
 pub struct Surfaces {
@@ -296,36 +296,49 @@ struct Drawn {
 
 /// The surfaces engine `engine_id` draws, for the hands that hold them: an
 /// og.Mesh's geometry, or every part of an og.Model.
-pub(crate) fn surfaces(engine_id: u32, layouts: &BTreeMap<String, crate::host::codec::Layout>) -> Option<Surfaces> {
+pub(crate) fn surfaces(
+    engine_id: u32,
+    layouts: &BTreeMap<String, crate::host::codec::Layout>,
+) -> Option<Surfaces> {
     let layout = |name: &str| layouts.get(name).cloned();
     Some(Surfaces {
         mesh: layout("og.Mesh")?,
         model: layout("og.Model")?,
-        triangles: Box::new(move |h| {
+        triangles: Box::new(move |of| {
             let eng = engine(engine_id).ok()?;
             let rs = eng.render.try_borrow().ok()?;
-            let assets = eng.assets.try_borrow().ok()?;
-            let index = crate::world::assets::index_of(h as f64)?;
             let mut out = Vec::new();
             let mut add = |m: &og_physics::MeshDesc, at: glam::Mat4| {
-                out.extend(m.indices.iter().map(|t| {
-                    t.map(|i| at.transform_point3(m.positions[i as usize]))
-                }));
+                out.extend(
+                    m.indices
+                        .iter()
+                        .map(|t| t.map(|i| at.transform_point3(m.positions[i as usize]))),
+                );
             };
             // A streamed one is held as physics has it, by its stand-in.
             let state = eng.state.try_borrow().ok()?;
-            let mesh = |h: u64, m: Option<og_render::MeshHandle>| {
+            let mesh = |h: u64, m: og_render::MeshHandle| {
                 (state.physics_meshes.get(&h).cloned())
-                    .or_else(|| Some(crate::bind::modules::mesh_of(rs.scene.mesh(m?)?)))
+                    .or_else(|| Some(crate::bind::modules::mesh_of(rs.scene.mesh(m)?)))
             };
-            match &assets.entries.get(index)?.payload {
-                crate::world::assets::Payload::Gltf { geometries, .. } => {
+            let index = |h: u64| crate::world::assets::index_of(h as f64);
+            match of {
+                og_anim::Surface::Geometry(h) => {
+                    let m = *rs.geometries.get(index(h)?)?;
+                    add(&mesh(h, m)?, glam::Mat4::IDENTITY);
+                }
+                og_anim::Surface::Model(h) => {
+                    let assets = eng.assets.try_borrow().ok()?;
+                    let crate::world::assets::Payload::Gltf { geometries, .. } =
+                        &assets.entries.get(index(h)?)?.payload
+                    else {
+                        return None;
+                    };
                     for (i, (m, _, at)) in rs.models.get(&h)?.iter().enumerate() {
                         let own = geometries.get(i).copied().unwrap_or(0);
-                        add(&mesh(own, Some(*m))?, *at);
+                        add(&mesh(own, *m)?, *at);
                     }
                 }
-                _ => add(&mesh(h, rs.geometries.get(index).copied())?, glam::Mat4::IDENTITY),
             }
             Some(out)
         }),
@@ -367,7 +380,7 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         &self,
         ctx: &og_ecs::SystemContext<'_>,
         held: og_ecs::Entity,
-    ) -> og_core::Result<Vec<(u64, glam::Mat4)>> {
+    ) -> og_core::Result<Vec<(og_anim::Surface, glam::Mat4)>> {
         use crate::host::wire::record;
         let mut out = Vec::new();
         let Some(drawn) = &self.1 else {
@@ -379,29 +392,30 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
             let above = (e != held)
                 .then(|| ctx.parent_of(e).and_then(|p| places.get(&p.to_bits())))
                 .flatten();
-            let place = above.copied().unwrap_or_default() * own.map_or_else(Default::default, |t| t.matrix());
+            let place = above.copied().unwrap_or_default()
+                * own.map_or_else(Default::default, |t| t.matrix());
             places.insert(e.to_bits(), place);
             let has = ctx.components_of(e)?;
             if has.contains(&drawn.mesh)
-                && let Ok(m) = (drawn.surfaces.mesh)
-                    .read::<record::Mesh>(&ctx.get_bytes(e, drawn.mesh)?)
+                && let Ok(m) =
+                    (drawn.surfaces.mesh).read::<record::Mesh>(&ctx.get_bytes(e, drawn.mesh)?)
                 && m.visible
             {
-                out.push((m.geometry, place));
+                out.push((og_anim::Surface::Geometry(m.geometry), place));
             }
             if has.contains(&drawn.model)
-                && let Ok(m) = (drawn.surfaces.model)
-                    .read::<record::Model>(&ctx.get_bytes(e, drawn.model)?)
+                && let Ok(m) =
+                    (drawn.surfaces.model).read::<record::Model>(&ctx.get_bytes(e, drawn.model)?)
                 && m.visible
             {
-                out.push((m.asset, place));
+                out.push((og_anim::Surface::Model(m.asset), place));
             }
         }
         Ok(out)
     }
 
-    fn surface(&self, handle: u64) -> Option<Vec<[glam::Vec3; 3]>> {
-        (self.1.as_ref()?.surfaces.triangles)(handle)
+    fn surface(&self, of: og_anim::Surface) -> Option<Vec<[glam::Vec3; 3]>> {
+        (self.1.as_ref()?.surfaces.triangles)(of)
     }
 
     fn body(

@@ -584,7 +584,8 @@ impl Leaf<'_> {
         t: f32,
         out: &mut Pose,
     ) {
-        self.binding.pose(skeleton, self.clip, t, mesh, self.grip, out);
+        self.binding
+            .pose(skeleton, self.clip, t, mesh, self.grip, out);
         // What moves the root of a clip made in place is the body's sway over
         // its feet, not travel: holding it would slide a planted foot.
         if let Some(r) = root.filter(|r| r.mode != ROOT_MOTION_OFF || !self.clip.in_place()) {

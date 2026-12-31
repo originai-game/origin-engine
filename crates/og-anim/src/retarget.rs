@@ -29,18 +29,18 @@ mod hands;
 mod limits;
 mod motion;
 
+pub(crate) use hands::Hand;
 use motion::parent_model;
 pub use motion::{
     FootPlants, PLANT_HEIGHT, PreparedRetarget, RetargetOptions, Retargeted, mirror, mirror_name,
     retarget,
 };
-pub(crate) use hands::Hand;
 pub(crate) use motion::{TwistBone, share_twist, twist_bones};
 
 use crate::asset::{Channel, ChannelPath, ClipAsset, NONE, SkeletonAsset, bind};
 use crate::pose::{Pose, sample};
 use crate::samples::Samples;
-use crate::xform::{Trs, rotation_arc, unit};
+use crate::xform::{Trs, nlerp, rotation_arc, unit};
 use og_core::glam::{Quat, Vec3};
 use og_core::{Error, ErrorKind, Result};
 

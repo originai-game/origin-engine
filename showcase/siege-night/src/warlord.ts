@@ -60,7 +60,8 @@ export function startWarlord(world: World): void {
   must(world.insert(e, og.RigidBody, { kind: "kinematic" }));
   must(world.insert(e, og.Collider, { shape: "capsule", radius: 1.05, height: 2.2, offset: { x: 0, y: 2.15, z: 0 }, layers: LAYER_BODIES }));
   must(world.insert(e, Warlord, {}));
-  const hammer = must(world.instantiate(must(og.load.gltf(world, "base/models/hammer")), { name: "warlord/hammer", parent: e, quaternion: { x: 0.91647, y: -0.25377, z: 0.16329, w: 0.26272 } }));
+  // Its shaft lies across his palm, at the roots of the fingers that close on it.
+  const hammer = must(world.instantiate(must(og.load.gltf(world, "base/models/hammer")), { name: "warlord/hammer", parent: e, position: { x: -0.0434, y: -0.2674, z: 0.2955 }, quaternion: { x: 0.69757, y: -0.54203, z: 0.15745, w: 0.44138 } }));
   must(world.insert(hammer, og.BoneAttachment, { bone: "rightHand", inheritScale: false }));
   // Embers in the broken helm, seen from across the field.
   const glow = must(world.spawn({ name: "warlord/glow", parent: e, position: { x: 0, y: 3.7, z: 1.9 } }));

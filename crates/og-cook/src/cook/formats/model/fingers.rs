@@ -25,6 +25,8 @@ const THUMB: [f64; 3] = [0.18, 0.48, 0.75];
 /// its tip lies at least this far out.
 const STANDS: f64 = 0.07;
 const OUT: f64 = 0.5;
+/// The shortest of the four fingers reaches this much as far as the longest.
+const SHORT: f64 = 0.6;
 
 struct Finger {
     /// Its three joints and its tip.
@@ -65,8 +67,8 @@ impl Skin {
             binds.extend(glam::Mat4::IDENTITY.to_cols_array());
         }
         let mut pieces = Vec::new();
-        let nodes = (src.doc.nodes())
-            .filter(|n| n.skin().is_some_and(|s| s.index() == skin.index()));
+        let nodes =
+            (src.doc.nodes()).filter(|n| n.skin().is_some_and(|s| s.index() == skin.index()));
         let meshes: BTreeMap<usize, gltf::Mesh<'_>> = nodes
             .filter_map(|n| n.mesh())
             .map(|m| (m.index(), m))
@@ -79,9 +81,8 @@ impl Skin {
                 else {
                     continue;
                 };
-                let positions: Vec<DVec3> = positions
-                    .map(|v| glam::Vec3::from(v).as_dvec3())
-                    .collect();
+                let positions: Vec<DVec3> =
+                    positions.map(|v| glam::Vec3::from(v).as_dvec3()).collect();
                 let indices: Vec<u32> = match r.read_indices() {
                     Some(i) => i.into_u32().collect(),
                     None => (0..positions.len() as u32).collect(),
@@ -117,17 +118,18 @@ pub(crate) fn grow(src: &GltfSource) -> Result<Option<(Vec<u8>, Vec<String>)>, S
         buffers: &mut buffers,
         extra: Vec::new(),
     };
-    let leg = |side: &str| {
-        node(&format!("{side}UpperLeg")).map(|n| worlds[n.index()].w_axis.truncate())
-    };
-    let forward = (leg("left").zip(leg("right")))
-        .map_or(DVec3::Z, |(l, r)| (l - r).cross(DVec3::Y).normalize_or(DVec3::Z));
+    let leg =
+        |side: &str| node(&format!("{side}UpperLeg")).map(|n| worlds[n.index()].w_axis.truncate());
+    let forward = (leg("left").zip(leg("right"))).map_or(DVec3::Z, |(l, r)| {
+        (l - r).cross(DVec3::Y).normalize_or(DVec3::Z)
+    });
     let (mut notes, mut grown) = (Vec::new(), false);
     let mut skinned: BTreeMap<usize, Skin> = BTreeMap::new();
     for side in ["left", "right"] {
-        let (Some(hand), Some(elbow)) =
-            (node(&format!("{side}Hand")), node(&format!("{side}LowerArm")))
-        else {
+        let (Some(hand), Some(elbow)) = (
+            node(&format!("{side}Hand")),
+            node(&format!("{side}LowerArm")),
+        ) else {
             continue;
         };
         let named = |f: &&str| node(&format!("{side}{f}")).is_some();
@@ -165,7 +167,8 @@ pub(crate) fn grow(src: &GltfSource) -> Result<Option<(Vec<u8>, Vec<String>)>, S
                 .collect();
         }
         let surface = Surface::new(pieces, at as u16);
-        let Some((fingers, own)) = surface.fingers(wrist, (wrist - from).normalize_or_zero(), forward)
+        let Some((fingers, own)) =
+            surface.fingers(wrist, (wrist - from).normalize_or_zero(), forward)
         else {
             notes.push(format!(
                 "{side}Hand has no finger bones, and no five fingers can be told apart in its mesh: it cannot close on what it holds"
@@ -185,7 +188,10 @@ pub(crate) fn grow(src: &GltfSource) -> Result<Option<(Vec<u8>, Vec<String>)>, S
                     "translation": (local - above).as_vec3().to_array(),
                 }));
                 let n = nodes.len() - 1;
-                match nodes[parent].get_mut("children").and_then(Value::as_array_mut) {
+                match nodes[parent]
+                    .get_mut("children")
+                    .and_then(Value::as_array_mut)
+                {
                     Some(c) => c.push(json!(n)),
                     None => nodes[parent]["children"] = json!([n]),
                 }
@@ -263,9 +269,11 @@ impl PartialOrd for Reach {
 impl Surface {
     fn new(pieces: &[Piece], hand: u16) -> Surface {
         let held = |p: &Piece, v: usize| weight(&p.joints[v], &p.weights[v], hand) >= 0.5;
-        let all = pieces
-            .iter()
-            .flat_map(|p| (0..p.points.len()).filter(|&v| held(p, v)).map(|v| p.points[v]));
+        let all = pieces.iter().flat_map(|p| {
+            (0..p.points.len())
+                .filter(|&v| held(p, v))
+                .map(|v| p.points[v])
+        });
         let (lo, hi) = all.fold((DVec3::MAX, DVec3::MIN), |(a, b), p| (a.min(p), b.max(p)));
         let grain = (hi - lo).max_element().max(1e-9) * 1e-4;
         let mut at: BTreeMap<[i64; 3], u32> = BTreeMap::new();
@@ -311,7 +319,11 @@ impl Surface {
     /// How far each point is over the surface from the wrist's end of the
     /// part that reaches furthest out along `ahead`; infinite off that part.
     fn walked(&self, wrist: DVec3, ahead: DVec3) -> Vec<f64> {
-        let out: Vec<f64> = self.points.iter().map(|p| (*p - wrist).dot(ahead)).collect();
+        let out: Vec<f64> = self
+            .points
+            .iter()
+            .map(|p| (*p - wrist).dot(ahead))
+            .collect();
         let mut far = vec![f64::INFINITY; out.len()];
         let Some(tip) = (0..out.len()).max_by(|&a, &b| out[a].total_cmp(&out[b])) else {
             return far;
@@ -458,6 +470,12 @@ impl Surface {
         let early = |k: usize| web[k] - (lines[k][0] - middle).dot(forward);
         let thumb = (0..5).min_by(|&a, &b| early(a).total_cmp(&early(b)))?;
         let mut row: Vec<usize> = (0..5).filter(|&k| k != thumb).collect();
+        // An end far short of the others is no finger.
+        let long = |k: usize| self.points[tips[k]].distance(wrist);
+        let longest = row.iter().map(|&k| long(k)).fold(0.0, f64::max);
+        if row.iter().any(|&k| long(k) < SHORT * longest) {
+            return None;
+        }
         let base = |k: usize| lines[k][0];
         let across = {
             let middle = row.iter().map(|&k| base(k)).sum::<DVec3>() / 4.0;
@@ -470,7 +488,13 @@ impl Surface {
         for o in own.iter_mut().flatten() {
             *o = sorted.iter().position(|k| k == o).expect("a finger");
         }
-        let fingers = std::array::from_fn(|f| {
+        // Where the fingers leave the palm: all the same way, on one row.
+        let on = (row
+            .iter()
+            .map(|&k| (lines[k][0] - lines[k][1]).normalize_or_zero()))
+        .sum::<DVec3>()
+        .normalize_or_zero();
+        let mut fingers: [Finger; 5] = std::array::from_fn(|f| {
             let line = &lines[sorted[f]];
             let tip = line[line.len() - 1];
             let long = tip.distance(wrist);
@@ -483,7 +507,11 @@ impl Surface {
                     }
                     want -= step;
                 }
-                let on = (line[0] - line[1]).normalize_or_zero();
+                let on = if f == 0 {
+                    (line[0] - line[1]).normalize_or_zero()
+                } else {
+                    on
+                };
                 let home = (wrist - line[0]).normalize_or_zero();
                 line[0] + (on * 0.7 + home * 0.3).normalize_or_zero() * want
             };
@@ -510,6 +538,14 @@ impl Surface {
                 radius: round.iter().sum::<f64>() / round.len().max(1) as f64,
             }
         });
+        let row = |f: usize| f as f64 - 2.5;
+        let middle = fingers[1..].iter().map(|f| f.line[0]).sum::<DVec3>() / 4.0;
+        let step = (1..5).map(|f| fingers[f].line[0] * row(f)).sum::<DVec3>() / 5.0;
+        let out = (middle - wrist).normalize_or_zero();
+        for (f, finger) in fingers.iter_mut().enumerate().skip(1) {
+            let even = middle + step * row(f);
+            finger.line[0] = even + out * (finger.line[0] - even).dot(out);
+        }
         Some((fingers, own))
     }
 
@@ -614,21 +650,4 @@ fn along(line: &[DVec3; 4], p: DVec3) -> (f64, f64) {
         from += long;
     }
     best
-}
-
-#[cfg(test)]
-#[test]
-fn dump_tmp() {
-    let rigs = Default::default();
-    for f in std::env::var("HANDS").unwrap_or_default().split(' ').filter(|f| !f.is_empty()) {
-        let read = |_: &str| -> Result<Vec<u8>, String> { Err("none".into()) };
-        let g = super::load_with(&std::fs::read(f).unwrap(), &read).unwrap();
-        let bytes = super::person::standard(&g, &rigs, None).unwrap().map(|b| b.0);
-        let g = bytes.map_or(g, |b| super::load_with(&b, &read).unwrap());
-        let name = f.rsplit('/').next().unwrap();
-        match grow(&g).unwrap() {
-            Some((b, notes)) => { std::fs::write(format!("/tmp/w/hand/{name}"), b).unwrap(); println!("{name} {notes:?}"); }
-            None => println!("{name} none"),
-        }
-    }
 }
