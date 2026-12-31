@@ -97,6 +97,15 @@ pub(super) fn measure(solid: &Solid, points: &[DVec3], given: &BTreeMap<String, 
     // The legs, from the shins up to where they meet.
     let shin = solid.level(1, low + 0.12 * tall);
     let mut feet: Vec<Blob> = big(&ys[shin].blobs, fine);
+    // What hangs to the ground between them.
+    let mut hems = Vec::new();
+    if feet.len() > 2 {
+        feet = standing(solid, low, tall);
+        let x = feet.iter().map(|b| b.centre.x).sum::<f64>() / feet.len().max(1) as f64;
+        let ground = &ys[..solid.level(1, low + 0.05 * tall)];
+        hems.extend(ground.iter().flat_map(|s| &s.blobs).copied());
+        hems.retain(|b| b.lo[1] < x && x < b.hi[1]);
+    }
     feet.sort_by(|a, b| b.centre.x.total_cmp(&a.centre.x));
     let mut legs: Option<[Chain; 2]> = None;
     let mut crotch = low + 0.47 * tall;
@@ -505,6 +514,7 @@ pub(super) fn measure(solid: &Solid, points: &[DVec3], given: &BTreeMap<String, 
             .filter(|p| {
                 p.y < foot.y
                     && (p.x - middle.x) * sign > 0.0
+                    && !hems.iter().any(|b| b.covers(p, solid.cell))
                     && p.with_y(0.0).distance(foot.with_y(0.0)) < 0.25 * body
             })
             .collect();
@@ -583,6 +593,54 @@ pub(super) fn nearest(blobs: &[Blob], from: &Blob, cell: f64) -> Option<Blob> {
         .filter(|b| b.radius > 0.4 * from.radius && b.radius >= cell)
         .min_by(|a, b| (a.centre.distance(from.centre)).total_cmp(&b.centre.distance(from.centre)))
         .filter(|b| b.centre.distance(from.centre) < 0.8 * from.radius.max(b.radius) + 1.5 * cell)
+}
+
+/// One cross-section of the shins for each foot on the ground, where more
+/// shows at their height than legs: hems and capes end above it or hang
+/// between the feet, and a bare shin's bones and plates are one leg's, told
+/// by the one that goes on highest.
+pub(super) fn standing(solid: &Solid, low: f64, tall: f64) -> Vec<Blob> {
+    let ys = solid.slices(1);
+    let [ground, shin, knee] = [0.05, 0.12, 0.4].map(|h| solid.level(1, low + h * tall));
+    let mut feet = big(&ys[ground].blobs, solid.cell);
+    let across = |pick: fn(f64, f64) -> f64| feet.iter().map(|b| b.centre.x).reduce(pick);
+    let (Some(right), Some(left)) = (across(f64::min), across(f64::max)) else {
+        return feet;
+    };
+    let (middle, half) = ((left + right) / 2.0, (left - right) / 2.0);
+    if feet.len() > 2 {
+        feet.retain(|b| (b.centre.x - middle).abs() > half / 3.0);
+    }
+    let height = |from: &Blob| {
+        let mut at = *from;
+        let up = ys[shin + 1..knee].iter();
+        up.map_while(|slice| {
+            at = nearest(&slice.blobs, &at, solid.cell)?;
+            Some(())
+        })
+        .count()
+    };
+    let shins: Vec<Blob> = (ys[shin].blobs.iter().copied())
+        .filter(|b| b.radius >= solid.cell)
+        .collect();
+    let over = |foot: &Blob, b: &Blob| {
+        let nearer = |f: &Blob| f.centre.distance(b.centre) < foot.centre.distance(b.centre);
+        !feet.iter().any(nearer)
+            // A blob bounds z, then x.
+            && (0..2).all(|k| {
+                let c = [b.centre.x, b.centre.z][k];
+                let [f, r] = [[foot.centre.x, foot.centre.z][k], 0.06 * tall];
+                (c - f).abs() < r.max(foot.hi[1 - k] - foot.lo[1 - k])
+            })
+    };
+    let mut legs = Vec::new();
+    for foot in &feet {
+        let of = shins.iter().filter(|b| over(foot, b));
+        let best =
+            of.max_by(|a, b| (height(a).cmp(&height(b))).then(a.radius.total_cmp(&b.radius)));
+        legs.push(*best.unwrap_or(foot));
+    }
+    legs
 }
 
 /// Which way the feet's low flesh reaches from the shins above it.
