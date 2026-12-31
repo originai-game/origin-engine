@@ -33,6 +33,7 @@ export function callsOf(run: Run): Calls {
   return {
     // A harness's ticks carry the room and the shared world as the page's own frames do: lockstep's inputs and the proposals leave with them.
     advance: (e, [n]) => {
+      run.drive(e);
       const answered = e.advance(Number(n));
       pumpRoom(e);
       pumpShared(e);
@@ -76,6 +77,7 @@ export function callsOf(run: Run): Calls {
     fault: (e, [site]) => run.glue?.og_web_lanes_fault?.(e.id, String(site)) ?? false,
     frame: async (e, [ms]) => {
       run.driven = true;
+      run.drive(e);
       // A scripted frame waits for every pipeline it meets, and on the web a wait compiles on the GPU process's main
       // task, where a cold driver cache outlasted Chrome's watchdog. So before an engine's first scripted frame, display
       // frames that do not tick (frame(0), as the play gate's first frame) start what it draws with on the browser's

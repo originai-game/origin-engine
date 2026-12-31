@@ -69,7 +69,7 @@ fn build(desc: &[u8]) -> std::result::Result<Vec<u8>, String> {
 
 #[derive(Default)]
 pub(crate) struct ModuleState {
-    desk: making::Desk<Buildings>,
+    pub(crate) desk: making::Desk<Buildings>,
     /// The descs of those asked for, by their hash.
     descs: RefCell<BTreeMap<u64, Arc<[u8]>>>,
 }
@@ -89,6 +89,13 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
     making::before_tick(eng, world, &state.desk, KEPT, |key| descs.get(key).cloned());
     let asks = lock(&state.desk.asks);
     descs.retain(|key, _| asks.each.contains_key(key));
+}
+
+/// [`making::ahead`] for the buildings asked for.
+pub(crate) fn ahead(eng: &Engine, before: u32) -> (usize, bool) {
+    let state = &eng.modules.buildings;
+    let descs = state.descs.borrow();
+    making::ahead(&state.desk, before, |key| descs.get(key).cloned())
 }
 
 /// Whether a building asked for is not ready.

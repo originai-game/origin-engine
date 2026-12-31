@@ -131,6 +131,13 @@ export class Run {
     return ready();
   }
 
+  /** A script's clock goes on: the opening takes no ticks beside its own, and the rest of the scene comes in them. */
+  drive(engine: Engine): void {
+    if (this.whole) return;
+    this.whole = true;
+    engine.presentResume();
+  }
+
   /** A gate retry can interleave with a harness waiting on GPU promises. */
   withFrameKind<T>(kind: "prepare" | "scripted", call: () => T): T {
     const set = (name: "prepare" | "scripted" | "display") => {

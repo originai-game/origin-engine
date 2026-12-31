@@ -371,6 +371,47 @@ pub(crate) fn before_tick<T: Making>(
     }
 }
 
+/// Between ticks, behind a loading screen: the requests before `before` are
+/// made ahead of the ticks they are due at, so that none of those waits. How
+/// many are not made yet, and whether the game has any still to take. The
+/// world is as it was.
+pub(crate) fn ahead<T: Making>(
+    desk: &Desk<T>,
+    before: u32,
+    source: impl Fn(&T::Key) -> Option<T::Source>,
+) -> (usize, bool) {
+    let mut coming: Vec<(T::Key, Ask, T::Source)> = (lock(&desk.asks).each.iter())
+        .filter(|(_, a)| a.request < before)
+        .filter_map(|(k, a)| Some((*k, *a, source(k)?)))
+        .collect();
+    coming.sort_by_key(|(_, a, _)| a.request);
+    let mut maker = desk.maker.borrow_mut();
+    let mut left = 0;
+    // The web makes one a call: the page shows how far they are.
+    let mut free = cfg!(target_arch = "wasm32");
+    for (key, ask, source) in &coming {
+        if ask.state != State::Asked {
+            continue;
+        }
+        maker.ask(*key, source);
+        maker.collect();
+        if maker.done.contains_key(key) {
+            continue;
+        }
+        if std::mem::take(&mut free) {
+            let _ = maker.wait(*key, source);
+        } else {
+            left += 1;
+        }
+    }
+    (left, !coming.is_empty())
+}
+
+/// The number the next request gets.
+pub(crate) fn next<T: Making>(desk: &Desk<T>) -> u32 {
+    lock(&desk.asks).next
+}
+
 /// `put` changes the world: now between ticks, as the system returns inside
 /// one.
 pub(crate) fn change(
