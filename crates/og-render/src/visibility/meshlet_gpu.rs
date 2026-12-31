@@ -331,6 +331,9 @@ struct PoolEntry {
 /// [`crate::gpu::ranges::GrowableSlab`]s.
 struct Pools {
     entries: FxHashMap<usize, PoolEntry>,
+    /// The clustered meshes the pools had no room for, by what each was: tried
+    /// again only once a mesh comes, goes or changes.
+    refused: FxHashMap<usize, (Arc<MeshClusters>, u64)>,
     /// Per mesh index: its slot in the mesh table, the most clusters an
     /// instance draws and the most chunks of 64 it has tested.
     slots: FxHashMap<usize, (u32, u32, u32)>,
