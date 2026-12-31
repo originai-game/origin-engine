@@ -731,7 +731,12 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
         lifetime: [0.4 * flight, flight],
         speed: [slowest * speed, 1.2 * speed],
         look: spray(0.0),
-        size: [0.012 * drops_size, 0.036 * drops_size],
+        size: if t.hull() {
+            // As grains of rice they stood apart from the sheet: a spray.
+            [0.004 * drops_size, 0.016 * drops_size]
+        } else {
+            [0.012 * drops_size, 0.036 * drops_size]
+        },
         color: [1.0, 1.0, 1.0, 1.1 * white],
         // The water takes them, not their age.
         color_over_life: ColorCurve::constant([1.0; 4]),
@@ -762,19 +767,19 @@ fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleE
     let size = t.size.max(0.8);
     // Broad ones go before they are too thin to see: they cost the most then.
     let (lasts, spreads, dense) = if t.hull() {
-        (0.7, 1.8, 0.35)
+        (0.85, 2.4, 0.6)
     } else {
         (0.85, 2.2, 0.5)
     };
     let (narrow, curls, stretch) = if t.hull() {
-        (0.08, 0.08, 0.08)
+        (0.1, 0.16, 0.1)
     } else {
         (0.14, 0.25, 0.09)
     };
     ParticleEmitter {
         max_particles: (rate * FLIGHT).ceil() as u32,
         rate,
-        look: spray(0.25),
+        look: spray(if t.hull() { 0.5 } else { 0.25 }),
         lifetime: [0.35 * drops.lifetime[1], lasts * drops.lifetime[1]],
         speed: [0.7 * drops.speed[0], 0.78 * drops.speed[1]],
         size: [narrow * size, 0.36 * size],
