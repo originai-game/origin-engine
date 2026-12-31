@@ -315,6 +315,14 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 .write_buf(GraphBuffer::GiProbes, BufferAccess::StorageReadWrite)
                 .side_effect();
         }
+        FramePass::GrassLight => {
+            let mut b = g.add_pass(key, PassKind::Compute);
+            if has(FramePass::GiProbes) {
+                b.read_buf(GraphBuffer::GiProbes, BufferAccess::StorageRead);
+            }
+            b.write_buf(GraphBuffer::GrassLight, BufferAccess::StorageWrite)
+                .side_effect();
+        }
         FramePass::Reflection(k) => {
             let mut writes = vec![GraphTarget::Reflection(k), GraphTarget::ReflectionDepth(k)];
             if msaa {
@@ -562,6 +570,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             }
             if has(FramePass::GiProbes) {
                 b.read_buf(GraphBuffer::GiProbes, BufferAccess::StorageRead);
+            }
+            if has(FramePass::GrassLight) {
+                b.read_buf(GraphBuffer::GrassLight, BufferAccess::StorageRead);
             }
         }
         FramePass::Glow => {

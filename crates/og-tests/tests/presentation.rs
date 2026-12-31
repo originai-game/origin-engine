@@ -407,6 +407,92 @@ fn a_dusk_does_not_keep_the_day_in_the_screens_bounce() {
     assert!(mean < 16.0, "{mean} levels apart");
 }
 
+/// The mean luma of each 20-pixel block of the 90 frames after the light in
+/// `scene` falls, and of the frame it settles on.
+fn after_the_light_falls(
+    mut scene: RenderScene,
+    light: impl Fn(&mut RenderScene, bool),
+) -> (Vec<Vec<f32>>, Vec<f32>) {
+    let (width, height) = (320, 180);
+    let mut renderer = Renderer::new_blocking(&og_render::RenderDesc {
+        width,
+        height,
+        ..registry::default_desc()
+    })
+    .unwrap();
+    let mut blocks = |scene: &mut RenderScene| {
+        scene.frame.tick += 1;
+        let pixels = draw(&mut renderer, scene, 1).pixels;
+        let mut sums = vec![0.0_f32; 16 * 9];
+        for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % width as usize, i / width as usize);
+            let [r, g, b, _] = p.map(f32::from);
+            sums[y / 20 * 16 + x / 20] += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 400.0;
+        }
+        sums
+    };
+    light(&mut scene, true);
+    for _ in 0..120 {
+        blocks(&mut scene);
+    }
+    light(&mut scene, false);
+    let shown = (0..90).map(|_| blocks(&mut scene)).collect();
+    for _ in 0..400 {
+        blocks(&mut scene);
+    }
+    (shown, blocks(&mut scene))
+}
+
+/// A clock set from noon to night over `scene`: no block of it glows in any
+/// frame after, and its sky, the top row, is never black, as it is where the
+/// meter sees such a glow.
+fn assert_night_falls_at_once(scene: RenderScene) {
+    let (shown, settled) = after_the_light_falls(scene, |s, day| {
+        let up = if day { 0.7 } else { -0.7 };
+        og_tests::stage::light::physical_light_under(s, glam::Vec3::new(0.5, up, 0.5));
+    });
+    for (frame, blocks) in shown.iter().enumerate() {
+        for (at, (now, then)) in blocks.iter().zip(&settled).enumerate() {
+            // A few levels in the dark are no flash.
+            assert!(
+                now + 8.0 < 1.2 * (then + 8.0),
+                "frame {frame}, block {at}: {now} glows over {then}"
+            );
+        }
+        let sky = |b: &[f32]| b[..16].iter().sum::<f32>();
+        assert!(
+            sky(blocks) > 0.6 * sky(&settled),
+            "frame {frame}: a black sky"
+        );
+    }
+}
+
+/// Grass is lit by the probes as this frame left them, not the frame before.
+#[test]
+#[ignore = "requires GPU"]
+fn grass_keeps_none_of_the_day_in_the_first_frame_of_a_night() {
+    let mut scene = RenderScene::new();
+    let ground = scene.add_terrain(og_render::TerrainData::flat(
+        glam::Vec2::splat(64.0),
+        65,
+        65,
+    ));
+    scene.world.terrains.push(og_render::Terrain::new(ground));
+    scene.world.grass.push(og_render::GrassDraw {
+        terrain: 0,
+        grass: Default::default(),
+    });
+    scene.look.post.gi = Some(og_render::GlobalIllumination::default());
+    scene.look.post.ssr = None;
+    scene.frame.quality.ssgi = false;
+    scene.frame.camera = og_render::Camera {
+        position: glam::Vec3::new(0.0, 1.6, 14.0),
+        target: glam::Vec3::new(0.0, 1.0, 0.0),
+        ..Default::default()
+    };
+    assert_night_falls_at_once(scene);
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn settled_gi_survives_a_checkpoint_and_wakes_on_the_first_edit() {

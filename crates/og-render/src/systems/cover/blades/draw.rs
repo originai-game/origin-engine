@@ -4,16 +4,15 @@ use super::*;
 use crate::gpu::bundle::Encode;
 
 impl GrassRenderer {
-    /// Fills this frame's new chunks, lists the blades the view shows,
-    /// writes the draws' arguments and gathers the light grids (before
-    /// every pass that draws them).
+    /// Fills this frame's new chunks, lists the blades the view shows and
+    /// writes the draws' arguments (before every pass that draws them).
     pub(crate) fn encode(
         &mut self,
         encoder: &mut crate::Encoder,
         frame: &GrassFrame,
         terrain_draws: &[impl GroundDraw],
     ) {
-        let Some([sites, evaluate, scan, compact, mark, place, list, light]) =
+        let Some([sites, evaluate, scan, compact, mark, place, list, _]) =
             self.fill.as_ref().and_then(|f| f.ready())
         else {
             return;
@@ -56,23 +55,57 @@ impl GrassRenderer {
                     pass.dispatch_workgroups(field.shown_chunks.div_ceil(64), 1, 1);
                     pass.set_pipeline(list);
                     pass.dispatch_workgroups(field.show_slices, 1, 1);
-                    if field.light_dirty {
-                        pass.set_bind_group(0, &field.light, &[]);
-                        pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
-                        pass.set_pipeline(light);
-                        let groups = f.light.texture().height() / 8;
-                        pass.dispatch_workgroups(groups, groups, 1);
-                    }
                 }
             }
         }
         self.unfilled = false;
-        // Commit `light_key` only after `light` actually dispatched so skipped
-        // or empty-draw frames never mark stale light textures clean.
-        for field in &frame.fields {
-            if !field.draws.is_empty() && field.light_dirty {
-                self.fields[field.slot].light_key = Some(field.light_key);
-            }
+    }
+
+    /// The fields drawn this frame whose light grids are not of the
+    /// irradiance field at `revision`.
+    fn unlit<'a>(
+        &'a self,
+        frame: &'a GrassFrame,
+        revision: u64,
+    ) -> impl Iterator<Item = &'a GrassField> {
+        let gi = !(self.off).contains(crate::pipeline_features::Features::GI);
+        (frame.fields.iter()).filter(move |f| {
+            gi && !f.draws.is_empty()
+                && self.fields[f.slot].light_key.get() != Some((f.light_key, revision))
+        })
+    }
+
+    /// Whether a light grid is to be gathered ([`Self::encode_light`]).
+    pub(crate) fn light_due(&self, frame: &GrassFrame, revision: u64) -> bool {
+        self.unlit(frame, revision).next().is_some()
+    }
+
+    /// Gathers the light grids from the irradiance field, which holds this
+    /// frame's light at `revision`.
+    pub(crate) fn encode_light(
+        &self,
+        encoder: &mut crate::Encoder,
+        frame: &GrassFrame,
+        terrain_draws: &[impl GroundDraw],
+        revision: u64,
+    ) {
+        // A grid keeps its key until it is gathered, so a frame before the
+        // pipeline is ready never marks one done.
+        let Some([.., light]) = self.fill.as_ref().and_then(|f| f.ready()) else {
+            return;
+        };
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("grass light"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(light);
+        for field in self.unlit(frame, revision) {
+            let f = &self.fields[field.slot];
+            pass.set_bind_group(0, &field.light, &[]);
+            pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
+            let groups = f.light.texture().height() / 8;
+            pass.dispatch_workgroups(groups, groups, 1);
+            f.light_key.set(Some((field.light_key, revision)));
         }
     }
 

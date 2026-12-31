@@ -193,6 +193,9 @@ pub enum FramePass {
     /// The probe GI's trace and blend this frame (`gi_probes.rs`): into the
     /// irradiance field, which every lit pass after it reads.
     GiProbes,
+    /// The irradiance field gathered over the grass's ground
+    /// (cover_blades_light.wgsl), which its blades are lit by.
+    GrassLight,
     /// The reflection probes' captures due this frame (`probes.rs`).
     Probes,
     /// The scene mirrored in a water surface (its planar reflection): slot 0 the one material shaders read, slot 1 a
@@ -405,6 +408,7 @@ impl FramePass {
                 | FramePass::GroundHeights
                 | FramePass::LiveSky
                 | FramePass::GiProbes
+                | FramePass::GrassLight
                 | FramePass::Probes
                 | FramePass::View(_)
         )
@@ -489,6 +493,7 @@ impl FramePass {
             FramePass::LiveSky => "live-sky".into(),
             FramePass::Clouds => "clouds".into(),
             FramePass::GiProbes => "gi-probes".into(),
+            FramePass::GrassLight => "grass light".into(),
             FramePass::Probes => "reflection-probes".into(),
             FramePass::Reflection(k) => GraphTarget::Reflection(k).label(),
             FramePass::View(i) => format!("view-{i}"),

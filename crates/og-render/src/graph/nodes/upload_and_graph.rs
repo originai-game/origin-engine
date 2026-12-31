@@ -294,10 +294,10 @@ impl Renderer {
         }
         plans.gi_probes = GiProbesPass::bind(self, &mut frames.gi_probes, ());
         if plans.gi_probes.is_some() {
-            // Stage 5 runs Grass before GiProbes; bumping here ensures frame N+1's
-            // grass.prepare sees the updated probe irradiance without touching frame N.
             self.lights.field.bump();
         }
+        plans.grass_light =
+            GrassLightPass::bind(self, &mut frames.grass_light, &cw.world_frame.grass_frame);
         plans.light_2d = Light2dPass::bind(self, &mut frames.light_2d, scene);
         let Light2dFrame {
             size: lightmap_size,
@@ -350,6 +350,7 @@ impl Renderer {
             pre_graph,
             live_sky: plans.live_sky.is_some(),
             gi_probes: plans.gi_probes.is_some(),
+            grass_light: plans.grass_light.is_some(),
             particles: fx.particle_frame.any_gpu,
             puff_depth: frames.puff_depth.fit.is_some(),
             light_2d: plans.light_2d.is_some(),
