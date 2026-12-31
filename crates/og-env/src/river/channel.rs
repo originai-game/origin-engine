@@ -82,13 +82,16 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
         start = end + 1;
     }
     // A pair of fixed stages would create water at the foot independently
-    // of the lip. Replace both together, only across a resolved fall.
+    // of the lip. Replace both together, only across a resolved fall, and
+    // between reaches whose water runs from end to end: held at its level, a
+    // pool shut in by rock neither fills nor runs dry.
     for i in 1..channels.len() {
         let (before, after) = channels.split_at_mut(i);
         let upper = &mut before[i - 1];
         let lower = &mut after[0];
         if upper.segments.end + 1 != lower.segments.start
             || lower.inlet.is_empty()
+            || upper.segments.start > 0 && upper.inlet.is_empty()
             || upper.outlet.is_empty()
         {
             continue;
@@ -223,6 +226,7 @@ impl Channel {
         let mut outlet = Vec::new();
         let mut walls = Vec::new();
         let mut held = vec![false; mesh.len()];
+        let mut ends_in = Vec::new();
         let mut within = Vec::new();
         let mut back = Vec::new();
         let mut speed = 0.0_f32;
@@ -273,6 +277,7 @@ impl Channel {
                 }
             } else if river.along[b] - water.along < f64::from(size) {
                 *held = true;
+                ends_in.push(i);
                 if resolved {
                     outlet.push((i, water.across));
                 }
@@ -366,12 +371,17 @@ impl Channel {
         } else if source {
             rises[0][0] += river.flows[a].unwrap_or(0.0);
         }
-        // Not in a hollow the ground cuts off from the river: what rose there
-        // would have no way out.
+        // Neither that nor what falls in goes to water the ground cuts off from
+        // the reach's end: with no way out it would rise for ever.
         let faces = mesh.faces(&parts, &open);
         let body = bodies(cells.len(), &faces);
+        let mut leads = vec![false; cells.len()];
+        for i in ends_in {
+            leads[body[i]] = true;
+        }
+        inlet.retain(|&(i, _)| leads[body[i]]);
         let mut areas = vec![0.0f32; cells.len()];
-        for (i, &body) in body.iter().enumerate() {
+        for (i, &body) in body.iter().enumerate().filter(|(_, body)| leads[**body]) {
             areas[body] += area(i);
         }
         let mut widest = vec![0.0f32; count];
@@ -380,7 +390,10 @@ impl Channel {
             *widest = widest.max(areas[body]);
         }
         let runs = |i: usize| {
-            cells[i].depth > 0.0 && !held[i] && areas[body[i]] == widest[stretch[within[i] - a]]
+            cells[i].depth > 0.0
+                && !held[i]
+                && leads[body[i]]
+                && areas[body[i]] == widest[stretch[within[i] - a]]
         };
         for i in (0..cells.len()).filter(|&i| runs(i)) {
             rises[stretch[within[i] - a]][1] += area(i);
@@ -1246,6 +1259,59 @@ fn water_does_not_rise_in_a_hollow_cut_off_from_the_river() {
         let [stream, hollow] = [0., 3.4].map(|z| river.at(Vec2::new(x, z)).unwrap());
         assert!(stream.velocity.x > 0.1, "{x}: {stream:?}");
         assert!(hollow.level < 0.1 - 0.02 * x, "{x}: {hollow:?}");
+    }
+}
+
+/// What a reach is given goes to the water that runs on out of it: not to a
+/// hollow beside the pool a fall lands in, which only ever filled, nor to a
+/// pool or a spring that rock shuts in all round.
+#[test]
+fn no_water_rises_for_ever_where_it_has_no_way_out() {
+    use super::Station;
+    let stations = [
+        (0., 5.),
+        (20., 5.),
+        (21., 0.),
+        (50., 0.),
+        (51., -5.),
+        (75., -5.),
+    ]
+    .map(|(x, y)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 8.,
+        depth: 1.,
+        speed: 1.5,
+        white: 0.,
+        flow: Some(4.),
+    });
+    let hollow = |p: Vec3| (21.0..27.).contains(&p.x) && p.z > 1.5 && (p.z < 2.3 || p.x > 26.2);
+    let shut = |p: Vec3| (34.0..36.).contains(&p.x);
+    let spring = |p: Vec3| (9.0..11.).contains(&p.x);
+    let rocks: [&dyn Fn(Vec3) -> bool; 3] = [&hollow, &shut, &spring];
+    for (rock, runs_on) in rocks.into_iter().zip([true, false, true]) {
+        let bed = |p: Vec3| p.y + if rock(p) { 1. } else { -1. };
+        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+        let mut stood = [f32::NEG_INFINITY; 2];
+        for high in &mut stood {
+            for _ in 0..5400 {
+                river.advance(1. / 60.);
+            }
+            for (x, z) in [(4., 0.), (22.5, 3.), (24.5, 3.2), (23., 0.), (30., 0.)] {
+                let (reach, start) = if x < 20. { (0..1, 5.) } else { (2..3, 0.) };
+                let water = river.on_reach(Vec2::new(x, z), reach).unwrap();
+                *high = high.max(water.level - start);
+            }
+        }
+        let [before, after] = stood;
+        assert!(
+            after < 0.5 && after - before < 0.02,
+            "{before} then {after}"
+        );
+        assert_eq!(river.resolves(1), runs_on);
+        if runs_on {
+            let (now, _) = river.outflow(3).unwrap();
+            assert!((now / 4. - 1.).abs() < 0.1, "{now}");
+        }
     }
 }
 
