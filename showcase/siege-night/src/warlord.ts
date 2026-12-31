@@ -34,6 +34,8 @@ export const enum Act { Move, Sweep, Slam, Roar, Reel, Fall, Wind, Charge }
 const SWEEP = { land: 60, end: 112, reach: 5.6, cone: -0.1, damage: 28 } as const;
 const SLAM = { land: 90, end: 130, ahead: 3.4, radius: 4.6, damage: 46 } as const;
 const CHARGE = { wind: 50, ticks: 130, radius: 2.4, damage: 36 } as const;
+/** How his hand turns the hammer where the moves do not: its head down on the ground as he stands, and clear of it as he swings it back for the slam. */
+const WRIST = { rest: { x: 0.5653, y: 0.0945, z: -0.2244, w: 0.7881 }, raise: { x: -0.7055, y: -0.6699, z: -0.2253, w: 0.0534 } } as const;
 const RING = { speed: 13, reach: 17, width: 1.1, damage: 24 } as const;
 const ROAR_TICKS = 150;
 const REEL_TICKS = 170;
@@ -60,8 +62,12 @@ export function startWarlord(world: World): void {
   must(world.insert(e, og.RigidBody, { kind: "kinematic" }));
   must(world.insert(e, og.Collider, { shape: "capsule", radius: 1.05, height: 2.2, offset: { x: 0, y: 2.15, z: 0 }, layers: LAYER_BODIES }));
   must(world.insert(e, Warlord, {}));
-  const hammer = must(world.instantiate(must(og.load.gltf(world, "base/models/hammer")), { name: "warlord/hammer", parent: e, quaternion: { x: 0.91647, y: -0.25377, z: 0.16329, w: 0.26272 } }));
+  // Its shaft lies across his palm, at the roots of the fingers that close on it, turned so the slam brings the head down before him.
+  const hammer = must(world.instantiate(must(og.load.gltf(world, "base/models/hammer")), { name: "warlord/hammer", parent: e, position: { x: -0.509, y: 0.017, z: 0.7342 }, quaternion: { x: 0.05566, y: 0.50967, z: 0.54199, w: 0.66587 } }));
   must(world.insert(hammer, og.BoneAttachment, { bone: "rightHand", inheritScale: false }));
+  for (const [name, targetQuaternion] of Object.entries(WRIST)) {
+    must(world.insert(must(world.spawn({ name: `warlord/${name}`, parent: e, bare: true })), og.IkChain, { skeleton: e, bone: "rightHand", space: "model", weight: 0, targetQuaternion, rotationWeight: 0 }));
+  }
   // Embers in the broken helm, seen from across the field.
   const glow = must(world.spawn({ name: "warlord/glow", parent: e, position: { x: 0, y: 3.7, z: 1.9 } }));
   must(world.insert(glow, og.PointLight, { color: { r: 1, g: 0.34, b: 0.08 }, intensity: 8, distance: 9, radius: 0.5, mobility: "movable" }));
@@ -87,7 +93,7 @@ export const Bellbreaker = defineSystem(
   {
     reads: [Blow, og.Time],
     writes: [Warlord, Stand, Horde, Rampart, og.Transform, og.AnimationGraph, og.Camera, og.Destruction, og.Damaged, og.Parried, og.PoiseBroken, og.Died],
-    access: { write: [Captain_, og.Vfx, og.PointLight, og.Parent, og.Mesh, og.Destructible, og.Chunk, og.Collider, og.Health, og.Hurt, og.Guard] },
+    access: { write: [Captain_, og.IkChain, og.Vfx, og.PointLight, og.Parent, og.Mesh, og.Destructible, og.Chunk, og.Collider, og.Health, og.Hurt, og.Guard] },
     after: ["Waves", "Siegecraft"], state: "session", value: "playing",
   },
   (_q, time, world) => {
@@ -256,6 +262,11 @@ export const Bellbreaker = defineSystem(
 
     const action = w.act === Act.Wind ? Act.Roar : w.act === Act.Charge ? Act.Move : w.act;
     must(og.anim.setParams(world, e, { speed: w.speed, action }));
+    const rest = world.find("warlord/rest")!, had = must(world.get(rest, og.IkChain)).rotationWeight;
+    const stands = action === Act.Move ? Math.max(0, 1 - w.speed / WARLORD.walk) : 0;
+    must(world.set(rest, og.IkChain, { rotationWeight: had + (stands - had) * (1 - math.exp(-7 * dt)) }));
+    const back = w.act === Act.Slam ? Math.max(0, 1 - Math.abs(tick - w.since - 36) / 20) : 0;
+    must(world.set(world.find("warlord/raise")!, og.IkChain, { rotationWeight: back * back * (3 - 2 * back) }));
     must(world.set(e, og.Transform, { position: { x, y: groundHeight(x, z), z }, quaternion: og.transform.fromHeading(w.heading) }));
     must(world.set(world.find("warlord/glow")!, og.PointLight, { intensity: w.act === Act.Fall ? 0 : w.enraged ? 26 : 8 }));
     must(world.set(e, Warlord, w));

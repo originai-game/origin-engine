@@ -32,9 +32,10 @@ export default file.animgraph({
         { motion: "run", threshold: 11 },
       ],
     },
-    // The hammer falls at 1.00 s of Attack and 1.50 s of Heavy_Hammer_Swing: src/warlord.ts lands each there.
-    sweep: { kind: "clip", clip: "sweep", looping: false },
-    slam: { kind: "clip", clip: "slam", looping: false },
+    // The hammer's head comes round before him at 1.08 s of Attack and meets the ground at 1.68 s of
+    // Heavy_Hammer_Swing: at these speeds, at 1.00 s and 1.50 s, where src/warlord.ts lands each.
+    sweep: { kind: "clip", clip: "sweep", looping: false, speed: 1.08 },
+    slam: { kind: "clip", clip: "slam", looping: false, speed: 1.12 },
     roar: { kind: "clip", clip: "roar", looping: false },
     reel: { kind: "clip", clip: "reel", looping: false, speed: 0.7 },
     fall: { kind: "clip", clip: "fall", looping: false, speed: 0.7 },
