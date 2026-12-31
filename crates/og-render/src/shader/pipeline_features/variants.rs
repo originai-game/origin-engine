@@ -366,7 +366,7 @@ impl<C: Cell> Variants<C> {
             // One no pass is about to draw with is not [`Variants::drawn`].
             used: Shared::new(match priority {
                 Priority::Frame => now(),
-                Priority::Background => now().saturating_sub(2),
+                Priority::Background | Priority::Spare => now().saturating_sub(2),
             }),
         });
         slot.get()

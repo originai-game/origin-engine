@@ -113,6 +113,22 @@ fn background_jobs_submitted_after_release_run_without_stalling() {
 }
 
 #[test]
+fn spare_jobs_run_behind_background_ones_asked_for_later() {
+    let (pool, guard) = PipelinePool::new(1);
+    let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut kept = Vec::new();
+    for (priority, name) in [(Priority::Spare, "spare"), (Priority::Background, "asked")] {
+        let order = Arc::clone(&order);
+        kept.push(pool.submit_fn(priority, move || order.lock().unwrap().push(name)));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(order.lock().unwrap().is_empty(), "ran before the release");
+    pool.settle();
+    assert_eq!(*order.lock().unwrap(), ["asked", "spare"]);
+    guard.shutdown();
+}
+
+#[test]
 fn dropping_original_ticket_does_not_cancel_or_deadlock_clone() {
     let (pool, guard) = PipelinePool::new(1);
     let ran = Arc::new(AtomicU32::new(0));

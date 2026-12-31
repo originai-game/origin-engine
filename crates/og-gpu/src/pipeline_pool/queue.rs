@@ -1,4 +1,4 @@
-//! Pure-Rust priority queue with `Frame` > `Background` > `Held` ordering and
+//! Pure-Rust priority queue with `Frame` > `Background` > `Spare` ordering, the last two held until released, and
 //! bounded in-flight concurrency, used by the `wasm32` pipeline scheduler and
 //! tested natively.
 
@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 pub(crate) struct PriorityQueue<T> {
     frame: VecDeque<(u64, T)>,
     background: VecDeque<(u64, T)>,
+    spare: VecDeque<(u64, T)>,
     held: Vec<(u64, T)>,
     background_released: bool,
     in_flight_frame: usize,
@@ -21,6 +22,7 @@ impl<T> PriorityQueue<T> {
         Self {
             frame: VecDeque::new(),
             background: VecDeque::new(),
+            spare: VecDeque::new(),
             held: Vec::new(),
             background_released: false,
             in_flight_frame: 0,
@@ -58,18 +60,23 @@ impl<T> PriorityQueue<T> {
                     false
                 }
             }
+            Priority::Spare => {
+                self.spare.push_back((id, item));
+                self.background_released
+            }
         }
     }
 
     /// Moves all held background items into the active background queue and
     /// returns how many items became active.
     pub(crate) fn release_background(&mut self) -> usize {
-        self.background_released = true;
+        let spare = match std::mem::replace(&mut self.background_released, true) {
+            true => 0,
+            false => self.spare.len(),
+        };
         let moved = self.held.len();
-        if moved > 0 {
-            self.background.extend(self.held.drain(..));
-        }
-        moved
+        self.background.extend(self.held.drain(..));
+        moved + spare
     }
 
     /// Returns whether a newly promoted job was held. Repeated frame
@@ -85,6 +92,11 @@ impl<T> PriorityQueue<T> {
             self.frame.push_front((id, item));
             return Some(false);
         }
+        if let Some(i) = self.spare.iter().position(|(j, _)| *j == id) {
+            let item = self.spare.remove(i)?.1;
+            self.frame.push_front((id, item));
+            return Some(!self.background_released);
+        }
         None
     }
 
@@ -97,6 +109,9 @@ impl<T> PriorityQueue<T> {
         }
         if let Some(i) = self.background.iter().position(|(j, _)| *j == id) {
             return Some((true, self.background.remove(i)?.1));
+        }
+        if let Some(i) = self.spare.iter().position(|(j, _)| *j == id) {
+            return Some((self.background_released, self.spare.remove(i)?.1));
         }
         if let Some(i) = self.frame.iter().position(|(j, _)| *j == id) {
             return Some((true, self.frame.remove(i)?.1));
@@ -125,7 +140,7 @@ impl<T> PriorityQueue<T> {
             return Some((id, Priority::Frame, item));
         }
         if (self.max_in_flight <= 1 || self.in_flight_background + 1 < self.max_in_flight)
-            && let Some((id, item)) = self.background.pop_front()
+            && let Some((id, item)) = self.pop_background()
         {
             self.in_flight_background += 1;
             return Some((id, Priority::Background, item));
@@ -133,11 +148,20 @@ impl<T> PriorityQueue<T> {
         None
     }
 
+    /// The next item no frame waits for.
+    fn pop_background(&mut self) -> Option<(u64, T)> {
+        let item = self.background.pop_front();
+        match self.background_released {
+            true => item.or_else(|| self.spare.pop_front()),
+            false => item,
+        }
+    }
+
     /// Marks one dispatched item of `priority` finished.
     pub(crate) fn finish(&mut self, priority: Priority) {
         match priority {
             Priority::Frame => self.in_flight_frame = self.in_flight_frame.saturating_sub(1),
-            Priority::Background => {
+            Priority::Background | Priority::Spare => {
                 self.in_flight_background = self.in_flight_background.saturating_sub(1)
             }
         }
@@ -194,6 +218,24 @@ mod tests {
         assert_eq!(q.pop_next(), Some((b2, Priority::Background, "bg-2")));
         q.finish(Priority::Background);
         assert!(q.pop_next().is_none());
+    }
+
+    #[test]
+    fn spare_work_waits_for_the_release_and_for_what_is_asked_after_it() {
+        let mut q = PriorityQueue::new(1);
+        let [s1, s2, b1] = [(); 3].map(|()| q.alloc_id());
+        assert!(!q.push(s1, Priority::Spare, "s1"));
+        assert!(!q.push(s2, Priority::Spare, "s2"));
+        assert!(q.pop_next().is_none());
+        assert_eq!(q.release_background(), 2);
+        q.push(b1, Priority::Background, "b1");
+        assert_eq!(q.pop_next(), Some((b1, Priority::Background, "b1")));
+        q.finish(Priority::Background);
+        // A frame that comes to need one takes it out of its turn.
+        assert_eq!(q.promote(s2), Some(false));
+        assert_eq!(q.pop_next(), Some((s2, Priority::Frame, "s2")));
+        q.finish(Priority::Frame);
+        assert_eq!(q.pop_next(), Some((s1, Priority::Background, "s1")));
     }
 
     #[test]

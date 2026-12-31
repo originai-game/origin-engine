@@ -351,30 +351,12 @@ impl Renderer {
     /// Whether a batch pipeline started for this frame's features is not
     /// made yet, without waiting for any. A pass waits for the pipeline of
     /// a batch it draws, so at the end of a frame only those made ahead
-    /// ([`Renderer::ensure_ahead`]) can still compile. A material shader's
-    /// pipeline is long to make, and where the main pass draws over the
-    /// prepass the one that writes is a mirror's, a view's or a probe's: with
-    /// none of them drawn, nothing waits for it.
+    /// ([`Renderer::ensure_ahead`]) can still compile. One this frame's
+    /// passes do not draw with ([`Priority::Spare`]: a material shader's for
+    /// a mirror, a view or a probe) counts only with one of those drawn.
     pub(crate) fn pipelines_compiling(&self) -> bool {
         let f = self.frame_features;
         let secondary = self.rw.instances.secondary;
-        let hooks = &self.rw.cache.hook_pipelines;
-        let physical_hooks = &self.rw.cache.physical_hook_pipelines;
-        let over = |(faces, blend, skinned, _): PbrKey| (faces, blend, skinned, Cut::Over);
-        let hooked = (hooks.iter())
-            .filter(|&(&(sh, key, filter, own), _)| {
-                secondary
-                    || key.3 == Cut::Over
-                    || !hooks.contains_key(&(sh, over(key), filter, own))
-            })
-            .map(|(_, p)| p);
-        let physical_hooked = (physical_hooks.iter())
-            .filter(|&(&(sh, key, filter, coat, own, diffused), _)| {
-                secondary
-                    || key.3 == Cut::Over
-                    || !physical_hooks.contains_key(&(sh, over(key), filter, coat, own, diffused))
-            })
-            .map(|(_, p)| p);
         let varying = self
             .lit
             .lean_pipelines
@@ -388,10 +370,10 @@ impl Renderer {
             .chain(self.lit.array_maps.iter().flat_map(|a| a.prepass.values()))
             .any(|v| v.compiling(f));
         let array = self.lit.array_maps.iter();
-        let once = hooked
-            .chain(physical_hooked)
+        let once = (self.rw.cache.hook_pipelines.values())
+            .chain(self.rw.cache.physical_hook_pipelines.values())
             .chain(array.clone().flat_map(|a| a.lit.values()))
-            .any(|p| p.asked() && p.poll().is_none());
+            .any(|p| p.asked() && p.poll().is_none() && (secondary || !p.spare()));
         let shadows = (self.shadows.shadow_pipelines.values())
             .chain(self.shadows.compact_shadow_pipelines.values())
             .chain(self.rw.cache.hook_shadow_pipelines.values())
@@ -624,7 +606,9 @@ impl Renderer {
                 }
             };
             // Each is asked for here, ahead of the pass that first sets it
-            // (gpu/deferred.rs).
+            // (gpu/deferred.rs). A material shader's takes seconds to make:
+            // one nothing draws with keeps none of what fades in waiting.
+            let priority = if later { Priority::Spare } else { priority };
             let p = deferred(&self.device, priority, move || match job() {
                 Made::Desc(desc) => desc,
             });

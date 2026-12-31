@@ -44,6 +44,10 @@ pub enum Priority {
     /// Speculative pre-compilation held until the second frame submits
     /// ([`PipelinePool::release_background`]).
     Background,
+    /// What nothing drawn asks for, held as long: compiled when no
+    /// `Background` job is left, and never waited for
+    /// ([`Deferred::spare`](crate::deferred::Deferred::spare)).
+    Spare,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -171,6 +175,7 @@ const MAX_BACKGROUND: usize = 6;
 struct Queues {
     frame: VecDeque<(u64, Job)>,
     background: VecDeque<(u64, Job)>,
+    spare: VecDeque<(u64, Job)>,
     held: Vec<(u64, Job)>,
     next_id: u64,
     running: usize,
@@ -186,8 +191,18 @@ impl Queues {
     fn idle(&self) -> bool {
         self.frame.is_empty()
             && self.background.is_empty()
+            && self.spare.is_empty()
             && self.held.is_empty()
             && self.running == 0
+    }
+
+    /// The next job a frame does not wait for.
+    fn next_background(&mut self) -> Option<(u64, Job)> {
+        let job = self.background.pop_front();
+        match self.background_released {
+            true => job.or_else(|| self.spare.pop_front()),
+            false => job,
+        }
     }
 }
 
@@ -292,6 +307,7 @@ impl ShutdownGuard {
             let mut cancelled = Vec::new();
             cancelled.extend(q.frame.drain(..));
             cancelled.extend(q.background.drain(..));
+            cancelled.extend(q.spare.drain(..));
             cancelled.append(&mut q.held);
             self.inner.work_cv.notify_all();
             cancelled
@@ -389,6 +405,10 @@ impl PipelinePool {
                 } else {
                     q.held.push((id, job));
                 }
+            }
+            Priority::Spare => {
+                q.spare.push_back((id, job));
+                self.inner.work_cv.notify_one();
             }
         }
     }
@@ -833,13 +853,14 @@ impl PipelinePool {
         self.inner.ticket_for(slot, id)
     }
 
-    /// Releases held `Priority::Background` jobs into the background queue.
+    /// Releases held `Priority::Background` jobs into the background queue,
+    /// and the `Priority::Spare` ones behind them.
     pub fn release_background(&self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let mut q = self.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
-            q.background_released = true;
-            if q.held.is_empty() {
+            let first = !std::mem::replace(&mut q.background_released, true);
+            if q.held.is_empty() && !(first && !q.spare.is_empty()) {
                 return;
             }
             let held = std::mem::take(&mut q.held);
@@ -885,7 +906,7 @@ fn worker_loop(pool: Arc<PoolInner>) {
                     break (job, 0);
                 }
                 if q.running_background < MAX_BACKGROUND
-                    && let Some((_, job)) = q.background.pop_front()
+                    && let Some((_, job)) = q.next_background()
                 {
                     q.running += 1;
                     q.running_background += 1;
@@ -914,6 +935,8 @@ fn promote_job(pool: &PoolInner, id: u64, waited: bool) {
         Some(q.held.remove(i).1)
     } else if let Some(i) = q.background.iter().position(|(j, _)| *j == id) {
         q.background.remove(i).map(|(_, job)| job)
+    } else if let Some(i) = q.spare.iter().position(|(j, _)| *j == id) {
+        q.spare.remove(i).map(|(_, job)| job)
     } else if waited {
         q.frame
             .iter()
@@ -937,6 +960,8 @@ fn cancel_job(pool: &PoolInner, id: u64) -> bool {
             Some(q.held.remove(i).1)
         } else if let Some(i) = q.background.iter().position(|(j, _)| *j == id) {
             q.background.remove(i).map(|(_, job)| job)
+        } else if let Some(i) = q.spare.iter().position(|(j, _)| *j == id) {
+            q.spare.remove(i).map(|(_, job)| job)
         } else {
             q.frame
                 .iter()

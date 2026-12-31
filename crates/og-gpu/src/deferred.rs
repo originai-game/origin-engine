@@ -323,6 +323,7 @@ pub struct Deferred<T> {
     value: OnceCell<T>,
     ticket: OnceCell<PipelineTicket<T>>,
     make: Cell<Option<Make<T>>>,
+    spare: Cell<bool>,
 }
 
 impl<T> Deferred<T> {
@@ -331,6 +332,7 @@ impl<T> Deferred<T> {
             value: OnceCell::new(),
             ticket: OnceCell::new(),
             make: Cell::new(Some(make)),
+            spare: Cell::new(false),
         }
     }
 
@@ -348,6 +350,11 @@ impl<T> Deferred<T> {
     /// Wraps an already-submitted [`PipelineTicket`] directly.
     pub fn from_ticket(ticket: PipelineTicket<T>) -> Deferred<T> {
         Deferred::with(Make::Ticket(ticket))
+    }
+
+    /// Whether it was only ever asked for at [`Priority::Spare`].
+    pub fn spare(&self) -> bool {
+        self.spare.get()
     }
 
     pub fn asked(&self) -> bool {
@@ -464,6 +471,8 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
         if self.value.get().is_some() || frame(|f| f.unstarted) {
             return;
         }
+        let spare = priority == Priority::Spare;
+        self.spare.set(spare && (self.spare() || !self.asked()));
         if let Some(ticket) = self.ticket.get() {
             if priority == Priority::Frame {
                 ticket.promote();
