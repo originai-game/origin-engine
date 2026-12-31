@@ -229,6 +229,67 @@ fn a_terrain_preview_that_fails_removes_the_one_before() {
     assert!(!report("dale").exists());
 }
 
+/// A ledge across two valleys, the ground draining to one enough for a river
+/// and to the other not: the preview says where water falls, and what the
+/// other lacks. Its river starts below the ledge, which stays dry.
+#[test]
+fn a_terrain_preview_says_where_water_falls_and_where_it_does_not() {
+    let root = TempDir::new("og-terrain-waters");
+    let source = "import {file} from '@origingame/engine/author';
+const heights = Array.from({length: 65 * 129}, (_, i) => {
+  const x = (i % 65) * 2 - 64, z = Math.floor(i / 65) * 2 - 128;
+  return (z < 0 ? 30 : 10) - 0.05 * z + 0.3 * Math.min(Math.abs(x + 20), Math.abs(x - 40));
+});
+export default file.terrain({source:{kind:'heightfield',field:{columns:65,rows:129,heights}},
+  generate:{columns:65,rows:129,size:{x:128,y:256},stages:[{kind:'water',source:8000}]}});";
+    for (file, text) in [
+        ("og-project.json", r#"{"engine":"0.9.0"}"#),
+        ("src/main.ts", "export default {};"),
+        (
+            "project.ts",
+            "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'t',id:'t',entry:'src/main.ts'});",
+        ),
+        ("content/dale.ts", source),
+    ] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let out = og()
+        .args(["preview", "terrain", "base/dale"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let printed = text(&out);
+    assert!(printed.contains("fall at x"), "{printed}");
+    assert!(printed.contains("no water falls at x 40"), "{printed}");
+    let report = root.join("og-out/gen-preview/base_dale/preview.json");
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap();
+    let number = |v: &serde_json::Value| v.as_f64().unwrap();
+    let falls: Vec<_> = (report["rivers"].as_array().unwrap().iter())
+        .flat_map(|r| r["falls"].as_array().unwrap())
+        .filter(|f| number(&f["drop"]) > 10.0)
+        .collect();
+    let [fall] = falls[..] else {
+        panic!("one high fall: {}", report["rivers"]);
+    };
+    assert!((number(&fall["at"][0]) + 20.0).abs() < 4.0, "{fall}");
+    assert!(number(&fall["at"][1]).abs() < 6.0, "{fall}");
+    assert!(number(&fall["width"]) >= 2.5, "{fall}");
+    // The valley's 54 m by the 126 above the ledge, less what runs over the
+    // ledge beside its floor.
+    let [dry] = &report["dryLedges"].as_array().unwrap()[..] else {
+        panic!("one dry ledge: {}", report["dryLedges"]);
+    };
+    assert_eq!(number(&dry["at"][0]), 40.0, "{dry}");
+    assert!(number(&dry["at"][1]).abs() < 3.0, "{dry}");
+    assert!((number(&dry["drop"]) - 20.0).abs() < 0.5, "{dry}");
+    assert!((6300.0..6900.0).contains(&number(&dry["drains"])), "{dry}");
+    assert_eq!(number(&dry["source"]), 8000.0);
+}
+
 /// What the light traces a cooked terrain as: a coarse level alone, with the
 /// ground where the whole field has it and the larger holes open.
 #[test]
