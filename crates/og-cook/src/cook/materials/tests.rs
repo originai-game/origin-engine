@@ -43,11 +43,12 @@ fn a_wall_that_names_only_its_colour_is_plaster() {
             one[k] = v.clone();
         }
         let input = serde_json::json!({ "materials": [one] });
-        declaration(MaterialsInput::schema().decode(input).unwrap()).map(|mut m| m.remove(0))
+        declaration(MaterialsInput::schema().decode(input).unwrap(), Form::LIFE)
+            .map(|mut m| m.remove(0))
     };
     let bare = made(serde_json::json!({})).unwrap();
     let map = bare.fields.normal_map.as_deref().expect("a relief");
-    assert!(plaster::image(map, bare.tile).is_some());
+    assert!(plaster::image(map, bare.tile, Form::LIFE).is_some());
     assert!(bare.metric_height && bare.value > 0.0);
     for v in [bare.fields.grime, bare.fields.scuffs, bare.fields.stains] {
         assert!(v.unwrap() > 0.0);
@@ -93,7 +94,8 @@ fn a_material_of_a_pattern_wears_its_maps_at_their_real_size() {
             one[k] = v.clone();
         }
         let input = serde_json::json!({ "materials": [one] });
-        declaration(MaterialsInput::schema().decode(input).unwrap()).map(|mut m| m.remove(0))
+        declaration(MaterialsInput::schema().decode(input).unwrap(), Form::LIFE)
+            .map(|mut m| m.remove(0))
     };
     let m = made(serde_json::json!({})).unwrap();
     assert!((m.tile[0] - 1.2).abs() < 1e-6 && m.tile[1] == 2.5);

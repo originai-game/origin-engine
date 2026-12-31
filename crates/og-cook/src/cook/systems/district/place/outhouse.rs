@@ -30,8 +30,8 @@ pub(super) struct Outhouse {
 
 impl Outhouse {
     /// It as built: all its woodwork is of what frames its house's windows,
-    /// and its roof, by `seed`, of what covers the house.
-    pub fn build(&self, seed: u32) -> Result<(b::Building, b::Built), String> {
+    /// and its roof, by `seed`, of what covers the house, drawn in `form`.
+    pub fn build(&self, seed: u32, form: Form) -> Result<(b::Building, b::Built), String> {
         let [wide, deep] = self.size;
         let (x, z) = (wide / 2.0, deep / 2.0);
         let corners = [[-x, z], [x, z], [x, -z], [-x, -z]];
@@ -66,7 +66,8 @@ impl Outhouse {
         });
         let desc: Desc<BuildingDesc> =
             serde_json::from_value(desc).map_err(|e| format!("its {}: {e}", self.name))?;
-        let desc = og_generation::building_of(&desc.0)?;
+        let mut desc = og_generation::building_of(&desc.0)?;
+        desc.form = form;
         let mut made = b::build(&desc).map_err(|e| format!("its {}: {e}", self.name))?;
         for (label, _) in &mut made.parts {
             match label.as_str() {

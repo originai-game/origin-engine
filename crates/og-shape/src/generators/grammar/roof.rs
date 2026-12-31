@@ -12,6 +12,7 @@
 //! (a square) takes slopes on every side.
 
 use glam::{DVec2, DVec3};
+use og_core::form::Form;
 use og_core::math::double;
 
 use super::RoofKind;
@@ -45,6 +46,28 @@ pub(crate) struct Pitch {
     /// Metres of the roof's build-up: its soffits hang this far under the
     /// slopes, its fascia and barge boards are this deep (0: none).
     pub thickness: f64,
+    /// How steep the slopes are outside the walls, of their pitch: 1 as
+    /// inside, less an eave that sweeps out.
+    pub flare: f64,
+}
+
+impl Pitch {
+    /// As a style of `form` draws it: the eaves sweep further out and flatter,
+    /// over deeper boards. Life's own at [`Form::LIFE`].
+    pub fn swept(&self, form: Form) -> Pitch {
+        Pitch {
+            overhang: self.overhang + form.push(0.0, 1.8),
+            thickness: self.thickness + form.push(0.0, 0.35),
+            flare: (self.flare * form.push(1.0, -1.0)).max(0.1),
+            ..*self
+        }
+    }
+
+    /// The fascia's bottom at the overhang's edge, over walls up to `top`.
+    pub fn soffit(&self, top: f64) -> f64 {
+        top - self.thickness
+            - self.overhang * double::tan(double::to_radians(self.angle)) * self.flare
+    }
 }
 
 /// The roof on `f` (a face facing up or out); `base` is the lot's height,
@@ -110,7 +133,8 @@ pub(crate) fn roof(
         // is (t - ov) · pitch and the break stands at rise above the wall.
         let stop = two.then_some(ov + p.rise / pitch);
         let sk = skeleton::skeleton(&r, &speed, stop)?;
-        let lift = move |t: f64| (t - ov) * pitch;
+        let flare = p.flare;
+        let lift = move |t: f64| (t - ov) * pitch * if t < ov { flare } else { 1.0 };
         faces(f, &sk, &r, &ends, ov, &lift, base, &mut out);
         if two {
             let upper = double::tan(double::to_radians(p.upper));
@@ -212,6 +236,113 @@ fn trim(f: &Face, thickness: f64, out: &mut Vec<(Role, Face)>) {
     }
 }
 
+/// The roof as a style of `form` draws it over the walls life's stands on:
+/// its eaves sweep out, its covering is a thick mat with a rounded lip, its
+/// ridges and hips wear a roll, its boards are deep. It rises no higher than
+/// its covering's thickness over life's, and keeps clear of what is under it.
+pub(crate) fn heavy(
+    f: &Face,
+    kind: RoofKind,
+    p: &Pitch,
+    base: f64,
+    form: Form,
+) -> Result<Vec<(Role, Face)>, String> {
+    if kind == RoofKind::Flat {
+        return roof(f, kind, p, base);
+    }
+    let mut out = roof(f, kind, &p.swept(form), base)?;
+    let mat = form.push(0.05, 0.55);
+    let lip = mat * (0.3 + form.roundness);
+    let roll = form.push(0.08, 0.6);
+    let lifted = f.n * mat;
+    let slopes: Vec<Vec<DVec3>> = (out.iter())
+        .filter(|(r, _)| matches!(r, Role::Slope))
+        .map(|(_, s)| s.poly.iter().map(|q| s.world(*q)).collect())
+        .collect();
+    for (_, s) in out.iter_mut().filter(|(r, _)| matches!(r, Role::Slope)) {
+        s.origin += lifted;
+    }
+    // Every edge with the slopes it is of: one along the eaves and verges,
+    // two along a fold.
+    let key = |p: DVec3| (p * 1e5).round().as_i64vec3().to_array();
+    let mut edges: std::collections::BTreeMap<_, Vec<(usize, DVec3, DVec3)>> = Default::default();
+    for (i, s) in slopes.iter().enumerate() {
+        for j in 0..s.len() {
+            let (a, b) = (s[j], s[(j + 1) % s.len()]);
+            let (ka, kb) = (key(a), key(b));
+            if a.distance(b) > EPS {
+                (edges.entry((ka.min(kb), ka.max(kb))).or_default()).push((i, a, b));
+            }
+        }
+    }
+    let middle = |i: usize| slopes[i].iter().copied().sum::<DVec3>() / slopes[i].len() as f64;
+    let out_of = |&(i, a, b): &(usize, DVec3, DVec3)| {
+        let m = (b - a).cross(f.n).normalize_or_zero();
+        m * m.dot((a + b) / 2.0 - middle(i)).signum()
+    };
+    // Where the lip stands out at a corner: both its edges' ways.
+    let mut ways: std::collections::BTreeMap<[i64; 3], Vec<DVec3>> = Default::default();
+    for e in edges.values().filter(|e| e.len() == 1) {
+        for p in [e[0].1, e[0].2] {
+            ways.entry(key(p)).or_default().push(out_of(&e[0]));
+        }
+    }
+    let way = |p: DVec3| match ways[&key(p)][..] {
+        [a, b] => (a + b) / (1.0 + a.dot(b)).max(0.3),
+        ref all => all[0],
+    };
+    let mut strip = |a: [DVec3; 2], b: [DVec3; 2], want: DVec3| {
+        let x = (a[1] - a[0]).normalize();
+        for tri in [[a[0], a[1], b[1]], [a[0], b[1], b[0]]] {
+            let id = f.child(TAG, out.len() as u64);
+            let pts = facing(tri.to_vec(), want);
+            if let Some(t) = planar(&pts, x, Uv::wall(0.0, 0.0), id, f.detail) {
+                out.push((Role::Slope, t));
+            }
+        }
+    };
+    for e in edges.values() {
+        match e[..] {
+            [ref own @ (_, a, b)] => {
+                let m = out_of(own);
+                let at = |up: f64, over: f64| [a, b].map(|p| p + f.n * up + way(p) * over);
+                strip(at(mat, 0.0), at(0.45 * mat, lip), m + f.n);
+                strip(at(0.45 * mat, lip), at(0.0, lip), m);
+                strip(at(0.0, lip), at(0.0, 0.0), -f.n);
+            }
+            [(i, a, b), (j, ..)] => {
+                let e = (b - a).normalize();
+                let down = |i: usize| {
+                    let d = middle(i) - a;
+                    (d - e * d.dot(e)).normalize_or_zero()
+                };
+                let (di, dj) = (down(i), down(j));
+                let up = -(di + dj).normalize_or_zero();
+                // A fold that stands out, not a valley or a sweep.
+                if up.dot(f.n) <= 0.0 || di.dot(dj) < -0.97 {
+                    continue;
+                }
+                let at = |d: DVec3, on: f64, over: f64| {
+                    [a, b].map(|p| p + lifted + d * (roll * on) + up * (roll * over))
+                };
+                strip(at(di, 1.0, 0.0), at(di, 0.6, 0.45), di + up);
+                strip(at(di, 0.6, 0.45), at(dj, 0.6, 0.45), up);
+                strip(at(dj, 0.6, 0.45), at(dj, 1.0, 0.0), dj + up);
+                for (k, want) in [(0, -e), (1, e)] {
+                    let end = |d, on, over| at(d, on, over)[k];
+                    let (foot, head) = (
+                        [end(di, 1.0, 0.0), end(dj, 1.0, 0.0)],
+                        [end(di, 0.6, 0.45), end(dj, 0.6, 0.45)],
+                    );
+                    strip(foot, head, want);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
 /// The edges of `poly` whose walls stand under an eave: a slope's foot, not
 /// a gable's verge (a flat roof's all, under its edge).
 pub(crate) fn eaved(poly: &[DVec2], kind: RoofKind) -> Vec<bool> {
@@ -294,6 +425,12 @@ fn wall_uv(f: &Face, origin: DVec3, a: DVec2, e: DVec2, u: f64, base: f64) -> Uv
     }
 }
 
+/// Whether the slopes of `lift` change pitch over the wall, `ov` in from the
+/// eaves.
+fn bends(ov: f64, lift: &dyn Fn(f64) -> f64) -> bool {
+    ov > 0.0 && (lift(2.0 * ov) + lift(0.0)).abs() > EPS
+}
+
 /// A gable end's face in the wall's plane: the skeleton's vertical face
 /// over the eaves' edge, moved in by the overhang and cut off below the
 /// wall's top.
@@ -311,8 +448,17 @@ fn gable(
 ) -> Option<Face> {
     let a = o[edge];
     let (e, inward) = face::edge(o, edge);
-    // In the wall's plane: along the edge from its start, and height.
-    let flat: Vec<DVec2> = pts
+    // In the wall's plane: along the edge from its start, and height. Where the
+    // eave bends over the wall (`faces`), so does its top.
+    let mut bent = Vec::with_capacity(pts.len() + 2);
+    for (i, &(q, t)) in pts.iter().enumerate() {
+        let (to, u) = pts[(i + 1) % pts.len()];
+        bent.push((q, t));
+        if bends(ov, lift) && (t - ov) * (u - ov) < 0.0 {
+            bent.push((q.lerp(to, (ov - t) / (u - t)), ov));
+        }
+    }
+    let flat: Vec<DVec2> = bent
         .iter()
         .map(|&(q, t)| DVec2::new((q + inward * ov - a).dot(e), lift(t)))
         .collect();
@@ -357,9 +503,28 @@ fn faces(
             .iter()
             .map(|&(q, t)| f.world(q) + f.n * lift(t))
             .collect();
-        let (e, _) = face::edge(r, sf.edge);
-        if let Some(slope) = planar(&pts, f.along(e), Uv::wall(u[sf.edge], 0.0), id, f.detail) {
-            out.push((Role::Slope, slope));
+        let (e, inward) = face::edge(r, sf.edge);
+        // An eave that sweeps out bends over the wall: two slopes, each flat.
+        let parts = if bends(ov, lift) {
+            let a = r[sf.edge];
+            let flat: Vec<DVec2> = (sf.points.iter())
+                .map(|&(q, t)| DVec2::new((q - a).dot(e), t))
+                .collect();
+            [(DVec2::Y, ov), (-DVec2::Y, -ov)]
+                .map(|(g, c)| {
+                    (face::clip(&flat, g, c).iter())
+                        .map(|s| f.world(a + e * s.x + inward * s.y) + f.n * lift(s.y))
+                        .collect()
+                })
+                .to_vec()
+        } else {
+            vec![pts]
+        };
+        for pts in parts {
+            let id = f.child(TAG, out.len() as u64);
+            if let Some(slope) = planar(&pts, f.along(e), Uv::wall(u[sf.edge], 0.0), id, f.detail) {
+                out.push((Role::Slope, slope));
+            }
         }
     }
 }

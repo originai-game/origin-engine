@@ -1,7 +1,9 @@
 //! Differentiate unquantized relief across the wrap of a tile or beyond a cut's edges.
+mod drawn;
 mod solid;
 use og_api::wire::{self, SurfaceDesc, SurfaceMaps, SurfacePattern};
 use og_core::color::{linear_to_srgb8, srgb8_to_linear};
+use og_core::form::Form;
 use og_core::math::{Vec2, sin, smoothstep};
 use og_core::noise::{perlin2_periodic, worley2_periodic};
 use std::f32::consts::TAU;
@@ -556,11 +558,18 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
 }
 
 pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
-    surface(&wire::decode(desc, "desc")?)
+    surface(&wire::decode(desc, "desc")?, Form::LIFE)
 }
 
-/// The maps of `og.procgen.surface`, which the cook makes for `file.surface` too.
-pub fn surface(d: &SurfaceDesc) -> Result<SurfaceMaps, String> {
+/// Whether a `form` draws what `pattern` shows instead of growing it.
+pub fn drawn(pattern: SurfacePattern, form: Form) -> bool {
+    form.simplicity > 0. && drawn::covers(pattern)
+}
+
+/// The maps of `og.procgen.surface`, which the cook makes for `file.surface`
+/// too: in a style's `form`, what people make (wood, boards, brick, tiles) is
+/// drawn, flat colour with a few strokes on it. The ground and rock stay.
+pub fn surface(d: &SurfaceDesc, form: Form) -> Result<SurfaceMaps, String> {
     let base = [d.color.r, d.color.g, d.color.b];
     if !(32..=2048).contains(&d.side)
         || ![d.size.x, d.size.y]
@@ -598,6 +607,11 @@ pub fn surface(d: &SurfaceDesc) -> Result<SurfaceMaps, String> {
     let mut normal = Vec::with_capacity(n * n * 4);
     let mut orm = Vec::with_capacity(n * n * 4);
     let uv = |i: usize, tap: usize| (i as f32 + (tap as f32 + 0.5) / taps as f32) / n as f32;
+    // From half simple on, all of it is drawn.
+    let hand = match drawn(d.pattern, form) && cut.is_none() {
+        true => smoothstep(0., 0.5, form.simplicity as f32),
+        false => 0.,
+    };
     let texel = |x: usize, y: usize| {
         let grain = if let Some(section) = &cut {
             solid::sample(d, section.point(x as f64, y as f64))
@@ -612,6 +626,16 @@ pub fn surface(d: &SurfaceDesc) -> Result<SurfaceMaps, String> {
                 mean.metal += share * g.metal;
                 for (sum, t) in mean.tint.iter_mut().zip(g.tint) {
                     *sum += share * t;
+                }
+            }
+            if hand > 0. {
+                let g = drawn::sample(d, uv(x, 0), uv(y, 0));
+                let mix = |a: f32, b: f32| a + (b - a) * hand;
+                mean.height = mix(mean.height, g.height);
+                mean.roughness = mix(mean.roughness, g.roughness);
+                mean.metal = mix(mean.metal, g.metal);
+                for (t, g) in mean.tint.iter_mut().zip(g.tint) {
+                    *t = mix(*t, g);
                 }
             }
             mean
@@ -686,7 +710,9 @@ pub fn surface(d: &SurfaceDesc) -> Result<SurfaceMaps, String> {
     }
     // f64 keeps even extreme finite metre/texel ratios normalizable.
     let intervals = n - usize::from(cut.is_some());
-    let slope = |extent: f32| f64::from(d.relief) * intervals as f64 / (2. * f64::from(extent));
+    // Paint lies nearly flat.
+    let relief = f64::from(d.relief) * (1. - 0.6 * f64::from(hand));
+    let slope = |extent: f32| relief * intervals as f64 / (2. * f64::from(extent));
     let (sx, sy) = (slope(d.size.x), slope(d.size.y));
     for i in 0..n * n {
         let (x, y) = (i % n, i / n);

@@ -61,7 +61,7 @@ impl Prepared {
         paths.sort();
         paths.dedup();
         let surfaces = surfaces.with_own(&input)?;
-        let mut images: BTreeMap<_, _> = surfaces.images().collect();
+        let mut images: BTreeMap<_, _> = surfaces.images(form).collect();
         for path in paths {
             if !path.starts_with("assets/") && !path.starts_with("sources/") {
                 return Err(format!(

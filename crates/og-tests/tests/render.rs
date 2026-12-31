@@ -333,7 +333,7 @@ fn a_made_surfaces_bumps_are_lit_on_the_side_the_light_is() {
     })
     .expect("renderer");
     let made = |pattern, cut| {
-        og_generation::surface(&SurfaceDesc {
+        let desc = SurfaceDesc {
             pattern,
             side: SIDE,
             size: glam::Vec2::ONE,
@@ -341,8 +341,8 @@ fn a_made_surfaces_bumps_are_lit_on_the_side_the_light_is() {
             seed: 9,
             cut,
             ..Default::default()
-        })
-        .expect("a surface")
+        };
+        og_generation::surface(&desc, og_core::form::Form::LIFE).expect("a surface")
     };
     let surfaces = [
         ("a repeat", made(SurfacePattern::Alluvium, None)),

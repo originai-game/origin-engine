@@ -86,6 +86,8 @@ pub(super) struct Settlement<'a> {
     near: f64,
     /// Where the navmesh of them all counts its cells from.
     corner: DVec3,
+    /// What they are drawn in.
+    form: Form,
     pub stand: Stand<'a>,
     pub entities: Vec<Value>,
     pub spots: Spots,
@@ -107,12 +109,14 @@ impl<'a> Settlement<'a> {
         stand: Stand<'a>,
         corner: DVec3,
         spots: Spots,
+        form: Form,
     ) -> Self {
         Settlement {
             rel,
             seed: d.seed.unwrap_or(0),
             near: (d.plan.as_ref()).and_then(|p| p.interiors).unwrap_or(14.0),
             corner,
+            form,
             stand,
             entities: Vec::new(),
             spots,
@@ -163,7 +167,7 @@ impl<'a> Settlement<'a> {
         let asked = kind.storeys.is_some();
         let among = Some((to, self.corner));
         let ((desc, mut made, spots), warning) =
-            settle_down(&mut w, kit, seed as u32, &house, asked, among)
+            settle_down(&mut w, kit, seed as u32, &house, asked, among, self.form)
                 .map_err(|e| format!("{name}: {e}"))?;
         (self.warnings).extend(warning.map(|e| format!("{name}: {e}")));
         // Of wood, as all that is built on to it is.
@@ -193,7 +197,7 @@ impl<'a> Settlement<'a> {
             about.push(before(&made, size)?);
         }
         for o in &about {
-            let (desc, made) = o.build(desc.seed as u32)?;
+            let (desc, made) = o.build(desc.seed as u32, self.form)?;
             let (id, name) = (format!("{id}-{}", o.name), format!("{house}/{}", o.name));
             let there = o.stands(to);
             let at = there.of(DVec3::Y * made.floor);

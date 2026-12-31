@@ -1400,8 +1400,13 @@ fn make(
     Ok((doc, model.into_iter().chain(collider).collect()))
 }
 
-pub(crate) fn expand(root: &std::path::Path, sources: &mut Vec<Source>, graph: &Graph) {
-    let libraries = district::libraries(sources);
+pub(crate) fn expand(
+    root: &std::path::Path,
+    sources: &mut Vec<Source>,
+    graph: &Graph,
+    form: og_core::form::Form,
+) {
+    let libraries = district::libraries(sources, form);
     let sets = individuals::sets(sources);
     let mut models = Vec::new();
     for source in sources.iter_mut() {

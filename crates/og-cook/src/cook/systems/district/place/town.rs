@@ -235,7 +235,12 @@ fn aprons(blocks: &[og_shape::generators::layout::Block], kerb: f64) -> Mesh {
     m
 }
 
-pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result<Output, String> {
+pub(super) fn build(
+    rel: &str,
+    d: &PlaceInput,
+    materials: &[Material],
+    form: Form,
+) -> Result<Output, String> {
     if d.size.is_some() || d.storeys.is_some() || d.rooms.is_some() {
         return Err("a street has no size, storeys or rooms: its plan's buildings have".into());
     }
@@ -427,7 +432,7 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
     };
 
     // Each lot's building.
-    let mut all = Settlement::new(rel, d, stand, corner, spots);
+    let mut all = Settlement::new(rel, d, stand, corner, spots, form);
     all.entities = entities;
     for (n, (lot, stands)) in laid.lots.iter().zip(&stands).enumerate() {
         let Some((k, s)) = stands else {
