@@ -398,6 +398,7 @@ pub(super) fn lots(
                     frontage: footprint[0].distance(footprint[1]),
                     footprint,
                     sides,
+                    joined: Vec::new(),
                     depth,
                     seed,
                 });
@@ -443,4 +444,49 @@ pub(super) fn lots(
         }
     }
     (lots.len() == before).then(|| format!("block {b} has no room for lots {depth:.1} m deep"))
+}
+
+/// `lots`, each told which of its edges another runs along ([`Lot::joined`]).
+pub(super) fn joined(mut lots: Vec<Lot>) -> Vec<Lot> {
+    /// Metres two edges run along each other at least.
+    const LEAST: f64 = 0.05;
+    let around: Vec<(DVec2, DVec2)> = (lots.iter())
+        .map(|l| {
+            let of = |f: fn(DVec2, DVec2) -> DVec2| l.footprint.iter().copied().reduce(f);
+            of(DVec2::min).zip(of(DVec2::max)).expect("corners")
+        })
+        .collect();
+    let joined: Vec<Vec<bool>> = (0..lots.len())
+        .map(|i| {
+            let (lo, hi) = around[i];
+            let beside: Vec<&Lot> = (0..lots.len())
+                .filter(|&j| {
+                    let (a, b) = around[j];
+                    j != i && a.cmple(hi + 1e-6).all() && b.cmpge(lo - 1e-6).all()
+                })
+                .map(|j| &lots[j])
+                .collect();
+            let q = &lots[i].footprint;
+            (0..q.len())
+                .map(|k| {
+                    let (a, len) = (q[k], q[k].distance(q[(k + 1) % q.len()]));
+                    let (e, n) = edge(q, k);
+                    beside.iter().any(|o| {
+                        let (o, m) = (&o.footprint, o.footprint.len());
+                        (0..m).any(|h| {
+                            let (b, c) = (o[h] - a, o[(h + 1) % m] - a);
+                            // The other way round, as the edge of one beside it.
+                            b.dot(n).abs() < 1e-6
+                                && c.dot(n).abs() < 1e-6
+                                && b.dot(e).min(len) - c.dot(e).max(0.0) > LEAST
+                        })
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    for (l, j) in lots.iter_mut().zip(joined) {
+        l.joined = j;
+    }
+    lots
 }

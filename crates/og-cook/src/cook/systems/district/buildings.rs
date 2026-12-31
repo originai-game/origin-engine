@@ -177,7 +177,8 @@ impl Rule {
 }
 
 /// The building that stands on plot `q` (its first edge its frontage, each
-/// edge facing what `sides` says; empty: see [`faces`]) of `slope`°: among
+/// edge facing what `sides` says; empty: see [`faces`]; those `joined` along
+/// another's plot) of `slope`°: among
 /// the rules (each with its index) that take it, the one `draw` picks by
 /// weight first, then the others in their order; the first whose building fits (its setback leaves a footprint, its own lies
 /// inside that, and it builds on the `ground` under it) stands, seeded `seed`,
@@ -186,7 +187,7 @@ impl Rule {
 pub(crate) fn raise(
     rules: &[(usize, &Rule)],
     q: &[DVec2],
-    sides: &[b::Sides],
+    (sides, joined): (&[b::Sides], &[bool]),
     slope: f64,
     draw: u64,
     seed: u64,
@@ -238,6 +239,10 @@ pub(crate) fn raise(
         desc.faces = (sides.iter().enumerate())
             .map(|(i, side)| (outward(q, i), *side))
             .collect();
+        desc.joined = (0..q.len())
+            .filter(|&i| joined.get(i) == Some(&true))
+            .map(|i| (outward(q, i), outward(q, i).dot(q[i])))
+            .collect();
         desc.seed = seed;
         match b::build(&desc) {
             Ok(made) => return Ok((i, desc, made)),
@@ -252,6 +257,8 @@ pub(crate) struct Place {
     pub name: String,
     pub footprint: Vec<DVec2>,
     pub sides: Vec<b::Sides>,
+    /// Which edges another's plot runs along too (a lot's `joined`; empty: none).
+    pub joined: Vec<bool>,
     pub slope: f64,
     pub seed: u64,
 }
@@ -294,7 +301,15 @@ pub(crate) fn misfit(
     const STEP: f64 = 0.1;
     let on = |p: &Place, more: [f64; 2]| {
         let (_, q) = resized(&p.footprint, more);
-        raise(&[(i, rule)], &q, &p.sides, p.slope, 0, p.seed, ground)
+        raise(
+            &[(i, rule)],
+            &q,
+            (&p.sides, &p.joined),
+            p.slope,
+            0,
+            p.seed,
+            ground,
+        )
     };
     if rule.weight <= 0.0 || places.iter().any(|p| on(p, [0.0; 2]).is_ok()) {
         return None;
@@ -822,13 +837,14 @@ fn make(
             name: whose.clone(),
             footprint: q.clone(),
             sides: Vec::new(),
+            joined: Vec::new(),
             slope: f64::from(plot.slope),
             seed: splitmix64(draw),
         });
         let (rule, desc, made) = match raise(
             &rules,
             &q,
-            &[],
+            (&[], &[]),
             f64::from(plot.slope),
             draw,
             splitmix64(draw),

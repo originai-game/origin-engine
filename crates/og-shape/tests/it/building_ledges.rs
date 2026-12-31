@@ -27,6 +27,7 @@ fn house() -> Building {
             .to_vec(),
         plot: vec![],
         faces: Vec::new(),
+        joined: Vec::new(),
         seed: 1,
         form: og_core::form::Form::LIFE,
         ground: None,

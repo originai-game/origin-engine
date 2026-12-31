@@ -198,6 +198,7 @@ pub fn building_of(
             .map(|p| DVec2::new(f64::from(p.x), f64::from(p.y)))
             .collect(),
         faces: Vec::new(),
+        joined: Vec::new(),
         seed: u64::from(d.seed),
         ground,
         foundation: b::Foundation {

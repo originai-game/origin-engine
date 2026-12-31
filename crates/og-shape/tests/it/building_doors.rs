@@ -20,6 +20,7 @@ fn house(footprint: &[DVec2], parts: &[(Size, f64, bool)]) -> Building {
         footprint: footprint.to_vec(),
         plot: Vec::new(),
         faces: Vec::new(),
+        joined: Vec::new(),
         seed: 1,
         ground: Some(Ground {
             spacing: DVec2::splat(100.0),
