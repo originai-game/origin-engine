@@ -699,6 +699,7 @@ impl Bundle {
                     altitude: [l.altitude_min, l.altitude_max],
                     altitude_fade: l.altitude_fade,
                     anti_tiling: l.anti_tiling,
+                    directed: l.directed != 0,
                     height_contrast: l.height_contrast,
                     cover: l.cover,
                     macro_tint: l.macro_tint,

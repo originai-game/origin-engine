@@ -225,6 +225,7 @@ fn layer_desc(rs: &RenderState, l: &TerrainLayer) -> TerrainLayerDesc {
         altitude_max: l.altitude[1],
         altitude_fade: l.altitude_fade,
         anti_tiling: l.anti_tiling,
+        directed: l.directed,
         height_contrast: l.height_contrast,
         cover: l.cover,
         macro_tint: l.macro_tint,

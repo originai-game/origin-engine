@@ -213,7 +213,8 @@ struct HexTap {
 
 // The most a hexagon of a side projection (zy, xy) turns, in radians:
 // 5°, so a layer's horizontal bedding, courses and strata stay level
-// across the face instead of breaking into a pinwheel of patches.
+// across the face instead of breaking into a pinwheel of patches. A layer
+// whose texture lies one way (`directed`) turns no more on the ground.
 const HEX_BEDDED_TURN: f32 = 0.08726646;
 
 // One hexagon's tap: `v` its vertex relative to the origin's cell,
@@ -222,9 +223,9 @@ const HEX_BEDDED_TURN: f32 = 0.08726646;
 // side projection (`bedded`, its uv's y the world's up) a hexagon turns
 // by HEX_BEDDED_TURN at most and moves only along the face, so a bed
 // carries on at its own height from one hexagon into the next.
-fn hex_tap(v: vec2<f32>, base: vec2<i32>, u: vec2<f32>, mf: vec2<f32>, c: vec2<f32>, strength: f32, gx: vec2<f32>, gy: vec2<f32>, bedded: bool) -> HexTap {
+fn hex_tap(v: vec2<f32>, base: vec2<i32>, u: vec2<f32>, mf: vec2<f32>, c: vec2<f32>, strength: f32, gx: vec2<f32>, gy: vec2<f32>, bedded: bool, directed: bool) -> HexTap {
   let h = hex_hash(vec2<i32>(v) + base);
-  let reach = select(PI, HEX_BEDDED_TURN, bedded);
+  let reach = select(PI, HEX_BEDDED_TURN, bedded || directed);
   let angle = (h.x * 2.0 - 1.0) * reach * strength;
   let turn = vec2<f32>(cos(angle), sin(angle));
   let back = vec2<f32>(turn.x, -turn.y);
@@ -299,7 +300,7 @@ fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>,
   var slope = vec2<f32>(0.0);
   for (var j = 0u; j < 3u; j++) {
     if (w[j] < prune) { continue; }
-    let h = hex_tap(id + cells[j], base, u, mf, hf.zw, strength, gx, gy, plane != 0u);
+    let h = hex_tap(id + cells[j], base, u, mf, hf.zw, strength, gx, gy, plane != 0u, terrain.layers[li].shape.w > 0.0);
     var weight = w[j];
     if (color) {
       let c = layer_albedo(li, h.uv, h.dx, h.dy);

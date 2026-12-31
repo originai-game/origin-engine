@@ -465,6 +465,8 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub antiTiling: f32,
+    /// Whether the texture lies one way: wind ripples, furrows. `antiTiling` then turns its tiles by 5 degrees at most, so the lines run on over the ground instead of breaking into patches that point everywhere.
+    pub directed: bool,
     /// How sharp the height blend (the terrain file's `heightBlend`) is at this layer's edges: 0 the default window, 1 ten times narrower (a crisp rim).
     #[og::min(0)]
     #[og::max(1)]
