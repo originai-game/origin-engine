@@ -378,6 +378,10 @@ impl App {
                 // is not theirs to watch.
                 if let Some(w) = &self.window {
                     w.set_visible(false);
+                    // AppKit tells the window server when the event loop next
+                    // rests, which this one no longer does.
+                    #[cfg(target_os = "macos")]
+                    objc2_quartz_core::CATransaction::flush();
                 }
                 self.closed = true;
             }
