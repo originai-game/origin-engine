@@ -817,8 +817,8 @@ pub struct PointLight {
     /// The light's linear colour.
     #[og::default(1, 1, 1)]
     pub color: Color,
-    /// Luminous intensity: the radiance at one metre for a zero-radius source, before the distance fade. In the frame's unit of light, where og.DirectionalLight.intensity 1 is the sun: 1 is 28 571 cd, so the default 10 holds beside daylight, a 1000 cd street lamp is 0.035 and a candle 0.000035. A night under auto exposure takes those magnitudes: the full moon's 0.25 lx on the ground is what 0.000009 gives at one metre, and beside it a lamp of 10 is all the exposure sees, the sky and the land black round it.
-    #[og::default(10)]
+    /// Luminous intensity: the radiance at one metre for a zero-radius source, before the distance fade. In the frame's unit of light, where og.DirectionalLight.intensity 1 is the sun, 1 is 28 571 cd. A candle is 0.000035, a torch 0.002, a camp fire or a bright bulb 0.01 (the default), a 1000 cd street lamp 0.035. Those magnitudes suit a night and a room under auto exposure, the moonlit land still seen round the light; a lamp of 10 is all the exposure sees there, the sky and the land black round it. Beside full daylight, or under a manual exposure set for it, a lamp that small is lost, as a real one is: write 5 to 20 for a light meant to show there.
+    #[og::default(0.01)]
     #[og::min(0)]
     #[og::tunable]
     pub intensity: f32,
@@ -858,8 +858,8 @@ pub struct SpotLight {
     /// The light's linear colour.
     #[og::default(1, 1, 1)]
     pub color: Color,
-    /// Luminous intensity on the axis: the radiance at one metre for a zero-radius source, before the distance fade, in og.PointLight.intensity's unit (1 is 28 571 cd).
-    #[og::default(10)]
+    /// Luminous intensity on the axis: the radiance at one metre for a zero-radius source, before the distance fade, in og.PointLight.intensity's unit (1 is 28 571 cd). A ceiling spot is 0.03, a strong torch 0.1 (the default), a car's dipped headlight 0.7, a stadium floodlight 10 and up; as with og.PointLight, a light meant to show beside full daylight takes 5 to 20.
+    #[og::default(0.1)]
     #[og::min(0)]
     #[og::tunable]
     pub intensity: f32,
