@@ -149,6 +149,16 @@ impl PreExposure {
         }
     }
 
+    /// How the frame whose uniform is written is exposed (light_leap.wgsl):
+    /// 0 manual, 1 auto, 2 auto and the frame before's exposure lost.
+    pub fn metered(&self) -> f32 {
+        match self.follows.get() {
+            None => 0.0,
+            Some(true) => 1.0,
+            Some(false) => 2.0,
+        }
+    }
+
     /// The manual EV of the frame before, if any (for state save/restore).
     pub fn manual(&self) -> Option<f32> {
         self.manual.get()

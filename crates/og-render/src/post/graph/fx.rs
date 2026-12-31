@@ -30,6 +30,7 @@ impl BindCx<'_> {
                 self.field.0.as_entire_binding(),
                 tex(d_mips),
                 tex(self.field.1),
+                tex(&self.passes.exposure.incident.view),
             ],
         )
     }

@@ -88,7 +88,8 @@ impl ScreenSpaceGlobalIllumination {
     /// `FxPost`'s `gi0` and `gi1` rows: (max distance, thickness,
     /// intensity, steps), (rays, the noise's frame, 1 when the
     /// previous frame's lit image is there to read, where the occlusion
-    /// comes from: 0 the rays, 1 GTAO, 2 SSAO), and `gi2`: (unused; the
+    /// comes from: 0 the rays, 1 GTAO, 2 SSAO), and `gi2`: (the
+    /// exposure: 0 manual, 1 auto, 2 auto and the frame before's lost; the
     /// frame filling y, z, and w, whether the denoiser's history is last
     /// frame's).
     pub(crate) fn rows(

@@ -55,7 +55,7 @@ use crate::AoResolution;
 use crate::gpu::copy::GpuCopy;
 use crate::gpu::layout::{sampler_entry, uniform_entry};
 
-const SSR_WGSL: &str = wgsl_library!("ggx.wgsl", "ssr.wgsl");
+const SSR_WGSL: &str = wgsl_library!("ggx.wgsl", "light_leap.wgsl", "ssr.wgsl");
 
 /// The passes' module source (`shaders.rs` validates both RG32 and Compat variants).
 pub(crate) fn source(rg32_storage: bool) -> String {
@@ -662,7 +662,8 @@ impl SsrRenderer {
 
     /// Writes the uniform of a frame of `size` with `s` (its targets made
     /// by [`Self::ensure_targets`]); `prev_lit`: the previous frame's lit
-    /// image is there to read.
+    /// image is there to read; `metered`: how the frame is exposed
+    /// (light_leap.wgsl).
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -673,6 +674,7 @@ impl SsrRenderer {
         camera: &SsrCamera,
         frame: u64,
         prev_lit: bool,
+        metered: f32,
     ) {
         let p = self.pipelines.wait();
         let t = self.targets.as_mut().expect("ensure_targets");
@@ -736,7 +738,7 @@ impl SsrRenderer {
                 previous_jitter.x,
                 previous_jitter.y,
             ],
-            lit_offset: [lit_offset.x, lit_offset.y, 0.0, 0.0],
+            lit_offset: [lit_offset.x, lit_offset.y, metered, 0.0],
             exposure: crate::frame::UNEXPOSED,
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
@@ -745,7 +747,8 @@ impl SsrRenderer {
 
     /// Records the passes of `frame` (after [`SsrRenderer::prepare`]):
     /// `depth` and `gbuffer` the prepass's, `prev_lit` the previous frame's
-    /// lit image (a placeholder when there is none).
+    /// lit image (a placeholder when there is none), `incident` the light on
+    /// this frame's surfaces (post/incident.rs).
     pub fn encode(
         &self,
         device: &wgpu::Device,
@@ -753,6 +756,7 @@ impl SsrRenderer {
         depth: &wgpu::TextureView,
         gbuffer: &wgpu::TextureView,
         prev_lit: &wgpu::TextureView,
+        incident: &wgpu::TextureView,
         frame: u64,
     ) {
         let (Some(p), Some(t)) = (self.pipelines.poll(), &self.targets) else {
@@ -773,6 +777,7 @@ impl SsrRenderer {
                     (1, tex(depth)),
                     (2, tex(gbuffer)),
                     (3, wgpu::BindingResource::Sampler(&p.sampler)),
+                    (4, tex(incident)),
                 ],
             )
         });
@@ -873,7 +878,13 @@ impl Pipelines {
         sampler.visibility = compute;
         let common = layout(
             "ssr",
-            &[uniform, texture(1, false), texture(2, false), sampler],
+            &[
+                uniform,
+                texture(1, false),
+                texture(2, false),
+                sampler,
+                texture(4, false),
+            ],
         );
         let pyramid = pyramid_format(rg32_storage);
         let layouts = [

@@ -39,7 +39,7 @@ struct Ssr {
   ray: vec4<f32>,              // xy: the ray textures' size, zw: the half-resolution ray's pixel in its 2x2 block
   chain: vec4<f32>,            // the denoiser's grid (the rays'): w, h, 1/w, 1/h
   jitter: vec4<f32>,           // xy: current raster jitter (UV), zw: previous raster jitter
-  lit_offset: vec4<f32>,       // xy: current raster UV -> previous lit UV, apart from velocity
+  lit_offset: vec4<f32>,       // xy: current raster UV -> previous lit UV, apart from velocity, z: how the frame is exposed (light_leap.wgsl `metered`)
   exposure: vec4<f32>,         // the frame's exposure (frame.wgsl `exposed`): x its scale, z the inverse of the frame before's
 };
 
@@ -54,6 +54,8 @@ fn ssr_exposed_now(t: vec4<f32>) -> vec4<f32> {
 @group(0) @binding(1) var ssr_depth: texture_2d<f32>;    // lindepth: r view depth, g reflectivity (pbr_prepass.wgsl)
 @group(0) @binding(2) var ssr_gbuffer: texture_2d<f32>;  // xy oct normal, zw velocity (uv per frame)
 @group(0) @binding(3) var ssr_linear: sampler;
+// The light on the frame's surfaces, by cell (exposure_incident_cells.wgsl).
+@group(0) @binding(4) var ssr_incident: texture_2d<f32>;
 
 // The pyramid's four levels a dispatch writes (hiz_down), and the level it
 // reads (the second dispatch's): rg32float under Caps::RG32_STORAGE, else
@@ -573,7 +575,10 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         confidence = 0.0;
       }
       if (confidence > 0.0) {
-        let light = max(finite_half(ssr_exposed_now(textureSampleLevel(prev_lit, ssr_linear, prev, 0.0))).rgb, vec3<f32>(0.0));
+        var light = max(finite_half(ssr_exposed_now(textureSampleLevel(prev_lit, ssr_linear, prev, 0.0))).rgb, vec3<f32>(0.0));
+        if (light_leapt(ssr.lit_offset.z, ssr.exposure)) {
+          light *= min(1.0, light_explained(ssr_incident, at, ssr.exposure.x) / max(luma(light), 1e-12));
+        }
         radiance = vec4<f32>(light, confidence);
       }
     }
@@ -911,7 +916,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let wh = (1.0 - a) / (1.0 + luma(clipped.rgb));
         let wf = a / (1.0 + luma(fresh.rgb));
         out = (clipped * wh + fresh * wf) / max(wh + wf, 1e-6);
-        if (stale >= SSR_STALE_FRAMES) {
+        // Or the light it is of went in this frame.
+        let gone = light_leapt(ssr.lit_offset.z, ssr.exposure)
+          && luma(old.rgb) > light_explained(ssr_incident, uv_c, ssr.exposure.x);
+        if (gone || stale >= SSR_STALE_FRAMES) {
           // From here as a disoccluded surface, with no history.
           out = center;
           fast = m1;

@@ -165,6 +165,8 @@ async fn run(light: &dyn Fn(usize) -> f32, frames: usize) -> Vec<f32> {
                 (1, tex(&depth)),
                 (2, tex(&gbuffer)),
                 (3, wgpu::BindingResource::Sampler(&sampler)),
+                // The light on the surfaces: read under an auto exposure alone.
+                (4, tex(&depth)),
             ],
         );
         let passed = bind(

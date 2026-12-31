@@ -63,6 +63,7 @@ const FXPOST_WGSL: &str = concat!(
     wgsl!("motion_blur.wgsl"),
     wgsl!("gi_common.wgsl"),
     wgsl!("gi_sample.wgsl"),
+    wgsl!("light_leap.wgsl"),
     wgsl!("ssgi.wgsl")
 );
 /// The full-resolution AO blur by gathers (`fs_ao_blur_gather`), appended
