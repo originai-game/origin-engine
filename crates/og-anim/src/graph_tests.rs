@@ -630,6 +630,57 @@ fn bone_attachment_strips_mixamo_scale_when_inherit_scale_false() {
     assert!((m_scaled.x_axis.truncate().length() - 0.01).abs() < 1e-5);
 }
 
+/// Setting off again while a stride still fades out picks that stride up:
+/// a fresh first step would drop the fading pose in one tick.
+#[test]
+fn a_transition_back_to_the_fading_state_goes_before_the_others() {
+    let (mut world, anim) = new_world();
+    anim.add_skeleton(1, make_chain_skeleton(1.)).unwrap();
+    anim.add_clip(1, make_dummy_clip("idle")).unwrap();
+    anim.add_clip(2, make_dummy_clip("move")).unwrap();
+    let go = serde_json::json!([{"param":"speed","op":"gt","value":0}]);
+    let definition: GraphDefinition = serde_json::from_value(serde_json::json!({
+        "params":["speed"], "motions":{
+            "idle":{"kind":"clip","clip":"idle"}, "first":{"kind":"clip","clip":"move","looping":false},
+            "move":{"kind":"clip","clip":"move"}
+        }, "layers":[{"name":"body","entry":"move","states":[
+            {"name":"idle","motion":"idle"}, {"name":"first","motion":"first"}, {"name":"move","motion":"move"}
+        ],"transitions":[
+            {"from":"idle","to":"first","conditions":go,"fade":0.1},
+            {"from":"idle","to":"move","conditions":go,"fade":0.1},
+            {"from":"move","to":"idle","conditions":[{"param":"speed","op":"le","value":0}],"fade":0.1}
+        ]}]
+    }))
+    .unwrap();
+    let graph = definition
+        .build(&|name| Some(if name == "idle" { 1 } else { 2 }))
+        .unwrap();
+    anim.add_graph(1, graph.clone()).unwrap();
+    let actor = world
+        .spawn((
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+            AnimationGraph::new(1),
+        ))
+        .unwrap();
+    // Three ticks into the fade the stride still shows; after ten it is gone.
+    for (stopped, next) in [(3, "move"), (10, "first")] {
+        let mut go = |speed: f32, ticks: u32| {
+            let mut g: AnimationGraph = world.get(actor).unwrap();
+            g.set_param(0, speed);
+            world.insert(actor, g).unwrap();
+            for _ in 0..ticks {
+                world.step().unwrap();
+            }
+            state_name(&graph, &world.get(actor).unwrap()).map(str::to_owned)
+        };
+        assert_eq!(go(0., stopped).as_deref(), Some("idle"));
+        assert_eq!(go(1., 1).as_deref(), Some(next));
+    }
+}
+
 #[test]
 fn named_params_32_slots_and_auto_consumed_triggers() {
     let (mut world, anim) = new_world();

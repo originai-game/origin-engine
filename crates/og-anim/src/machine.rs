@@ -3,7 +3,7 @@
 //! current and fading-out states, their phases, and the transition step.
 
 use crate::asset::NONE;
-use crate::graph::{Interrupt, Layer};
+use crate::graph::{Interrupt, Layer, Transition};
 use crate::schema::MAX_GRAPH_PARAMS;
 use og_core::block_form::{Field, Record};
 
@@ -91,7 +91,14 @@ impl LayerState {
         } else {
             Interrupt::Any
         };
-        for t in &layer.transitions {
+        // A way back to the state still fading out comes first: any other
+        // would drop what is left of it from the pose in one tick.
+        let back = |t: &&Transition| {
+            guard == Interrupt::Any && t.from == Some(ls.state as usize) && t.to == ls.prev as usize
+        };
+        let order = (layer.transitions.iter().filter(back))
+            .chain(layer.transitions.iter().filter(|t| !back(t)));
+        for t in order {
             let (cur, prev) = (ls.state as usize, ls.prev as usize);
             // A source interrupt leaves from the state being faded out.
             let from_source = guard == Interrupt::Source;
