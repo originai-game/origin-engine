@@ -304,7 +304,7 @@ pub struct AnimationPlayer {
 
 /// Runs a blend-tree graph (og.anim.graph) on a skeleton: its layers' state machines pick motions by up to 32 named parameters (`params` + one-shot `triggers`, set by name with `og.anim.setParams`).
 /// On an og.Flipbook or og.Skeleton2D entity a GraphDesc.sprite graph drives it instead. A flipbook shows the heaviest clip (an upper override layer at weight 0.5 or more wins) at its rate, cutting on frame ends and keeping the phase within a state or sync group; a 2D skeleton blends the two heaviest clips and cross-fades over a transition's `fade`. Additive layers and masks are skeleton-only.
-/// Controller example for `src/main.ts`. Install the pack with `og apply --ops '[{"op":"installPack","kind":"anim","pack":"quaternius-ual"}]'`. W walks, Shift+W runs, A/D turn, Space jumps at rest or in motion. The clip rates match the 1.35 and 4.9 m/s thresholds to the mannequin's stride lengths. The controller owns travel and gravity, so leave root motion off. The stride keeps its phase under the jump layer. `air` switches to landing during descent at rest or on contact while running. `blend` restores the stride on descent. `floor` smooths the visual body's height on steps without moving its collider. Set `jumpSpeed` in m/s, `stepHeight` and `snapDistance` in metres. The same walk and foot IK handle both directions on stairs.
+/// Controller example for `src/main.ts`. Install both packs with `og apply --ops '[{"op":"installPack","kind":"anim","pack":"100style"},{"op":"installPack","kind":"anim","pack":"quaternius-ual"}]'`. W walks, Shift+W runs, A/D turn, Space jumps at rest or in motion. `og.anim.stride` stands, sets off, walks and runs with the everyday 100style clips on any humanoid; the mannequin and its jump come from the other pack. `og.anim.gaitSpeed` speeds the body and its stride up together: pass `acceleration` for a heavier or a snappier character. The controller owns travel and gravity, so leave root motion off. The stride keeps its phase under the jump layer. `air` switches to landing during descent at rest or on contact while running. `blend` restores the stride on descent. `floor` smooths the visual body's height on steps without moving its collider. Set `jumpSpeed` in m/s, `stepHeight` and `snapDistance` in metres. The same walk and foot IK handle both directions on stairs.
 #[doc = r#"```ts
 import { defineSystem, og } from '@origingame/engine';
 
@@ -328,15 +328,14 @@ const drive = defineSystem('Drive', {
     yaw += turn * time.scaledDt * (down('walk') ? 0.4 : 2.4);
     must(w.set(motor, og.Transform, { quaternion: og.transform.fromHeading(yaw) }));
   }
-  const target = !down('walk') ? 0 : down('run') ? 4.9 : 1.35;
-  const [last = 0, , wasAir, weight = 0, previousY = tr.position.y] = must(w.get(actor, og.AnimationGraph)).params;
-  const step = (target === 0 ? 4.2 : 3) * time.scaledDt;
-  const speed = Math.max(last - step, Math.min(last + step, target));
+  const target = !down('walk') ? 0 : down('run') ? 3.6 : 1.4;
+  const [last = 0, wasAir, weight = 0, previousY = tr.position.y] = must(w.get(actor, og.AnimationGraph)).params;
+  const speed = og.anim.gaitSpeed(last, { x: 0, y: 0, z: target }, time.scaledDt);
   const body = must(w.get(motor, og.CharacterController));
   const move = { x: speed * Math.sin(yaw), y: 0, z: speed * Math.cos(yaw) };
   must(w.set(motor, og.CharacterController, { jump: down('jump'), move }));
   const flying = !body.grounded && (body.velocity.y !== 0 || wasAir === 1);
-  const run = Math.min(1, speed / 4.9);
+  const run = Math.min(1, speed / 3.6);
   const descent = Math.min(1, Math.max(0, -body.velocity.y / Math.max(0.01, body.jumpSpeed)));
   // At rest, unfold the legs before contact. Don't restart launch if input
   // changes during the landing fade. A running stride already reaches down.
@@ -347,7 +346,7 @@ const drive = defineSystem('Drive', {
   const y = tr.position.y;
   const floor = body.grounded && !wasAir ? previousY + (y - previousY) * Math.min(1, time.scaledDt * 10) : y;
   must(w.set(actor, og.Transform, { position: { x: 0, y: floor - y, z: 0 } }));
-  must(og.anim.setParams(w, actor, { speed, move: speed > 0, air, blend, floor }));
+  must(og.anim.setParams(w, actor, { speed, air, blend, floor }));
   const support = speed > 0 ? Number(descent > 0) : Math.min(1, Math.max(0, (descent - 0.65) / 0.3));
   for (const bone of feet) {
     must(w.set(w.find(bone)!, og.FootLock, { weight: flying ? support : 1 }));
@@ -360,7 +359,7 @@ const follow = defineSystem('Follow', {
   // Physics moved the capsule after IK. Keep the pose at the height IK used.
   const actor = w.find('walker')!;
   const { x, y, z } = must(w.get(w.find('motor')!, og.Transform)).position;
-  const floor = must(w.get(actor, og.AnimationGraph)).params[4];
+  const floor = must(w.get(actor, og.AnimationGraph)).params[3];
   must(w.set(actor, og.Transform, { position: { x: 0, y: floor - y, z: 0 } }));
   const camera = must(w.resource(og.Camera));
   camera.position = { x: x + 3, y: floor + 1.3, z: z + 3 };
@@ -385,34 +384,26 @@ export default og.game({ tick: 60, seed: 1, systems: [drive, follow], start(w) {
     height: 1.1, offset: { x: 0, y: 0.89, z: 0 } }));
   must(w.insert(motor, og.CharacterController, { stepHeight, snapDistance: 0.3, jumpSpeed: 3.8 }));
   must(w.insert(actor, og.Skeleton, { asset: anim.skeleton, rootJoint: 0, rootMotion: 'off' }));
+  const [still, first, walk, run] = ['still', 'first', 'walk', 'run'].map(name => must(og.anim.libraryClip(w, {
+    id: `base/anim/100style/everyday#${name}`, target: anim.skeleton, footIk: true,
+  })));
+  const base = og.anim.stride(still!, first!, walk!, run!);
   const graph = must(og.anim.graph(w, {
-    clips: anim.clips, params: ['speed', 'move', 'air', 'blend', 'floor'],
+    clips: [...base.clips!, ...anim.clips], params: [...base.params!, 'air', 'blend', 'floor'],
     motions: {
-      launch: { kind: 'clip', clip: 'Jump_Start', looping: false },
+      ...base.motions,
+      leap: { kind: 'clip', clip: 'Jump_Start', looping: false },
       float: { kind: 'clip', clip: 'Jump_Loop' },
       land: { kind: 'clip', clip: 'Jump_Land', looping: false },
-      idle: { kind: 'clip', clip: 'Idle_Loop' },
-      walk: { kind: 'clip', clip: 'Walk_Loop', speed: 1.35 / 0.975 },
-      run: { kind: 'clip', clip: 'Jog_Fwd_Loop', speed: 4.9 * 14 / 75 },
-      travel: { kind: 'blend1d', param: 'speed', children: [
-        { motion: 'idle', threshold: 0 }, { motion: 'walk', threshold: 1.35 },
-        { motion: 'run', threshold: 4.9 },
-      ] },
     },
-    layers: [{ name: 'body', entry: 'stand', states: [
-      { name: 'stand', motion: 'idle', speed: 0.775, sync: 'stride' },
-      { name: 'move', motion: 'travel', sync: 'stride', gait: true },
-    ], transitions: [
-      { from: 'stand', to: 'move', fade: 0.18, conditions: [{ param: 'move', op: 'eq', value: 1 }] },
-      { from: 'move', to: 'stand', fade: 0.22, conditions: [{ param: 'move', op: 'eq', value: 0 }] },
-    ] }, { name: 'jump', entry: 'land', weightParam: 'blend', states: [
-      { name: 'launch', motion: 'launch', duration: 0.44 },
+    layers: [...base.layers!, { name: 'jump', entry: 'land', weightParam: 'blend', states: [
+      { name: 'leap', motion: 'leap', duration: 0.44 },
       { name: 'float', motion: 'float' },
       { name: 'land', motion: 'land' },
     ], transitions: [
-      { from: 'land', to: 'launch', fade: 0, conditions: [{ param: 'air', op: 'eq', value: 1 }] },
+      { from: 'land', to: 'leap', fade: 0, conditions: [{ param: 'air', op: 'eq', value: 1 }] },
       { to: 'land', fade: 0.17, conditions: [{ param: 'air', op: 'eq', value: 0 }] },
-      { from: 'launch', to: 'float', fade: 0.1, exit: 0.65 },
+      { from: 'leap', to: 'float', fade: 0.1, exit: 0.65 },
     ] }],
   }));
   must(w.insert(actor, og.AnimationGraph, { asset: graph }));
@@ -718,7 +709,7 @@ pub struct JointLimit {
     pub twistMax: f32,
 }
 
-/// Hold a low sole point under the ankle or ball after blending and root motion. A named humanoid with a base `gait: true` blend1d automatically locks both feet. Use looping captured idle, walk and run clips at their speeds in m/s and set the speed parameter to actual travel speed. The inferred locks use `{groundReach: 0.35, pelvisDrop: 0.06, maxPlantSpeed: 1.4, maxDistance: 0.55, release: 0.2}`. An explicit `og.FootLock` replaces the inferred lock on that foot; set `{skeleton: actor, bone, weight: 0}` to free it. No per-step keys or masks. Gait blends detect landings from the blended sole; horizontal drift alone cannot release a reachable planted foot. On lift-off the correction fades over `release`. Saved in the `og.anim` state block.
+/// Hold a low sole point under the ankle or ball after blending and root motion. A named humanoid with a base `gait: true` blend1d automatically locks both feet. `og.anim.stride` builds one from the shipped everyday clips. For your own, use looping captured idle, walk and run clips at their speeds in m/s and set the speed parameter to actual travel speed. A state that stands in the gait's own idle motion keeps the locks. The inferred locks use `{groundReach: 0.35, pelvisDrop: 0.06, maxPlantSpeed: 1.4, maxDistance: 0.55, release: 0.2}`. An explicit `og.FootLock` replaces the inferred lock on that foot; set `{skeleton: actor, bone, weight: 0}` to free it. No per-step keys or masks. Gait blends detect landings from the blended sole. A plant keeps the shoe's place and heading while the leg reaches it, the heel lifting first; drift cannot release it, only toe-off or a foot that outruns the body. On lift-off the correction fades over `release`, and a shoe that comes down near its place lands where it is. Saved in the `og.anim` state block.
 #[og::component]
 pub struct FootLock {
     /// The entity with the og.Skeleton whose foot this holds.
