@@ -8,7 +8,7 @@ import { must } from "./must.ts";
 /** The tag on a fighter a cutscene holds still. */
 export const HELD = "State.Held";
 
-const RAGDOLL_JOINTS = ["Hips", "Spine01", "Spine", "Head", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm", "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg"];
+const RAGDOLL_JOINTS = ["hips", "chest", "upperChest", "head", "leftUpperArm", "leftLowerArm", "rightUpperArm", "rightLowerArm", "leftUpperLeg", "leftLowerLeg", "rightUpperLeg", "rightLowerLeg"];
 
 function jointIndex(anim: Animation, name: string): number {
   const idx = anim.skinJoints[0]?.findIndex((n) => anim.nodes[n] === name) ?? -1;
@@ -22,7 +22,7 @@ export function spawnBody(world: World, model: string, name: string, position: V
   const e = must(world.instantiate(must(og.load.gltf(world, `base/models/${model}`)), { name, position, quaternion: og.transform.fromHeading(heading) }));
   must(world.insert(e, og.Skeleton, { asset: anim.skeleton, rootMotion: "off" }));
   must(world.insert(e, og.AnimationGraph, { asset: must(og.load.animgraph(world, `base/anim/${model}`)) }));
-  for (const foot of ["LeftFoot", "RightFoot"]) {
+  for (const foot of ["leftFoot", "rightFoot"]) {
     const f = must(world.spawn({ name: `${name}/${foot}`, parent: e }));
     must(world.insert(f, og.FootLock, { skeleton: e, foot: jointIndex(anim, foot), groundReach: 0.35, pelvisDrop: 0.12, release: 0.12, maxDistance: 0.45 }));
   }
@@ -35,7 +35,7 @@ export function spawnBody(world: World, model: string, name: string, position: V
 /** A weapon model in the body's right hand (inheritScale off strips the rig's centimetre scale). */
 export function wield(world: World, body: Entity, model: string, name: string, position: Vector3, quaternion: Quaternion, scale: number): Entity {
   const w = must(world.instantiate(must(og.load.gltf(world, `base/models/${model}`)), { name, parent: body }));
-  must(world.insert(w, og.BoneAttachment, { bone: "RightHand", inheritScale: false }));
+  must(world.insert(w, og.BoneAttachment, { bone: "rightHand", inheritScale: false }));
   must(world.set(w, og.Transform, { position, quaternion, scale: { x: scale, y: scale, z: scale } }));
   return w;
 }

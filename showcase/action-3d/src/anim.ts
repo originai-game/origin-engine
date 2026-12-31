@@ -7,7 +7,7 @@ import { Revenant } from "./revenant.ts";
 export function startAnim(world: World): void {
   const foe = world.find("revenant-0")!;
   const gaze = must(world.spawn({ name: "revenant-0/gaze", parent: foe, bare: true }));
-  must(world.insert(gaze, og.LookAt, { skeleton: foe, bone: "Head", bones: 3, maxYaw: 1.1, maxPitch: 0.5, weight: 0 }));
+  must(world.insert(gaze, og.LookAt, { skeleton: foe, bone: "head", bones: 3, maxYaw: 1.1, maxPitch: 0.5, weight: 0 }));
 }
 
 export const BodyLanguage = defineSystem(
