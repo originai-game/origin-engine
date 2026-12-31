@@ -276,6 +276,7 @@ pub enum GraphBuffer {
     TerrainCorners,
     CoverField,
     GrassBlades,
+    GrassLight,
     ScatterDraw,
     SeamTiles,
     ParticleState,

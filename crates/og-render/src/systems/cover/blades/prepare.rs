@@ -767,7 +767,6 @@ impl GrassRenderer {
                 bytemuck::bytes_of(&draw.model).hash(&mut h);
                 bytemuck::bytes_of(&draw.unmodel).hash(&mut h);
                 terrain_draws[k].content().hash(&mut h);
-                view.field_revision.hash(&mut h);
                 view.has_probes.hash(&mut h);
                 if view.has_probes {
                     view.frame.orthographic.hash(&mut h);
@@ -779,15 +778,12 @@ impl GrassRenderer {
                 }
                 h.finish()
             };
-            let gi_off = self.off.contains(crate::pipeline_features::Features::GI);
-            let light_dirty = !gi_off && f.light_key != Some(light_key);
             self.unfilled |= !jobs.is_empty();
             frame.fields.push(GrassField {
                 slot,
                 maps,
                 light,
                 light_key,
-                light_dirty,
                 terrain_draw: k,
                 jobs: jobs.len() as u32,
                 slices: slices.len() as u32,
