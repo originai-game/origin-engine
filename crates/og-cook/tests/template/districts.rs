@@ -367,12 +367,13 @@ fn a_districts_fittings_hang_by_their_shares() {
         schemas: og_cook::cook::engine_schemas(),
         ..Default::default()
     };
+    let along = "region:{kind:'along',street:{points:[[0,0],[0,24]],width:4,sidewalk:1},depth:10}";
     // Its houses, covers and lamps.
-    let hung = |fittings: &str| {
+    let hung = |region: &str, fittings: &str| {
         write(
             "content/town.ts",
             &format!(
-                "import {{file,ref}} from '@origingame/engine/author';export default file.district({{seed:7,region:{{kind:'along',street:{{points:[[0,0],[0,24]],width:4,sidewalk:1}},depth:10}},lots:{{width:[8,8],depth:[8,8]}},buildings:{{density:1,{fittings}rules:[{{building:{building}}}]}},materials:ref('base/materials')}});"
+                "import {{file,ref}} from '@origingame/engine/author';export default file.district({{seed:7,{region},lots:{{width:[8,8],depth:[8,8]}},buildings:{{density:1,{fittings}rules:[{{building:{building}}}]}},materials:ref('base/materials')}});"
             ),
         );
         let report = cook_project(&root, &options).unwrap();
@@ -405,14 +406,18 @@ fn a_districts_fittings_hang_by_their_shares() {
     let none =
         "fascia:0,awning:0,shutters:0,windowBox:0,gutter:0,wallLamp:0,letterbox:0,clothesline:0";
     let lamps = none.replace("wallLamp:0", "wallLamp:1");
-    let [houses, covers, lit] = hung(&format!("fittings:{{{lamps},makes:['classic']}},"));
+    let [houses, covers, lit] = hung(along, &format!("fittings:{{{lamps},makes:['classic']}},"));
     assert!(houses > 2, "{houses} houses");
     assert_eq!(lit, houses, "a lamp at each street door");
     assert!((1..=2).contains(&covers), "{covers} covers of one kind");
-    assert!(hung("")[1] > covers, "unasked, the usual ones");
+    assert!(hung(along, "")[1] > covers, "unasked, the usual ones");
     for bare in [format!("fittings:{{{none}}},"), "fittings:false,".into()] {
-        assert_eq!(hung(&bare), [houses, 0, 0], "{bare}");
+        assert_eq!(hung(along, &bare), [houses, 0, 0], "{bare}");
     }
+    // A house at a corner has a door, and its lamp, on each street.
+    let crossing = "region:{kind:'area',points:[[-24,-24],[24,-24],[24,24],[-24,24]]},streets:{streets:[{name:'a',points:[[-24,0],[24,0]],width:4,sidewalk:1},{name:'b',points:[[0,-24],[0,24]],width:4,sidewalk:1}]}";
+    let [houses, _, lit] = hung(crossing, &format!("fittings:{{{lamps}}},"));
+    assert_eq!(lit, houses + 4, "{houses} houses, one at each of 4 corners");
 }
 
 /// Shutters hang at the side windows of houses that stand apart, and not
