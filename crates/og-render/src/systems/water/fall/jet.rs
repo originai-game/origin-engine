@@ -418,5 +418,16 @@ mod tests {
             ..solved
         });
         assert_eq!(jet.share(0.3), 0.0);
+        assert!(super::super::mist::blobs(&jet, 1.0, true).is_empty());
+
+        // Water only over the first bank of a +Z jet lands on the +X
+        // side, not at the course's nominal centre or the opposite bank.
+        jet.solved = Some(Solved {
+            over: std::array::from_fn(|i| if i < STRIPS / 4 { 1.0 } else { 0.0 }),
+            ..solved
+        });
+        let clouds = super::super::mist::blobs(&jet, 1.0, true);
+        assert!(!clouds.is_empty());
+        assert!(clouds.iter().all(|b| b.centre[0] > 0.0));
     }
 }

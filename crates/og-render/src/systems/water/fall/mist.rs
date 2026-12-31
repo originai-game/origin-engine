@@ -69,6 +69,8 @@ const TALL: f32 = 20.0;
 const FULL: f32 = 2.5;
 /// The most clouds along a fall's landing.
 const ACROSS: usize = 5;
+/// At most one suspended core per third of a simulated lip.
+pub(super) const IMPACTS: usize = 3;
 
 /// The clouds a plume is told as along its way, closer by its root, each this
 /// much further on than the last (water_mist.wgsl `mist_puff`).
@@ -131,7 +133,7 @@ pub(super) fn strikes(speed: f32) -> f32 {
 
 /// The clouds of a fall's mist, `amount` its river's mist (1 as nature
 /// makes it).
-pub(super) fn blobs(jet: &Jet, amount: f32) -> Vec<MistBlob> {
+pub(super) fn blobs(jet: &Jet, amount: f32, impact: bool) -> Vec<MistBlob> {
     let density =
         DENSITY * jet.shatter() * (jet.drop() / TALL).min(1.0) * (jet.q / FULL).min(1.0) * amount;
     if density <= 1e-4 {
@@ -144,7 +146,7 @@ pub(super) fn blobs(jet: &Jet, amount: f32) -> Vec<MistBlob> {
     let reach = 1.6 * pool + 0.3 * drop.min(30.0);
     let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
     let across = Vec3::Y.cross(heading).normalize_or(Vec3::Z);
-    let foot = fall.foot;
+    let foot = fall.foot.with_y(jet.pool());
     let mut seed = jet.seed;
     let mut blob = |centre: Vec3, radius: f32, density: f32| {
         seed = (seed * 7.31 + 0.137).fract();
@@ -159,6 +161,37 @@ pub(super) fn blobs(jet: &Jet, amount: f32) -> Vec<MistBlob> {
         }
     };
     let mut out = Vec::new();
+    if impact {
+        // Match the emitter's transverse axis and launch speed. A shallow
+        // thread lands closer to the rock; a dry strip throws no mist.
+        let forward = jet.toward();
+        let side = forward.cross(Vec3::Y);
+        let start = jet.at(0.0).0;
+        let r = (0.32 * pool).min(0.5 * drop);
+        const SAMPLES: usize = 8;
+        for group in 0..IMPACTS {
+            let mut centre = Vec3::ZERO;
+            let mut flow = 0.0;
+            for i in 0..SAMPLES {
+                let u = (group * SAMPLES + i) as f32 + 0.5;
+                let x = 2.0 * u / (IMPACTS * SAMPLES) as f32 - 1.0;
+                let depth = jet.lip_depth(x);
+                let speed = depth.sqrt();
+                let share = depth * speed;
+                let height = start.y + jet.thread_rise(depth) - foot.y;
+                let time = (2.0 * height.max(0.0) / super::jet::G).sqrt();
+                let at =
+                    start + side * (0.5 * x * fall.width) + forward * (jet.launch() * speed * time);
+                centre += at * share;
+                flow += share;
+            }
+            if flow > 0.0 {
+                let at = (centre / flow).with_y(foot.y + 0.45 * r);
+                out.push(blob(at, r, density * (flow / SAMPLES as f32).sqrt()));
+            }
+        }
+        return out;
+    }
     // Along the landing: a row of clouds as wide as the jet lands, each
     // as wide as the spray falls about it.
     let landing = jet.landing();

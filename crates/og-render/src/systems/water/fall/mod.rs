@@ -180,6 +180,8 @@ struct Course {
     /// [`og_env::river::Fall::point`], and the buffer the frame's sorted
     /// copy is written to.
     blobs: Vec<(usize, mist::MistBlob)>,
+    /// Curtain clouds precede the simulated impact clouds rebuilt each frame.
+    fixed: usize,
     blob_buffer: Option<wgpu::Buffer>,
     /// Its impacts, each with its fall as it leaves the lip.
     impacts: Vec<(Fall, FoamImpact)>,
@@ -241,22 +243,24 @@ impl Course {
                 sheets: sheets.into(),
             })
         });
-        // Simulated falls generate spray, mist and pressure from contacts.
-        // Only the curtains need predicted emitters and impacts.
+        // Only curtains need predicted spray emitters and pressure.
         jets.retain(|j| !left.contains(&j.fall.point));
         let blobs: Vec<_> = jets
             .iter()
             .flat_map(|j| {
                 let of = j.fall.point;
-                mist::blobs(j, mist).into_iter().map(move |b| (of, b))
+                mist::blobs(j, mist, false)
+                    .into_iter()
+                    .map(move |b| (of, b))
             })
             .collect();
-        let blob_buffer = (!blobs.is_empty()).then(|| {
+        let capacity = blobs.len() + left.len() * mist::IMPACTS;
+        let blob_buffer = (mist > 0.0 && capacity > 0).then(|| {
             crate::traffic::create_buffer(
                 device,
                 &wgpu::BufferDescriptor {
                     label: Some("water mist"),
-                    size: (blobs.len() * size_of::<mist::MistBlob>()) as u64,
+                    size: (capacity * size_of::<mist::MistBlob>()) as u64,
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 },
@@ -297,6 +301,7 @@ impl Course {
             spray,
             left: left.to_vec(),
             curtain,
+            fixed: blobs.len(),
             blobs,
             blob_buffer,
             impacts,
@@ -360,23 +365,6 @@ impl Falls {
                     (Jet::new(fall), mesh)
                 })
                 .collect();
-            let mut carried = Vec::with_capacity(falls.len());
-            for (jet, _) in &falls {
-                let Some(air) = river.air.iter().find(|a| a.point == jet.fall.point) else {
-                    continue;
-                };
-                let (wind, hang) = (air.wind, mist::hang(jet));
-                let mut drift =
-                    (self.drifts.remove(&air.key)).unwrap_or_else(|| Drift::new(now, wind));
-                drift.blow(now, wind, hang);
-                let plume = drift.plume(hang);
-                plumes.insert(air.key, drift);
-                carried.push((jet.fall.point, plume));
-                if wind != Vec3::ZERO && !dry(&river.course, jet.fall.point) {
-                    let water = mist::water(&mist::blobs(jet, mist), &plume, eye);
-                    driven += wind * (water * mist::strikes(wind.length()));
-                }
-            }
             let without = |of: &dyn Fn(&Jet, [f32; 2]) -> bool| -> Vec<usize> {
                 let falls = falls.iter().filter(|(j, m)| !m.is_some_and(|m| of(j, m)));
                 falls.map(|(jet, _)| jet.fall.point).collect()
@@ -397,6 +385,41 @@ impl Falls {
             self.courses[slot].used = true;
             if let Some(made) = &mut self.courses[slot].curtain {
                 made.follow(queue, &river.course, &falls, now);
+            }
+            let course = &mut self.courses[slot];
+            course.blobs.truncate(course.fixed);
+            let mut carried = Vec::with_capacity(falls.len());
+            for (k, &(mut jet, mesh)) in falls.iter().enumerate() {
+                let point = jet.fall.point;
+                let impact = mesh.is_some() && left.contains(&point);
+                if impact {
+                    jet.solved = course.curtain.as_ref().and_then(|c| c.solved[k][0]);
+                }
+                let clouds = impact.then(|| mist::blobs(&jet, mist, true));
+                if let Some(blobs) = &clouds {
+                    course.blobs.extend(blobs.iter().map(|&b| (point, b)));
+                }
+                let Some(air) = river.air.iter().find(|a| a.point == point) else {
+                    continue;
+                };
+                let (wind, hang) = (air.wind, mist::hang(&jet));
+                let mut drift =
+                    (self.drifts.remove(&air.key)).unwrap_or_else(|| Drift::new(now, wind));
+                drift.blow(now, wind, hang);
+                let mut plume = drift.plume(hang);
+                // The fluid carries its own spray away. Wind moves the
+                // billows through the impact zone, not the zone itself.
+                if impact {
+                    plume.along = Vec3::ZERO;
+                    plume.bend = Vec3::ZERO;
+                }
+                plumes.insert(air.key, drift);
+                carried.push((point, plume));
+                if wind != Vec3::ZERO && mesh.is_some() {
+                    let clouds = clouds.unwrap_or_else(|| mist::blobs(&jet, mist, false));
+                    let water = mist::water(&clouds, &plume, eye);
+                    driven += wind * (water * mist::strikes(wind.length()));
+                }
             }
             let mut curtains: Vec<(Range<u32>, u32)> = Vec::new();
             if let Some(made) = &self.courses[slot].curtain {
@@ -474,7 +497,9 @@ impl Falls {
                     frame.spray.push(bodies[body].throws(s.clone()));
                 }
             }
-            if let Some(buffer) = &c.blob_buffer {
+            if let Some(buffer) = &c.blob_buffer
+                && !c.blobs.is_empty()
+            {
                 let plume = |point| {
                     let of = carried.iter().find(|(p, _)| *p == point);
                     of.map_or_else(Default::default, |(_, plume)| *plume)
@@ -482,7 +507,7 @@ impl Falls {
                 let sorted = mist::sorted(&c.blobs, plume, eye);
                 crate::traffic::write_buffer(queue, buffer, 0, bytemuck::cast_slice(&sorted));
             }
-            if !curtains.is_empty() || c.blob_buffer.is_some() {
+            if !curtains.is_empty() || !c.blobs.is_empty() {
                 frame.draws.push(FallDraw {
                     body,
                     slot,
@@ -521,7 +546,9 @@ impl Falls {
                     calls += 1;
                 }
             }
-            if let Some(blobs) = &c.blob_buffer {
+            if let Some(blobs) = &c.blob_buffer
+                && !c.blobs.is_empty()
+            {
                 pass.set_pipeline(mist);
                 pass.set_vertex_buffer(0, blobs.slice(..));
                 pass.draw(0..6, 0..c.blobs.len() as u32);
