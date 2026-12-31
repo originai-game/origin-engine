@@ -50,7 +50,7 @@ pub(super) struct Channel {
 pub(super) type Share = (usize, f32, Vec2);
 
 /// One cell as the water over it is read.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Reading {
     bed: f32,
     depth: f32,
@@ -616,9 +616,8 @@ impl Channel {
     /// A bank is a wall from the course's own level up: water standing higher
     /// covers what of it is lower. With it how much of a surface it is, 0 where
     /// no water is near.
-    fn stage(&self, i: usize) -> (f32, f32) {
+    fn stage(&self, i: usize, cell: Cell) -> (f32, f32) {
         let cells = &self.grid.cells;
-        let cell = self.water(i);
         let level = cell.bed + cell.depth;
         let own = surfaced(cell.depth);
         if own == 1.0 {
@@ -654,7 +653,7 @@ impl Channel {
         // depth correction to the analytic centreline reintroduces
         // its straight steps between cells, even in a level pool.
         let rise = if self.terrain {
-            self.stage(i)
+            self.stage(i, cell)
         } else {
             (cell.depth - self.initial_depth[i], 1.0)
         };
@@ -683,6 +682,7 @@ impl Channel {
 
     /// The solved water at `among` ([`Channel::among`]) put into `water`,
     /// the course's there, the cells read by `read`.
+    #[inline]
     pub(super) fn sample(
         &self,
         among: &[Share],
