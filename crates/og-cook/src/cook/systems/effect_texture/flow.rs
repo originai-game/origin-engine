@@ -36,6 +36,9 @@ pub(super) fn frames(c: &Config) -> Vec<u8> {
         ..Fbm::default()
     };
     let keep = Vec4::new(1., 1., (-c.decay * c.dt).exp(), (-c.cooling * c.dt).exp());
+    // The draught through the cube: free of divergence, so the pressure
+    // leaves it as it is, and only carries the gas and its own motion.
+    let draught = c.draught.unwrap_or(0.0);
     let views = c.directions.unwrap_or(1);
     let count = c.frames / views;
     // Keep just density and heat (at most 256 × 98² pairs), so only one
@@ -54,7 +57,8 @@ pub(super) fn frames(c: &Config) -> Vec<u8> {
             for i in cells() {
                 let p = Vec2::new((i % s) as f32, (i / s) as f32);
                 let uv = (p - 0.5) * h;
-                let mut a = sample(&field, s, p - field[i].xy() * (c.dt / h)) * keep;
+                let air = draught * Vec2::new(c.source[0] - uv.x, 0.5 + uv.y);
+                let mut a = sample(&field, s, p - (field[i].xy() + air) * (c.dt / h)) * keep;
                 let d = uv - Vec2::new(c.source[0], c.source[1]);
                 let [v, dx, dy, _] = noise.deriv3(uv.x, uv.y, time);
                 if dt > 0.0 {
@@ -103,7 +107,24 @@ pub(super) fn frames(c: &Config) -> Vec<u8> {
                 field[i].y -= pressure[i + s] - pressure[i];
             }
         }
-        fields.push(field.iter().map(|v| v.zw()).collect::<Vec<_>>());
+        // The draught carries the flames out through the top of the cube:
+        // they burn out on the way there, or the frame's edge cuts them flat.
+        let burning = |i: usize| {
+            let up = ((i / s) as f32 - 0.5) * h;
+            let t = ((up - 0.65) / 0.3).clamp(0., 1.);
+            if draught > 0.0 {
+                1.0 - t * t * (3.0 - 2.0 * t)
+            } else {
+                1.0
+            }
+        };
+        fields.push(
+            field
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v.zw() * burning(i))
+                .collect::<Vec<_>>(),
+        );
     }
     let bytes = (c.size * c.size * 8) as usize;
     let mut out = vec![0; c.frames as usize * bytes];

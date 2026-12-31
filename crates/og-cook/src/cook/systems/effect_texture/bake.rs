@@ -51,6 +51,7 @@ pub fn validate(c: &Config) -> Result<(), String> {
             c.heat,
             c.buoyancy,
             c.expansion,
+            c.draught.unwrap_or(0.),
             c.decay,
             c.cooling,
             c.absorption,
@@ -75,6 +76,7 @@ pub fn validate(c: &Config) -> Result<(), String> {
             c.density,
             c.heat,
             c.expansion,
+            c.draught.unwrap_or(0.),
             c.decay,
             c.cooling,
             c.absorption,
@@ -91,6 +93,9 @@ pub fn validate(c: &Config) -> Result<(), String> {
         && (c.mode != "fluid2d" || views == 0 || !c.frames.is_multiple_of(views))
     {
         return Err("directions requires fluid2d and must divide total frames".into());
+    }
+    if c.draught.is_some() && c.mode != "fluid2d" {
+        return Err("draught requires fluid2d".into());
     }
     if c.mode == "fluid2d" {
         let steps = u64::from(c.frames / c.directions.unwrap_or(1) * c.steps);

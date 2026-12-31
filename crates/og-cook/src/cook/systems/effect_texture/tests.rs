@@ -8,6 +8,7 @@ fn config() -> Config {
         size: 8,
         frames: 3,
         directions: None,
+        draught: None,
         sheet_only: None,
         columns: 2,
         grid: 8,
@@ -72,6 +73,66 @@ fn planar_impulse_has_synchronised_views_and_cools_independently() {
     );
     c.directions = Some(4);
     assert!(bake::validate(&c).is_err());
+}
+
+#[test]
+fn a_draught_draws_the_flames_up_into_a_narrower_fire() {
+    let last = |draught: Option<f32>| {
+        let c = Config {
+            mode: "fluid2d".into(),
+            size: 32,
+            grid: 32,
+            frames: 30,
+            source: [0.5, 0.15, 0.5],
+            inject: 9.,
+            heat: 40.,
+            detail: 0.,
+            turbulence: 0.,
+            expansion: 0.,
+            cooling: 6.,
+            decay: 4.,
+            draught,
+            ..config()
+        };
+        let root = tempfile::tempdir().unwrap();
+        let frames = Frames::prepare(root.path(), ID, c).unwrap();
+        frames.image(Some(29), true).rgba.clone()
+    };
+    let (still, drawn) = (last(None), last(Some(2.5)));
+    assert_eq!(still, last(Some(0.)));
+    // The fire's light in the upper half, and how far it lies from the axis.
+    let glow = |rgba: &[u8]| {
+        let px = rgba.as_chunks::<4>().0.iter().enumerate();
+        px.fold((0., 0.), |(up, wide), (i, p)| {
+            let lit = f32::from(p[0]) * f32::from(p[3]);
+            let off = ((i % 32) as f32 - 15.5).abs();
+            (up + if i < 512 { lit } else { 0. }, wide + lit * off)
+        })
+    };
+    let all = |rgba: &[u8]| -> f32 {
+        let px = rgba.as_chunks::<4>().0;
+        px.iter().map(|p| f32::from(p[0]) * f32::from(p[3])).sum()
+    };
+    assert!(
+        glow(&drawn).0 > 1.5 * glow(&still).0,
+        "it reaches no higher"
+    );
+    assert!(
+        glow(&drawn).1 / all(&drawn) < glow(&still).1 / all(&still),
+        "it is no narrower"
+    );
+    let top = drawn[..32 * 4].as_chunks::<4>().0;
+    assert!(
+        top.iter().all(|p| p[0] == 0 || p[3] == 0),
+        "the edge cuts it"
+    );
+    assert!(
+        super::bake::validate(&Config {
+            draught: Some(1.),
+            ..config()
+        })
+        .is_err()
+    );
 }
 
 #[test]
