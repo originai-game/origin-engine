@@ -22,6 +22,7 @@
 //! their SDL GUID, which og-input maps. A pad keeps its slot (0 to 7) while
 //! it is connected: another one going does not renumber it.
 
+use crate::splash::Splash;
 use og_render::{RenderDesc, RenderError, RenderScene, RenderTarget, Renderer};
 use og_runtime::RenderBackend;
 use serde_json::{Value, json};
@@ -213,6 +214,8 @@ thread_local! {
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
     /// The engine the window draws.
     static ENGINE: Cell<u32> = const { Cell::new(0) };
+    /// How far the loading screen is (0 to 1), while the window shows it.
+    static LOADING: Cell<Option<f32>> = const { Cell::new(None) };
     /// The size the window asked for since the last frame, taken by it.
     static RESIZE: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
     /// The last locale answer.
@@ -527,9 +530,19 @@ struct WindowBackend {
     /// caret it was last told, in CSS px.
     ime: bool,
     ime_at: [f64; 4],
+    splash: Option<Splash>,
 }
 
 impl WindowBackend {
+    /// The frame behind the loading screen, and the screen itself.
+    fn render_loading(&mut self, scene: &RenderScene, done: f32) -> Result<(), RenderError> {
+        self.stats = self.renderer.render(scene, &RenderTarget::Offscreen)?;
+        let look = (done, self.window.scale_factor() as f32);
+        let splash = &mut self.splash;
+        self.renderer
+            .present_drawn(|device, queue, to| Splash::draw(splash, (device, queue), to, look))
+    }
+
     /// A lost device is replaced by a renderer on a new device, presenting
     /// to a new surface of the same window.
     fn recreate(&mut self) -> Result<(), String> {
@@ -545,6 +558,10 @@ impl WindowBackend {
         let next = pollster::block_on(successor.make(Some((&self.instance, surface))))
             .map_err(|e| format!("the GPU device was {why}, and a new one failed: {e}"))?;
         self.renderer = WindowRenderer::new(next);
+        self.splash = None;
+        if LOADING.get().is_some() {
+            self.renderer.retry_first();
+        }
         self.losses += 1;
         Ok(())
     }
@@ -592,8 +609,12 @@ impl RenderBackend for WindowBackend {
             self.renderer.resize(w, h);
         }
         self.window.pre_present_notify();
-        match self.renderer.render(scene, &RenderTarget::Surface) {
-            Ok(s) => self.stats = s,
+        let drawn = match LOADING.get() {
+            Some(done) => self.render_loading(scene, done),
+            None => (self.renderer.render(scene, &RenderTarget::Surface)).map(|s| self.stats = s),
+        };
+        match drawn {
+            Ok(()) => {}
             Err(RenderError::SurfaceOccluded) | Err(RenderError::DeviceLost(_)) => {}
             Err(e) => return Err(e.to_string()),
         }
@@ -830,6 +851,13 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
     if keep {
         renderer.set_keep_frame(true).map_err(|e| e.to_string())?;
     }
+    // The window shows its loading screen from here, while the game starts.
+    LOADING.set(Some(0.0));
+    renderer.retry_first();
+    let mut splash = None;
+    let _ = renderer.present_drawn(|device, queue, to| {
+        Splash::draw(&mut splash, (device, queue), to, (0.0, app.scale as f32));
+    });
     let tier = renderer.info().backend_tier();
     og_runtime::set_render_backend(
         engine,
@@ -843,6 +871,7 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
             cursor: None,
             ime: false,
             ime_at: [f64::NAN; 4],
+            splash,
         })),
     )?;
     og_runtime::set_viewport(engine, viewport(size, app.scale))?;
@@ -1006,6 +1035,13 @@ pub unsafe extern "C" fn og_c_window_capture(path: *const c_char) -> bool {
         return false;
     };
     std::fs::write(path, frame.png()).is_ok()
+}
+
+/// The loading screen, `done` of 1 ready: the window shows it in place of the
+/// frames it draws, from its opening until `done` is negative.
+#[unsafe(no_mangle)]
+pub extern "C" fn og_c_window_loading(done: f32) {
+    LOADING.set((done >= 0.0).then_some(done));
 }
 
 /// Puts the window fullscreen (borderless, on its monitor) or takes it out,
