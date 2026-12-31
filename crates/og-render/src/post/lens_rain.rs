@@ -438,6 +438,15 @@ impl LensRainPasses {
         self.step.ahead()
     }
 
+    /// Whether a frame draws the wet glass: on display once all it takes is
+    /// made, the glass dry until then.
+    pub fn shown(&self) -> bool {
+        crate::deferred::waits()
+            || (self.step.ready().is_some()
+                & self.glass.ready().is_some()
+                & self.drop.ready().is_some())
+    }
+
     pub fn start(&self) {
         use crate::deferred::Start;
         self.glass.start();

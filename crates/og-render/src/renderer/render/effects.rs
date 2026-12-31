@@ -313,7 +313,9 @@ impl Renderer {
         let dof = post_fx.depth_of_field.filter(|_| has_3d_geometry);
         let motion_blur = post_fx.motion_blur;
         let screen_blur = post_fx.screen_blur.filter(|b| b.strength != 0.0);
-        let lens_rain = self.frame_lens_rain(scene, cam.orthographic, cam.forward);
+        let lens_rain = self
+            .frame_lens_rain(scene, cam.orthographic, cam.forward)
+            .filter(|_| self.post.lens_rain.shown());
         // Lens flare (post/flare.rs), after bloom. The sun's and the
         // lights' own flares, seen by a perspective 3D camera, read the
         // prepass depth for their occlusion.
