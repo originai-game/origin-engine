@@ -1,0 +1,2 @@
+import { file } from "@origingame/engine/author";
+export default file.model({ kind: "geometry", desc: { options: { impostor: true }, items: [{ name: "birch", input: { kind: "plant", desc: { kind: "birch", seed: 5, crown: { fill: 1, density: 1, competition: 0.3 }, branch1: { length: 2.4, children: 8 }, branch2: { length: 1.0 }, branch3: { length: 0.8 }, leaves: { size: 0.1, areaIndex: 12 } } } }] } });

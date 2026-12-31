@@ -29,6 +29,8 @@ use std::sync::Arc;
 
 use crate::water::Breaking;
 
+#[cfg(test)]
+mod beds;
 mod channel;
 mod mesh;
 mod shallow;
