@@ -90,6 +90,11 @@ pub struct Grid {
 #[serde(deny_unknown_fields)]
 pub struct Lots {
     /// Least/greatest dimensions in metres; ordering checked by layout domain.
+    /// Where two streets meet one lot fronts both. At 70 to 110 degrees it is
+    /// as wide and deep as any other; at sharper corners it is up to twice as
+    /// wide, and a rule whose `area` or `frontage` stops short of that leaves
+    /// it empty. At less than 60 degrees it is cut flat across the tip, half
+    /// the least width wide, and fronts the street there too.
     #[schemars(extend("x-og-unit" = "m"))]
     pub width: [f64; 2],
     #[schemars(extend("x-og-unit" = "m"))]

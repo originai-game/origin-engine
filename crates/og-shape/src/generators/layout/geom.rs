@@ -123,7 +123,7 @@ pub(super) fn edge(poly: &[DVec2], i: usize) -> (DVec2, DVec2) {
 /// with the index of the edge it lies on. An edge whose line no longer
 /// bounds it (a short edge between two that move out) is gone, so it never
 /// turns inside out as a moved ring would. `None` when nothing is left.
-pub(super) fn grown(poly: &[DVec2], d: &[f64]) -> Option<Poly> {
+pub fn grown(poly: &[DVec2], d: &[f64]) -> Option<Poly> {
     let max_d = d.iter().fold(0.0f64, |m, x| m.max(x.abs()));
     let (lo, hi) = poly.iter().fold(
         (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),

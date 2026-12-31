@@ -503,8 +503,8 @@ pub(super) fn build(
         let c = cell_of(mid);
         let acc = &mut cells.entry(c).or_default().model;
         let pave: Vec<DVec3> = block.pavement.iter().map(|p| at(*p, kerb)).collect();
-        let own: Vec<DVec3> = block.poly.points.iter().map(|p| at(*p, kerb)).collect();
-        if block.pavement != block.poly.points {
+        let own: Vec<DVec3> = block.yard.iter().map(|p| at(*p, kerb)).collect();
+        if block.pavement != block.yard {
             add_mesh(
                 acc,
                 &street_look("pavement")?,
@@ -568,9 +568,9 @@ pub(super) fn build(
         // over the yards, which are the terrain's own ground: an edging
         // face down its back to that ground (sunk a little into it), facing
         // the lots, so no step is left open at the lot line.
-        if relief.is_some() && block.pavement != block.poly.points && depth + kerb > 0.0 {
+        if relief.is_some() && block.pavement != block.yard && depth + kerb > 0.0 {
             let inward = if block.poly.area() > 0.0 { -1.0 } else { 1.0 };
-            edge(&block.poly.points, inward, &|p| relief_at(p) - 0.05)?;
+            edge(&block.yard, inward, &|p| relief_at(p) - 0.05)?;
         }
     }
 
