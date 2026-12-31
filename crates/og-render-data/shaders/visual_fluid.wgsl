@@ -542,9 +542,12 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
     if i < first {
         if particles[i].position.w == 0.0 {
             let quota = head[head[QUOTAS] + tick_index()];
-            if atomicAdd(&cursor.births, 1u) < quota {
+            // Free slots race for the quota. Seed the jet by birth order so
+            // the same set of parcels leaves no matter which slots win.
+            let birth = atomicAdd(&cursor.births, 1u);
+            if birth < quota {
                 let clock = head[arrayLength(&head) - 2u] + tick_index();
-                at_emitter(i, i ^ (clock * 7919u));
+                at_emitter(i, birth ^ (clock * 7919u));
             }
         }
         return;
