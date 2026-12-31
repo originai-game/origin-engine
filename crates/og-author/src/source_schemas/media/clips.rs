@@ -66,7 +66,9 @@ pub enum Rendition {
     H264,
 }
 
-/// A move authored from hand or weapon paths. A model names it in its
+/// A move authored from hand or weapon paths, for gestures and for holding or
+/// swinging things. A walk, run, turn or other whole-body motion is a recorded
+/// clip instead: `og api humanoid-motion`. A model names the move in its
 /// import settings (`animation.moves`); the cook solves it on that model's
 /// skeleton and adds the clip `name` to the model. Ticks are 60 Hz, as the
 /// simulation's and `og inspect move`'s are; positions are metres in model

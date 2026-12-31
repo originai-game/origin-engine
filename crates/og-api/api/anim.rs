@@ -699,7 +699,7 @@ pub struct JointLimit {
     pub twistMax: f32,
 }
 
-/// Hold a low sole point under the ankle or ball after blending and root motion. A named humanoid with a base `gait: true` blend1d automatically locks both feet. `og.anim.stride` builds one from the shipped everyday clips. For your own, use looping captured idle, walk and run clips at their speeds in m/s and set the speed parameter to actual travel speed. A state that stands in the gait's own idle motion keeps the locks. The inferred locks use `{groundReach: 0.35, pelvisDrop: 0.06, maxPlantSpeed: 1.4, maxDistance: 0.55, release: 0.2}`. An explicit `og.FootLock` replaces the inferred lock on that foot; set `{skeleton: actor, bone, weight: 0}` to free it. No per-step keys or masks. Gait blends detect landings from the blended sole. A plant keeps the shoe's place and heading while the leg reaches it, the heel lifting first; drift cannot release it, only toe-off or a foot that outruns the body. On lift-off the correction fades over `release`, and a shoe that comes down near its place lands where it is. Saved in the `og.anim` state block.
+/// Hold a low sole point under the ankle or ball after blending and root motion: for a foot a game places itself, such as on a slope the clips do not know, or a creature's. A person walking on an og.anim.stride graph, or any humanoid whose base layer has a `gait: true` blend1d, needs none: its feet follow slopes and steps and keep their place while clips blend, at most 8 cm from where the clips put them, and the recorded clips do the rest. An og.FootLock on such a foot replaces that; `{skeleton: actor, bone, weight: 0}` leaves the foot to the clips. No per-step keys or masks. Horizontal drift alone cannot release a reachable planted foot. On lift-off the correction fades over `release`. Saved in the `og.anim` state block.
 #[og::component]
 pub struct FootLock {
     /// The entity with the og.Skeleton whose foot this holds.
@@ -766,7 +766,7 @@ pub struct FootLock {
     pub locked: bool,
 }
 
-/// A legged skeleton that steps as its entity moves. The game moves the entity (og.Transform or a controller); og.anim measures how fast it goes and turns, chooses walk, trot or gallop by that speed over the legs' length, plants each foot on the ground ahead (physics colliders, or the entity's own height without them), holds it there until its turn to step, leans the body along the slope and bends every leg down to its foot within its joints' og.JointLimit. No clip is played, so any length and number of legs steps as its size asks. Put it beside og.Skeleton, with one og.GaitLeg entity per leg; og.procgen.creature's `legs` and `bones` say what those and the limits need. After clips and og.Hang, before og.FootLock and og.IkChain.
+/// A legged skeleton that steps as its entity moves. For animals and creatures with many legs; a person walks by recorded clips, og.anim.stride and og.anim.travel. The game moves the entity (og.Transform or a controller); og.anim measures how fast it goes and turns, chooses walk, trot or gallop by that speed over the legs' length, plants each foot on the ground ahead (physics colliders, or the entity's own height without them), holds it there until its turn to step, leans the body along the slope and bends every leg down to its foot within its joints' og.JointLimit. No clip is played, so any length and number of legs steps as its size asks. Put it beside og.Skeleton, with one og.GaitLeg entity per leg; og.procgen.creature's `legs` and `bones` say what those and the limits need. After clips and og.Hang, before og.FootLock and og.IkChain.
 #[og::aliases("procedural locomotion, procedural walk, quadruped gait, footfall, legged creature, spider walk, animal walk cycle, foot placement")]
 #[og::component]
 pub struct Gait {
@@ -1672,19 +1672,18 @@ pub fn stride(
 }
 
 /// Where a character is to go this tick.
-#[og::desc]
-pub struct TravelDesc {
+pub struct TravelInput {
     /// The heading it has, in radians, zero along +Z.
     pub heading: f32,
     /// The world velocity it is to reach, in m/s; zero stops it.
     pub velocity: Vector3,
     /// Scaled seconds this tick.
     pub dt: f32,
-    /// Its greatest speed change in m/s²: lower for a heavier character.
-    #[og::default(8)]
+    /// Its greatest speed change in m/s²: lower for a heavier character. 8 when omitted.
+    #[og::optional]
     pub acceleration: f32,
-    /// Its uniform scale.
-    #[og::default(1)]
+    /// Its uniform scale. 1 when omitted.
+    #[og::optional]
     pub scale: f32,
 }
 
@@ -1706,7 +1705,7 @@ pub fn travel(
     /// The entity with og.Skeleton and og.AnimationGraph.
     actor: Entity,
     /// Its heading and where it is to go.
-    desc: TravelDesc,
+    step: TravelInput,
 ) -> Result<Travel> {
 }
 

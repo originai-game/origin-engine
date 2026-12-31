@@ -43,8 +43,8 @@ pub struct Skeleton {
     /// Root motion extraction: off (the root's xz travel is held in place and the entity stays), planar (xz travel and yaw move the Transform) or full.
     #[reflect(name = "rootMotion", variants = ["off", "planar", "full"])]
     pub root_motion: u32,
-    /// Transform writes motion directly; controller hands it to the character sweep.
-    #[reflect(name = "rootMotionMode", variants = ["transform", "controller"])]
+    /// Transform writes motion directly; controller hands it to the character sweep; report only writes `rootDelta` and `rootYawDelta`.
+    #[reflect(name = "rootMotionMode", variants = ["transform", "controller", "report"])]
     pub root_motion_mode: u32,
     /// Written: this tick's extracted world-space displacement.
     #[reflect(name = "rootDelta")]

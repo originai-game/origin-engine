@@ -1,6 +1,6 @@
 import { og } from "./index.ts";
 import { math, quat, vec3 } from "./math.ts";
-import { refused } from "./runtime/result.ts";
+import { refused, type Result } from "./runtime/result.ts";
 
 export const playGroup: typeof og.anim.playGroup = (world, { actors, position, heading, loop = false }) => {
   if (!actors.length || new Set(actors.map(a => a.actor)).size !== actors.length)
@@ -117,11 +117,11 @@ type Joints = { hips: number; left: number; right: number };
 const joints = new WeakMap<object, Map<number, Joints>>();
 
 /** The hips' place in the skin and the feet's nodes, looked up once for a skeleton. */
-function person(world: Parameters<typeof og.anim.travel>[0], { asset, skin }: { asset: number; skin: number }) {
+function person(world: Parameters<typeof og.anim.travel>[0], { asset, skin }: { asset: number; skin: number }): Result<Joints> {
   let known = joints.get(world);
   if (!known) joints.set(world, known = new Map());
   const found = known.get(asset);
-  if (found) return { ok: true, value: found } as const;
+  if (found) return { ok: true, value: found };
   const body = og.anim.humanoid(world, { skeleton: asset as never, skin });
   if (!body.ok) return body;
   const bone = (name: string) => body.value.bones.find(b => b.bone === name);
@@ -130,7 +130,7 @@ function person(world: Parameters<typeof og.anim.travel>[0], { asset, skin }: { 
     return refused("og.anim.travel needs a person: a skeleton with hips and two feet");
   const value = { hips, left, right };
   known.set(asset, value);
-  return { ok: true, value } as const;
+  return { ok: true, value };
 }
 
 export const travel: typeof og.anim.travel = (world, actor, { heading, velocity, dt, acceleration = 8, scale = 1 }) => {
