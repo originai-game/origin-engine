@@ -78,6 +78,7 @@ pub(super) fn eval_graph(
     events: &mut Vec<Fired>,
     stance: &mut Stance,
     scratch: &mut EvalScratch,
+    shown: &[Trs],
 ) -> Result<(bool, Trs, Option<f32>)> {
     if gs.asset != comp.asset || gs.layers.len() != graph.layers.len() {
         gs.asset = comp.asset;
@@ -99,6 +100,12 @@ pub(super) fn eval_graph(
     for (li, layer) in graph.layers.iter().enumerate() {
         let ls = &mut gs.layers[li];
         let fired_trans = ls.transition(layer, &params);
+        if fired_trans
+            && ls.match_feet
+            && let Some(at) = pre.nearest_step(layer.states[ls.state as usize].motion, skel, shown)
+        {
+            ls.phase.frac = at;
+        }
         let use_inert = fired_trans && ls.inertialize && ls.fade_duration > 0.0;
         if use_inert {
             inertialize_dur =

@@ -35,7 +35,7 @@ fn slice(points: &[DVec3], y: f64, keep: impl Fn(&DVec3) -> bool) -> Option<Slic
 pub(super) fn contacts(head: &Head, on: &Grown) -> Vec<Contact> {
     let find = |name: &str| on.bones.iter().find(|b| b.name == name).map(|b| b.head);
     let (Some(origin), Some(neck), Some(chest), Some(arm)) =
-        (find("Head"), find("Neck"), find("Spine2"), find("LeftArm"))
+        (find("head"), find("neck"), find("upperChest"), find("leftUpperArm"))
     else {
         return Vec::new();
     };
@@ -89,7 +89,7 @@ pub(super) fn contacts(head: &Head, on: &Grown) -> Vec<Contact> {
         };
         let radius = s.half.min(y - chin).min(head.high.y - y);
         let [a, b] = along_z(&s, y, radius.min((s.front - s.back) / 2.0));
-        add("Head", origin, a, b, within(a, b, radius));
+        add("head", origin, a, b, within(a, b, radius));
     }
     // Along the jaw.
     let (y, radius) = (chin + 0.035, 0.03);
@@ -97,7 +97,7 @@ pub(super) fn contacts(head: &Head, on: &Grown) -> Vec<Contact> {
         let [a, b] = along_z(&s, y, radius);
         let at = |p: DVec3, side: f64| p + DVec3::X * (side * (wide(y, p.z) - radius).max(0.0));
         for side in [1.0, -1.0] {
-            add("Head", origin, at(a, side), at(b, side), radius);
+            add("head", origin, at(a, side), at(b, side), radius);
         }
     }
     // Where the skull is wider than it is round: over the ears, as far to the
@@ -117,7 +117,7 @@ pub(super) fn contacts(head: &Head, on: &Grown) -> Vec<Contact> {
         if from <= to {
             for side in [1.0, -1.0] {
                 let at = |z: f64| DVec3::new(x * side, y, z);
-                add("Head", origin, at(from), at(to), radius);
+                add("head", origin, at(from), at(to), radius);
             }
         }
     }
@@ -128,14 +128,14 @@ pub(super) fn contacts(head: &Head, on: &Grown) -> Vec<Contact> {
             .max_by(|a, b| (a.x * side).total_cmp(&(b.x * side)));
         if let Some(tip) = tip {
             let at = *tip - DVec3::X * (side * EAR);
-            add("Head", origin, at, at, EAR);
+            add("head", origin, at, at, EAR);
         }
     }
     if let Some(s) = slice(skin, -0.06, |_| true) {
         let radius = s.half.min((s.front - s.back) / 2.0);
         let z = s.back + radius;
         let at = |y: f64| DVec3::new(0.0, y, z);
-        add("Neck", neck, at(-0.11), at(-0.02), radius);
+        add("neck", neck, at(-0.11), at(-0.02), radius);
     }
     let arm = arm - origin;
     let over = (all.iter())
@@ -146,14 +146,14 @@ pub(super) fn contacts(head: &Head, on: &Grown) -> Vec<Contact> {
     let radius = (over - foot.lerp(arm, 0.6).y).clamp(0.03, 0.08);
     for side in [1.0, -1.0] {
         let end = DVec3::new(arm.x * side, arm.y, arm.z);
-        add("Spine2", chest, foot, end, radius);
+        add("upperChest", chest, foot, end, radius);
     }
     let y = neck.y - origin.y - 0.12;
     if let Some(s) = slice(all, y, |p| p.x.abs() < 0.03) {
         let radius = (s.front - s.back) / 2.0;
         let at = |x: f64| DVec3::new(x, y, s.back + radius);
         let x = (arm.x.abs() - radius).max(0.0);
-        add("Spine2", chest, at(-x), at(x), radius);
+        add("upperChest", chest, at(-x), at(x), radius);
     }
     out
 }

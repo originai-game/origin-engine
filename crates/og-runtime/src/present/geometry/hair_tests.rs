@@ -116,7 +116,7 @@ fn a_humans_hair_is_on_its_head_and_out_of_the_world() {
     let nodes = og_load_animation(engine, "base/haired".into())
         .unwrap()
         .nodes;
-    let head = nodes.iter().position(|n| n == "Head").unwrap();
+    let head = nodes.iter().position(|n| n == "head").unwrap();
     let rest = og_anim_get_node_matrix(engine, first, head as u32).unwrap();
     assert!(at.abs_diff_eq(rest, 1e-4), "{at} on a head at {rest}");
     assert!(rest.w_axis.y > 1.4);

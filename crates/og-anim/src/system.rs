@@ -1740,7 +1740,7 @@ fn gather(
         && graph_asset.as_ref().is_some_and(|ga| {
             ga.layers
                 .iter()
-                .any(|l| l.transitions.iter().any(|t| t.inertialize))
+                .any(|l| l.transitions.iter().any(|t| t.inertialize || t.match_feet))
         }) {
         last.map(|l| l.pose.clone()).unwrap_or_default()
     } else {
@@ -1836,6 +1836,7 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
                 &mut events,
                 &mut w.stance,
                 scratch,
+                prev_pose,
             )?;
             inertialize_dur = inert;
             for s in &mut w.stance {
@@ -2509,7 +2510,7 @@ fn run(
                         + look.up_axis * (0.005 * shift(3.7)),
                     ..look
                 };
-                for name in ["LeftEye", "RightEye"] {
+                for name in ["leftEye", "rightEye"] {
                     if work[wi].asset.node(name).is_some() {
                         eye.bone = Str64::new(name)?;
                         aim(&mut work[wi], &mut eye, &sh, &mut scratch)?;

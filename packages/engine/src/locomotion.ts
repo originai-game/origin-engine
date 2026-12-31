@@ -55,7 +55,7 @@ export const playGroup: typeof og.anim.playGroup = (world, { actors, position, h
 
 /** The base layer's states, in the order the graph numbers them. */
 const STATES = ["still", "start", "move", "stopLeft", "stopRight", "turnLeft", "turnRight"] as const;
-const [STILL, START, MOVE] = [0, 1, 2];
+const [STILL, START, MOVE, STOP_LEFT, STOP_RIGHT] = [0, 1, 2, 3, 4];
 /** How long the recorded turn still moves the body while it fades into the walk, seconds. */
 const TURN_OUT = 0.14;
 
@@ -100,8 +100,8 @@ export const stride: typeof og.anim.stride = (clips, { walk = 1.4, run = 3.6 } =
       { from: "start", to: "move", exit: 1, fade: 0.1 },
       ...["turnLeft", "turnRight"].map(from => ({ from, to: "move", exit: 1, fade: 0.12 })),
       ...["start", "move"].flatMap(from => [
-        { from, to: "stopLeft", conditions: [is("stop", "gt")], fade: 0.16 },
-        { from, to: "stopRight", conditions: [is("stop", "lt")], fade: 0.16 },
+        { from, to: "stopLeft", conditions: [is("stop", "gt")], fade: 0.16, matchFeet: true },
+        { from, to: "stopRight", conditions: [is("stop", "lt")], fade: 0.16, matchFeet: true },
         // Driven by speed alone, it still comes to stand.
         { from, to: "still", conditions: [is("speed", "le")], fade: 0.18 },
       ]),
@@ -113,7 +113,7 @@ export const stride: typeof og.anim.stride = (clips, { walk = 1.4, run = 3.6 } =
   };
 };
 
-type Joints = { hips: number; left: number; right: number };
+type Joints = { joint: number; hips: number; left: number; right: number };
 const joints = new WeakMap<object, Map<number, Joints>>();
 
 /** The hips' place in the skin and the feet's nodes, looked up once for a skeleton. */
@@ -125,10 +125,10 @@ function person(world: Parameters<typeof og.anim.travel>[0], { asset, skin }: { 
   const body = og.anim.humanoid(world, { skeleton: asset as never, skin });
   if (!body.ok) return body;
   const bone = (name: string) => body.value.bones.find(b => b.bone === name);
-  const [hips, left, right] = [bone("hips")?.joint, bone("leftFoot")?.nodeIndex, bone("rightFoot")?.nodeIndex];
-  if (hips == null || left == null || right == null)
+  const [joint, hips, left, right] = [bone("hips")?.joint, bone("hips")?.nodeIndex, bone("leftFoot")?.nodeIndex, bone("rightFoot")?.nodeIndex];
+  if (joint == null || hips == null || left == null || right == null)
     return refused("og.anim.travel needs a person: a skeleton with hips and two feet");
-  const value = { hips, left, right };
+  const value = { joint, hips, left, right };
   known.set(asset, value);
   return { ok: true, value };
 }
@@ -167,7 +167,7 @@ export const travel: typeof og.anim.travel = (world, actor, { heading, velocity,
     speed = gone / scale;
   } else if (state === STILL && wanted > 0 && speed === 0 && Math.abs(aside) > Math.PI / 4) {
     turn = Math.sign(aside);
-    const led = world.set(actor, og.Skeleton, { rootMotion: "planar", rootMotionMode: "report", rootJoint: body.value.hips });
+    const led = world.set(actor, og.Skeleton, { rootMotion: "planar", rootMotionMode: "report", rootJoint: body.value.joint });
     if (!led.ok) return led;
     const done = set({ turn, speed: 0 });
     return done.ok ? move(heading, 0) : done;
@@ -175,17 +175,25 @@ export const travel: typeof og.anim.travel = (world, actor, { heading, velocity,
 
   // Within a walk's speed of standing, the recorded stop takes over.
   const stopping = wanted === 0 && speed > 0 && speed <= 1.5;
-  const step = Math.max(0, dt) * Math.max(0, stopping ? Math.min(acceleration, 4.5) : acceleration) / scale;
-  let ahead = 0, stop = 0;
-  if (stopping && (state === START || state === MOVE)) {
-    const at = [body.value.left, body.value.right].map(node => og.anim.getNodeMatrix(world, actor, node));
-    const [left, right] = at;
-    if (!left!.ok) return left!;
-    if (!right!.ok) return right!;
-    ahead = left!.value.elements[14]! - right!.value.elements[14]! || 1e-6;
-    // The foot that will be in front in a tenth of a second lands the stop.
-    if (before !== 0 && dt > 0) stop = ahead + (ahead - before) / dt * 0.1 > 0 ? 1 : -1;
+  let brake = acceleration / scale, ahead = 0, stop = 0;
+  if (stopping) {
+    const feet = [];
+    for (const node of [body.value.hips, body.value.left, body.value.right]) {
+      const at = og.anim.getNodeMatrix(world, actor, node);
+      if (!at.ok) return at;
+      feet.push(at.value.elements[14]!);
+    }
+    const [hips, left, right] = feet as [number, number, number];
+    if (state === START || state === MOVE) {
+      ahead = left - right || 1e-6;
+      // The foot that will be in front in a tenth of a second lands the stop.
+      if (before !== 0 && dt > 0) stop = ahead + (ahead - before) / dt * 0.1 > 0 ? 1 : -1;
+    }
+    // The body comes to rest over that foot.
+    const front = stop > 0 || state === STOP_LEFT ? left : stop < 0 || state === STOP_RIGHT ? right : Math.max(left, right);
+    brake = Math.min(brake, Math.max(2, speed * speed / 2 / Math.max(front - hips, 0.02)));
   }
+  const step = Math.max(0, dt) * Math.max(0, brake);
   speed = Math.max(speed - step, Math.min(speed + step, wanted));
   const yaw = heading + Math.max(-2.4 * dt, Math.min(2.4 * dt, aside));
   const done = set({ speed, stop, ahead });

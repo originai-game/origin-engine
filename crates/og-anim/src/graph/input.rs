@@ -133,6 +133,8 @@ pub struct TransitionInput {
     pub interrupt: Option<Interrupt>,
     #[serde(default)]
     pub inertialize: bool,
+    #[serde(default, rename = "matchFeet")]
+    pub match_feet: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -262,6 +264,7 @@ impl GraphDefinition {
                         fade: t.fade.unwrap_or(0.2),
                         interrupt: t.interrupt.unwrap_or_default(),
                         inertialize: t.inertialize,
+                        match_feet: t.match_feet,
                     })
                 })
                 .collect::<Result<_>>()?;

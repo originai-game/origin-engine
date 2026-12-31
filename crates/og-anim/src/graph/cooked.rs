@@ -103,6 +103,7 @@ impl GraphSource {
                     Interrupt::Next => 3,
                 });
                 w.bool(t.inertialize);
+                w.bool(t.match_feet);
                 w.length(t.conditions.len());
                 for c in &t.conditions {
                     w.length(c.param);
@@ -210,7 +211,7 @@ impl GraphSource {
                 });
             }
             let mut transitions = Vec::new();
-            for _ in 0..r.count(22)? {
+            for _ in 0..r.count(23)? {
                 let from = optional(&mut r)?;
                 let to = r.u32()? as usize;
                 let has_exit = flag(&mut r)?;
@@ -224,6 +225,7 @@ impl GraphSource {
                     _ => return Err(r.error("invalid interrupt")),
                 };
                 let inertialize = flag(&mut r)?;
+                let match_feet = flag(&mut r)?;
                 let mut conditions = Vec::new();
                 for _ in 0..r.count(9)? {
                     let param = r.u32()? as usize;
@@ -250,6 +252,7 @@ impl GraphSource {
                     fade,
                     interrupt,
                     inertialize,
+                    match_feet,
                 });
             }
             layers.push(Layer {

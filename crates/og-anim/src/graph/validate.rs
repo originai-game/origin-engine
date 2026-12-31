@@ -122,6 +122,10 @@ impl GraphAsset {
                 {
                     return Err(invalid("invalid transition state, condition, exit or fade"));
                 }
+                let to = &self.nodes[l.states[t.to].motion].motion;
+                if t.match_feet && !matches!(to, Motion::Clip { .. }) {
+                    return Err(invalid("matchFeet enters a state that plays one clip"));
+                }
             }
         }
         Ok(())

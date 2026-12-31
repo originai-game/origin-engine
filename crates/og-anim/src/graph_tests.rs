@@ -393,7 +393,7 @@ fn eyes_converge_on_a_near_target_without_turning_the_head() {
     let mut asset = make_chain_skeleton(1.0);
     for (node, (name, x)) in asset.nodes[1..]
         .iter_mut()
-        .zip([("LeftEye", 0.03), ("RightEye", -0.03)])
+        .zip([("leftEye", 0.03), ("rightEye", -0.03)])
     {
         node.name = name.into();
         node.parent = 0;
@@ -698,6 +698,7 @@ fn named_params_32_slots_and_auto_consumed_triggers() {
                 fade: 0.0,
                 interrupt: Interrupt::Any,
                 inertialize: false,
+                match_feet: false,
             }],
             mask: Vec::new(),
         }],
@@ -1700,6 +1701,7 @@ fn inertialize_transition_decays_c1_and_roundtrips_snapshot() {
                 fade: 0.5,
                 interrupt: Interrupt::Any,
                 inertialize: true,
+                match_feet: false,
             }],
             mask: Vec::new(),
         }],

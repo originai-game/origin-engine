@@ -603,7 +603,7 @@ pub struct IkChain {
 )]
 #[og::component]
 pub struct LookAt {
-    /// Aim both LeftEye and RightEye at target with small shared eye movements. Ignores joint, bone and bones. Missing eyes are skipped; use separate bone constraints for other names.
+    /// Aim both leftEye and rightEye at target with small shared eye movements. Ignores joint, bone and bones. Missing eyes are skipped; use separate bone constraints for other names.
     pub eyes: bool,
     /// The entity with the og.Skeleton this constraint turns.
     pub skeleton: Entity,
@@ -1460,6 +1460,9 @@ pub struct GraphTransition {
     /// Use C1 cubic-Hermite inertialization instead of evaluating both states during `fade`; omitted is false.
     #[og::optional]
     pub inertialize: bool,
+    /// Begin a person's target clip where its feet stand nearest to where they are, not at its start; the target state plays one clip. Omitted is false.
+    #[og::optional]
+    pub matchFeet: bool,
 }
 
 /// A named state machine. The first layer supplies root motion and AnimationGraph.state.

@@ -19,6 +19,17 @@ pub(super) struct BoundGraph {
     pub masks: Vec<Option<Arc<Vec<f32>>>>,
     pub references: BTreeMap<(u64, bool), Arc<Pose>>,
     gait_offsets: BTreeMap<(usize, usize), f32>,
+    /// The hips and the feet, and by motion where a clip entered by its feet
+    /// has them from the hips, frame by frame.
+    legs: [u32; 3],
+    steps: BTreeMap<usize, Vec<[Vec3; 2]>>,
+}
+
+/// Where both feet are from the hips.
+fn feet_from_hips(skel: &SkeletonAsset, pose: &[Trs], [hips, left, right]: [u32; 3]) -> [Vec3; 2] {
+    let model = skel.model_space(pose);
+    let from = model[hips as usize].translation;
+    [left, right].map(|n| model[n as usize].translation - from)
 }
 
 // The first harmonic of relative sole lift locates the left swing even
@@ -116,6 +127,36 @@ impl BoundGraph {
                 }
             }
         }
+        for (layer, t) in (ga.layers.iter()).flat_map(|l| l.transitions.iter().map(move |t| (l, t))) {
+            let node = layer.states[t.to].motion;
+            let Motion::Clip { clip, mirror, .. } = ga.nodes[node].motion else {
+                continue;
+            };
+            if !t.match_feet || out.steps.contains_key(&node) {
+                continue;
+            }
+            let map = HumanoidMap::detect(asset);
+            let (Some(hips), Some(left), Some(right)) =
+                (map.node("hips"), map.node("leftFoot"), map.node("rightFoot"))
+            else {
+                continue;
+            };
+            let mirrored = out.mirrors.get(&clip).and_then(|m| m.as_ref().ok());
+            let (c, b) = match (mirror, mirrored, out.clips.get(&clip), out.bindings.get(&clip)) {
+                (true, Some(m), ..) => (&m.0, &m.1),
+                (false, _, Some(c), Some(b)) => (&**c, &**b),
+                _ => continue,
+            };
+            out.legs = [hips, left, right];
+            let mut pose = Pose::empty();
+            let steps = (0..c.frames)
+                .map(|i| {
+                    b.pose(asset, c, (i as f32 / c.rate).min(c.duration), mesh, &mut pose);
+                    feet_from_hips(asset, &pose.nodes, out.legs)
+                })
+                .collect();
+            out.steps.insert(node, steps);
+        }
         for state in ga.layers.iter().flat_map(|l| &l.states).filter(|s| s.gait) {
             let Motion::Blend1D { children, .. } = &ga.nodes[state.motion].motion else {
                 continue;
@@ -166,6 +207,25 @@ impl Prefetched {
             .and_then(|g| g.gait_offsets.get(&(motion, node)))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Where in the clip of `motion` the feet stand nearest to those of
+    /// `shown`, in cycles.
+    pub(super) fn nearest_step(
+        &self,
+        motion: usize,
+        skel: &SkeletonAsset,
+        shown: &[Trs],
+    ) -> Option<f32> {
+        let graph = self.graph.as_ref()?;
+        let steps = graph.steps.get(&motion)?;
+        if shown.len() != skel.nodes.len() || steps.len() < 2 {
+            return None;
+        }
+        let now = feet_from_hips(skel, shown, graph.legs);
+        let far = |s: &[Vec3; 2]| s[0].distance_squared(now[0]) + s[1].distance_squared(now[1]);
+        let (at, _) = (steps.iter().enumerate()).min_by(|a, b| far(a.1).total_cmp(&far(b.1)))?;
+        Some(at as f32 / (steps.len() - 1) as f32)
     }
 
     /// Pre-resolves every cache entry `player` and `graph_asset` may need for
