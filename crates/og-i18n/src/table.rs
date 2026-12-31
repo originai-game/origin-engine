@@ -78,8 +78,8 @@ pub struct MissingKey {
     pub detail: String,
 }
 
-/// The base table of a project's tables: the one marked `base`, else `en`,
-/// else the first (what the others are checked against).
+/// The base table of a project's tables: the one marked `base`, else the
+/// English one, else the first (what the others are checked against).
 pub fn base_table(tables: &[StringTable]) -> Option<&StringTable> {
     base_of(tables)
 }
@@ -97,7 +97,7 @@ where
     tables
         .clone()
         .find(|t| t.base)
-        .or_else(|| tables.clone().find(|t| t.locale == "en"))
+        .or_else(|| tables.clone().find(|t| language(&t.locale) == "en"))
         .or_else(|| all.next())
 }
 
@@ -185,7 +185,24 @@ impl Catalog {
     /// renegotiated against the request.
     pub fn insert(&mut self, table: StringTable) {
         self.ui.remove(&table.locale);
+        let marked = table.base.then(|| table.locale.clone());
         self.tables.insert(table.locale.clone(), Arc::new(table));
+        match marked {
+            Some(locale) => self.mark_base(&locale),
+            None => self.renegotiate(),
+        }
+    }
+
+    /// Makes `locale` the game's base, as its table says of itself: a
+    /// document's strings registered before it no longer are.
+    pub fn mark_base(&mut self, locale: &str) {
+        let locale = canonical(locale);
+        for table in self.tables.values_mut() {
+            let base = table.locale == locale;
+            if table.base != base {
+                Arc::make_mut(table).base = base;
+            }
+        }
         self.renegotiate();
     }
 
@@ -199,7 +216,8 @@ impl Catalog {
         self.tables.get(&canonical(locale))
     }
 
-    /// Adds authored base strings without replacing a locale's fonts or translations.
+    /// Adds a document's authored strings without replacing a locale's fonts or
+    /// translations. A locale it makes is the base while no table is marked so.
     pub fn extend_base(
         &mut self,
         locale: &str,
@@ -261,6 +279,7 @@ impl Catalog {
             .entry(locale.clone())
             .or_default()
             .extend(entries);
+        let base = base && !self.tables.values().any(|t| t.base);
         self.tables.entry(locale.clone()).or_insert_with(|| {
             Arc::new(StringTable {
                 locale: locale.clone(),
@@ -310,7 +329,7 @@ impl Catalog {
                 if t.base {
                     return Some(t);
                 }
-                if en.is_none() && t.locale == "en" {
+                if en.is_none() && language(&t.locale) == "en" {
                     en = Some(t);
                 }
                 if first.is_none() {

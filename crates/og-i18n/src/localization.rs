@@ -12,34 +12,12 @@ use std::sync::Arc;
 /// What authored strings are to the catalog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Authored {
-    /// The game's base language.
+    /// A document's or a dialogue's own language.
     Base,
-    /// A translation of it: a component's table of another locale.
+    /// A table of strings: a language of the game.
     Translation,
     /// The engine's own UI (`@ui/...`): no language of the game.
     Ui,
-}
-
-impl Authored {
-    /// What a UI's string table `id` is: the engine's own (`@ui/...`) are
-    /// no language of the game; of the game's, English is the base and a
-    /// table of another locale is a translation of it, unless it says
-    /// `base true`.
-    pub fn of(id: &str, table: &StringTable) -> Authored {
-        if id.starts_with("@ui/") {
-            Authored::Ui
-        } else if table.base
-            || table
-                .locale
-                .split(['-', '_'])
-                .next()
-                .is_some_and(|l| l.eq_ignore_ascii_case("en"))
-        {
-            Authored::Base
-        } else {
-            Authored::Translation
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -82,15 +60,27 @@ impl Localization {
 
     /// A UI's string table `id` as authored strings of its locale, beside
     /// the game's tables: a game's table of the same locale keeps its own
-    /// entries ([`Authored::of`]). Whether the active locale moved.
+    /// entries. The engine's own (`@ui/...`) are no language of the game; a
+    /// table that says `base: true` is the game's base. Whether the active
+    /// locale moved.
     pub fn component_table(&mut self, id: &str, table: StringTable) -> Result<bool, String> {
-        let kind = Authored::of(id, &table);
+        let kind = if id.starts_with("@ui/") {
+            Authored::Ui
+        } else {
+            Authored::Translation
+        };
+        let base = table.base && kind == Authored::Translation;
+        let before = self.catalog.active().map(|t| t.locale.clone());
         let strings = table
             .entries
             .into_iter()
             .map(|(key, (text, _))| (key, text))
             .collect();
-        self.author(&table.locale, &strings, kind)
+        self.author(&table.locale, &strings, kind)?;
+        if base {
+            self.catalog.mark_base(&table.locale);
+        }
+        Ok(before.is_some() && self.catalog.active().map(|t| &t.locale) != before.as_ref())
     }
 
     /// The locale formatters read: a pseudo-locale asked for, else the
@@ -141,5 +131,49 @@ impl Localization {
     pub fn label(&self, text: &str) -> String {
         let found = self.catalog.t(text, &BTreeMap::new());
         self.shown(found.unwrap_or_else(|| text.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table(locale: &str, base: bool, hello: &str) -> StringTable {
+        let entries = BTreeMap::from([("hello".to_string(), hello.to_string())]);
+        StringTable::new(locale.into(), None, base, None, Vec::new(), entries).unwrap()
+    }
+
+    fn hello(l: &Localization) -> Option<String> {
+        l.t("hello", &BTreeMap::new())
+    }
+
+    #[test]
+    fn a_game_opens_in_the_language_its_table_marks_as_its_own() {
+        let (zh, en) = (table("zh", true, "你好"), table("en", false, "Hello"));
+        for tables in [[&zh, &en], [&en, &zh]] {
+            let mut l = Localization::default();
+            // A document's English registered first does not take the game's language.
+            let line = BTreeMap::from([("line".to_string(), "A line".to_string())]);
+            l.author("en", &line, Authored::Base).unwrap();
+            for t in tables {
+                l.component_table(&format!("base/strings/{}", t.locale), t.clone())
+                    .unwrap();
+            }
+            assert_eq!(hello(&l).as_deref(), Some("你好"));
+            l.catalog.request(&["fr-FR"]);
+            assert_eq!(hello(&l).as_deref(), Some("你好"));
+            l.catalog.request(&["en-GB"]);
+            assert_eq!(hello(&l).as_deref(), Some("Hello"));
+        }
+    }
+
+    #[test]
+    fn a_game_that_marks_none_opens_in_english() {
+        let mut l = Localization::default();
+        for t in [table("de", false, "Hallo"), table("en-US", false, "Hello")] {
+            l.component_table(&format!("base/strings/{}", t.locale), t)
+                .unwrap();
+        }
+        assert_eq!(hello(&l).as_deref(), Some("Hello"));
     }
 }
