@@ -36,7 +36,7 @@ pub struct Skeleton {
     /// Which of the asset's skins the joint palette is for (glTF skin index).
     #[reflect(min = 0)]
     pub skin: u32,
-    /// Root motion extraction: off (the root's xz travel is held in place and the entity stays), planar (xz travel and yaw move the Transform) or full.
+    /// Root motion extraction: off (the root's xz travel is held in place and the entity stays; a clip with a recorded velocity keeps its sway), planar (xz travel and yaw move the Transform) or full.
     #[reflect(name = "rootMotion", variants = ["off", "planar", "full"])]
     pub root_motion: u32,
     /// Transform writes motion directly; controller hands it to the character sweep.

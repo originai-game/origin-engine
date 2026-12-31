@@ -844,6 +844,8 @@ pub struct PreparedRetarget {
     k: f32,
     correction: [Quat; HUMAN_BONE_COUNT],
     stance: [(Vec3, Vec3); 2],
+    /// How much higher the hips stand than in the target's bind pose.
+    raise: f32,
     source_tips: [Vec3; 2],
     toe_tips: [Vec3; 2],
     legs: Vec<usize>,
@@ -1242,22 +1244,36 @@ impl PreparedRetarget {
         let mut stance = [(Vec3::ZERO, Vec3::ZERO); 2];
         for &l in &legs {
             let side = usize::from(l == LEG[1]);
-            stance[side] = if options.natural_stance {
-                (
-                    source_map.stance_origin(&s_rest, side, Quat::IDENTITY),
-                    target_map.stance_origin(&t_rest, side, correction[HIPS]),
-                )
-            } else {
-                (
-                    s_rest[source_map.nodes[l + 2] as usize]
-                        .translation
-                        .with_y(foot_y(&s_rest, source_map, side)),
-                    t_rest[target_map.nodes[l + 2] as usize]
-                        .translation
-                        .with_y(foot_y(&t_rest, target_map, side)),
-                )
-            };
+            let spread = !options.natural_stance;
+            stance[side] = (
+                source_map.stance_origin(&s_rest, side, Quat::IDENTITY, spread),
+                target_map.stance_origin(&t_rest, side, correction[HIPS], spread),
+            );
         }
+        // Legs swung from their slant in the bind pose to stand as the
+        // source's do carry the hips higher at the same extension, as far as
+        // both allow.
+        let gained = [0, 1].map(|side| {
+            let l = LEG[side];
+            if ![l, l + 1, l + 2].iter().all(|&b| both(b)) {
+                return f32::INFINITY;
+            }
+            let slant = |rest: &[Trs], map: &HumanoidMap, pelvis| {
+                let ankle = rest[map.nodes[l + 2] as usize].translation;
+                let origin = map.stance_origin(rest, side, pelvis, !options.natural_stance);
+                (ankle - origin).with_y(0.).length_squared()
+            };
+            let height = t_rest[target_map.nodes[l] as usize].translation.y
+                - t_rest[target_map.nodes[l + 2] as usize].translation.y;
+            let stood = height * height + slant(&t_rest, target_map, correction[HIPS])
+                - slant(&s_rest, source_map, Quat::IDENTITY) * k * k;
+            stood.max(0.).sqrt() - height
+        });
+        let raise = if legs.is_empty() {
+            0.
+        } else {
+            gained[0].min(gained[1])
+        };
         Ok(PreparedRetarget {
             source_nodes: source.nodes.len(),
             target_nodes: target.nodes.len(),
@@ -1273,6 +1289,7 @@ impl PreparedRetarget {
             k,
             correction,
             stance,
+            raise,
             source_tips,
             toe_tips,
             legs,
@@ -1371,8 +1388,9 @@ impl PreparedRetarget {
                         * t_rest[tb].rotation,
                 )
             };
-            let hips_at =
-                t_rest[th].translation + (ms[sh].translation - s_rest[sh].translation) * k;
+            let hips_at = t_rest[th].translation
+                + (ms[sh].translation - s_rest[sh].translation) * k
+                + Vec3::Y * self.raise;
             // Forward kinematics in node order: each emitted bone at its
             // desired model rotation, the hips at their scaled travel.
             let mut pt = self.t_rest_pose.clone();

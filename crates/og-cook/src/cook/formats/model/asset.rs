@@ -619,7 +619,7 @@ fn travel(src: &GltfSource, bytes: &[u8]) -> Result<(String, Vec<Value>, Option<
             .map(|k| {
                 let foot = f.feet[k];
                 // 5 mm, the height a plant is found within.
-                if foot.slip_in_place > foot.slip + og_anim::PLANT_HEIGHT {
+                if !clip.in_place() && foot.slip_in_place > foot.slip + og_anim::PLANT_HEIGHT {
                     slides = true;
                     if worst.is_none_or(|w| foot.slip_in_place > w.0) {
                         worst = Some((foot.slip_in_place, foot.slip, &clip.name, name(probe.feet[k])));

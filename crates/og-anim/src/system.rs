@@ -2387,6 +2387,10 @@ fn run(
     for (wi, feet) in by_skel {
         let w = &mut work[wi];
         let turns = turn::plan(w, &sh, &feet);
+        let bearing: Vec<u64> = (feet.iter())
+            .filter(|f| matches!(f.2.lock, Lock::Held(..)))
+            .map(|f| f.0)
+            .collect();
         let mut max_drop = 0.0f32;
         let mut pelvis = NONE;
         for (i, (key, fl, prev)) in feet.into_iter().enumerate() {
@@ -2399,6 +2403,7 @@ fn run(
                 fl,
                 prev,
                 turns.get(i).copied().flatten(),
+                bearing.iter().any(|&other| other != key),
                 &mut scratch,
             )?;
             if p.fl.weight > 0. {

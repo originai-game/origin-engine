@@ -874,3 +874,99 @@ fn root_motion_composes_every_turn_when_a_tick_wraps_several_times() {
         );
     }
 }
+
+/// An ankle modelled behind the hip is part of the bind pose, not of a step:
+/// kept, it sets every footfall back and bends the leg that lands.
+#[test]
+fn a_step_lands_as_far_ahead_of_the_hip_on_a_leg_that_slants_at_rest() {
+    let source = skeleton();
+    let mut target = source.clone();
+    for shin in [5, 8] {
+        target.nodes[shin].rest.translation.z = -0.03;
+        target.nodes[shin + 1].rest.translation.z = -0.04;
+    }
+    let map = HumanoidMap::detect(&source);
+    let swing = |a: f32| quat_from_axis_angle(Vec3::X, a).to_array().to_vec();
+    // Both legs straight, one ahead and one behind, the hips as low as that
+    // takes them.
+    let stride = clip(
+        "stride",
+        1.,
+        &[],
+        vec![
+            (
+                1,
+                "hips",
+                ChannelPath::Translation,
+                3,
+                Box::new(|_| vec![0., 0.1 + 0.9 * 0.35f32.cos(), 0.]),
+            ),
+            (
+                4,
+                "thigh.L",
+                ChannelPath::Rotation,
+                4,
+                Box::new(move |_| swing(-0.35)),
+            ),
+            (
+                7,
+                "thigh.R",
+                ChannelPath::Rotation,
+                4,
+                Box::new(move |_| swing(0.35)),
+            ),
+        ],
+    );
+    let options = RetargetOptions::default();
+    let out = retarget(&source, &map, &target, &map, &stride, &options).unwrap();
+    let pose = at(&target, &out.clip, 0.5);
+    for (leg, ahead) in [(4, 1.), (7, -1.)] {
+        let [hip, knee, ankle] = [leg, leg + 1, leg + 2].map(|i| pose[i].translation);
+        let reached = (ankle.z - hip.z) * ahead;
+        assert!((reached - 0.9 * 0.35f32.sin()).abs() < 0.01, "{reached}");
+        let bend = (knee - hip).angle_between(ankle - knee).to_degrees();
+        assert!(bend < 8., "leg {leg} bends {bend}");
+    }
+}
+
+/// The hips of a clip made in place sway over the planted foot. `off` holds
+/// travel, and such a clip has none left.
+#[test]
+fn root_motion_off_keeps_the_sway_of_a_clip_made_in_place() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    anim.add_skeleton(1, skeleton()).unwrap();
+    for (id, velocity, expected) in [(10, 1.5, 0.04), (11, 0., 0.)] {
+        let mut c = clip(
+            "walk",
+            1.,
+            &[],
+            vec![(
+                1,
+                "hips",
+                ChannelPath::Translation,
+                3,
+                Box::new(|_| vec![0., 1., 0.04]),
+            )],
+        );
+        c.placement.velocity_z = velocity;
+        anim.add_clip(id, c).unwrap();
+        let e = world
+            .spawn((
+                Transform::default(),
+                Skeleton {
+                    asset: 1,
+                    ..Default::default()
+                },
+                AnimationPlayer {
+                    clip: id,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        world.step().unwrap();
+        let hips = anim.node_matrix(e, 1, 1).unwrap().w_axis;
+        assert!((hips.z - expected).abs() < 1e-5, "{hips}");
+        assert_eq!(world.get::<Transform>(e).unwrap().position, Vec3::ZERO);
+    }
+}

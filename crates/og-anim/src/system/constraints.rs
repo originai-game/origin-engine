@@ -169,6 +169,7 @@ pub(super) fn prepare_foot_lock(
     mut fl: FootLock,
     prev: LockState,
     turn: Option<Turn>,
+    relieved: bool,
     scratch: &mut AnimScratch,
 ) -> Result<PreparedFootLock> {
     let dt = w.step;
@@ -685,7 +686,7 @@ pub(super) fn prepare_foot_lock(
         }
         let fast = (sweep.with_y(0.).length() - fl.max_plant_speed).max(0.);
         swing_clearance = swing_clearance
-            .max(0.04 * length * og_core::math::smoothstep01(2. * fast / (9.81 * length).sqrt()));
+            .max(0.04 * length * og_core::math::smoothstep01(fast / (9.81 * length).sqrt()));
     }
     // Ground clearance is independent of locking. A low travelling foot
     // can clear an uphill surface without losing any of its stride.
@@ -789,7 +790,7 @@ pub(super) fn prepare_foot_lock(
             goal += h.normal * penetration.clamp(0., fl.ground_reach);
         } else {
             if let Lock::Releasing(_, t) = lock {
-                swing_clearance *= ((t + dt) / fl.release.min(0.05)).min(1.);
+                swing_clearance *= ((t + dt) / (0.5 * fl.release)).min(1.);
             }
             goal.y += ((penetration + swing_clearance) / h.normal.y).clamp(0., fl.ground_reach);
         }
@@ -821,41 +822,56 @@ pub(super) fn prepare_foot_lock(
             let inverse = frame.inverse();
             let down = inverse.transform_vector3(-Vec3::Y);
             let to = inverse.transform_point3(tgt) - hip;
-            let needed =
-                ik::support_drop(to, reach, down.normalize_or_zero()) / down.length().max(1e-6);
+            // The heel lifts by turning about the toe joint, which stays.
+            let ball = tilt * (scratch.model[toe as usize].translation - foot_model.translation);
+            let side = Vec3::Y.cross(ball).normalize_or_zero();
+            let rolls = check_reach
+                && shoe.is_some()
+                && w.asset.nodes[toe as usize].parent == foot
+                && side != Vec3::ZERO;
+            let steep = og_core::math::atan2(-ball.y, ball.with_y(0.).length());
+            let turned = |lift: f32| og_core::math::quat_from_axis_angle(side, lift);
+            let lift_from = |hip: Vec3| {
+                if rolls && to.distance(hip) > reach {
+                    heel_lift(-ball, hip - to - ball, reach, side).min((TIPTOE - steep).max(0.))
+                } else {
+                    0.
+                }
+            };
+            // A walker leaves the foot behind it heel first and keeps its
+            // hips up: sinking them would bend the knee it lands on. They
+            // give what the heel cannot, until the other foot bears it.
+            let last = prev.shoe.map_or(0., |s| s[1]);
+            let leaves = (last > 0. || gait.as_ref().is_some_and(|g| g.speed > 0.))
+                && to.dot(ball.with_y(0.)) < 0.;
+            let short = if leaves {
+                to + ball - turned(lift_from(down * sunk)) * ball
+            } else {
+                to
+            };
+            let needed = if leaves && relieved {
+                0.
+            } else {
+                ik::support_drop(short, reach, down.normalize_or_zero()) / down.length().max(1e-6)
+            };
             let drop = if can_drop {
                 (animated.y - tgt.y).max(needed).clamp(0.0, fl.pelvis_drop)
                     * fl.weight.clamp(0.0, 1.0)
             } else {
                 0.
             };
-            // A leg that runs out behind the body lifts the heel off the
-            // toes, before the foot lets go of the ground.
             let drop = drop.max(sunk);
-            let hip = hip + down * drop;
-            let ball = tilt * (scratch.model[toe as usize].translation - foot_model.translation);
-            let side = Vec3::Y.cross(ball).normalize_or_zero();
-            let mut ankle = to + hip - down * drop;
-            if let Some([_, lift, _]) = &mut shoe
-                && w.asset.nodes[toe as usize].parent == foot
-                && side != Vec3::ZERO
-            {
-                let joint = ankle + ball;
-                let last = prev.shoe.map_or(0., |s| s[1]);
-                let steep = og_core::math::atan2(-ball.y, ball.with_y(0.).length());
-                let need = if check_reach && ankle.distance(hip) > reach {
-                    heel_lift(-ball, hip - joint, reach, side).min((TIPTOE - steep).max(0.))
-                } else {
-                    0.
-                };
-                *lift = (last - LOWER * dt / fl.release.max(dt)).max(need);
+            let mut ankle = to + hip;
+            if let Some([_, lift, _]) = &mut shoe {
+                *lift = (last - LOWER * dt / fl.release.max(dt)).max(lift_from(down * drop));
                 if *lift > 0. {
-                    let turned = og_core::math::quat_from_axis_angle(side, *lift);
-                    ankle = joint - turned * ball;
+                    let turned = turned(*lift);
+                    ankle += ball - turned * ball;
                     foot_rot = unit(turned * foot_rot);
                     flat_toe = Some((toe, unit(tilt * scratch.model[toe as usize].rotation)));
                 }
             }
+            let hip = hip + down * drop;
             // A clamped IK solution cannot keep the promised pivot.
             if check_reach && ankle.distance(hip) > reach + 1e-4 {
                 lock = if stopping

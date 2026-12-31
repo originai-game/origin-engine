@@ -334,16 +334,7 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
         "root": name(probe.root),
         "feet": probe.feet.map(name),
     });
-    let mut result = report(
-        &id,
-        clip_name,
-        clip.duration,
-        rig,
-        held,
-        &probe,
-        &track,
-        &facts,
-    );
+    let mut result = report(&id, clip_name, clip, rig, held, &probe, &track, &facts);
     if weapon.is_some() {
         contact::report(&mut result, contacts);
         if let Some(range) = &req.intentional_contact {
@@ -469,8 +460,8 @@ fn pose_facts(
 #[allow(clippy::too_many_arguments)]
 fn report(
     id: &str,
-    clip: &str,
-    duration: f32,
+    name: &str,
+    clip: &og_anim::ClipAsset,
     rig: Value,
     weapon: Value,
     probe: &MoveProbe,
@@ -486,15 +477,16 @@ fn report(
         .map(|k| {
             let foot = f.feet[k];
             let name = rig["feet"][k].as_str().unwrap_or(sides[k]);
-            // 5 mm, a plant's own height tolerance.
-            if foot.slip_in_place > foot.slip + 0.005 {
+            // 5 mm, a plant's own height tolerance. A clip made in place has
+            // no root travel to hold.
+            if !clip.in_place() && foot.slip_in_place > foot.slip + 0.005 {
                 notes.push(format!(
                     "with rootMotion \"off\" the root `{}` is held in place and `{name}` slides {:.1} mm while planted; as the clip travels it stays within {:.1} mm",
                     rig["root"].as_str().unwrap_or(""),
                     foot.slip_in_place * 1000.0,
                     foot.slip * 1000.0
                 ));
-            } else if foot.slip > foot.slip_in_place + 0.005 {
+            } else if !clip.in_place() && foot.slip > foot.slip_in_place + 0.005 {
                 notes.push(format!(
                     "as the clip travels `{name}` slides {:.1} mm while planted; with rootMotion \"off\" it stays within {:.1} mm",
                     foot.slip * 1000.0,
@@ -542,8 +534,8 @@ fn report(
         .collect();
     json!({
         "id": id,
-        "clip": clip,
-        "duration": duration,
+        "clip": name,
+        "duration": clip.duration,
         "rate": og_anim::MOVE_RATE,
         "ticks": f.ticks,
         "rig": rig,

@@ -135,7 +135,7 @@ pub struct Skeleton {
     /// Which of the asset's skins the joint palette is for (glTF skin index).
     #[og::min(0)]
     pub skin: u32,
-    /// Off holds XZ in place for controller-owned travel. Planar extracts XZ and yaw, including an in-place clip's recorded velocity. Full extracts the animated 3D motion.
+    /// Off holds XZ in place for controller-owned travel; a clip with a recorded velocity has no travel left, so its hips keep swaying over the planted foot. Planar extracts XZ and yaw, including an in-place clip's recorded velocity. Full extracts the animated 3D motion.
     pub rootMotion: RootMotion,
     /// Apply extracted motion to Transform or to the CharacterController sweep. Controller mode requires that component.
     pub rootMotionMode: RootMotionMode,
