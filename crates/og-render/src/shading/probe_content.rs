@@ -110,13 +110,19 @@ enum Texels<'a> {
 
 impl Texels<'_> {
     /// A texture released unread is loaded back here, which only the thread
-    /// the scene lives on can do: its source is the engine's.
+    /// the scene lives on can do: its source is the engine's. So is a texture
+    /// in the host's memory, which is hashed here.
     fn of(scene: &RenderScene, t: TextureHandle) -> Texels<'_> {
         if let Some(hash) = scene.released_hash(t) {
             return Texels::Read(hash);
         }
         match scene.texture_source(t.index()) {
             Ok(TextureSource::Target(_)) | Err(_) => Texels::Drawn(scene.texture_size(t)),
+            Ok(source @ TextureSource::Encoded(up))
+                if (up.levels.iter()).any(|l| matches!(l, crate::Texels::Host { .. })) =>
+            {
+                Texels::Read(Texels::Unread(source).hash())
+            }
             Ok(source) => Texels::Unread(source),
         }
     }
@@ -472,5 +478,49 @@ impl ProbeContent {
         h.write_str(&format!("{environment:?}"));
         room.hash = h.finish();
         room
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Material, Texels, TextureDesc, TextureFormat, TextureUpload};
+
+    /// A web page's transcoded texels are readable on the engine's thread
+    /// alone: read on a lane, they stop the game before its first frame.
+    #[test]
+    fn a_rooms_textures_in_the_hosts_memory_are_read_on_the_engines_thread() {
+        let mut scene = RenderScene::new();
+        let mesh = scene.add_mesh(crate::shapes::cuboid(Vec3::ONE));
+        let engine = std::thread::current().id();
+        for i in 0..64u8 {
+            let map = scene.add_texture_source(TextureSource::Encoded(TextureUpload {
+                desc: TextureDesc {
+                    width: 4,
+                    height: 4,
+                    format: TextureFormat::Bc7,
+                    mip_levels: 1,
+                    total_mip_levels: 1,
+                    color_space: crate::ColorSpace::Linear,
+                    normal_ra: false,
+                },
+                levels: vec![Texels::Host {
+                    len: 16,
+                    read: Arc::new(move || {
+                        assert_eq!(std::thread::current().id(), engine);
+                        vec![i; 16]
+                    }),
+                }],
+                opaque: true,
+                mean_linear_rgb: None,
+            }));
+            let material = scene.add_material(Material {
+                base_color_texture: Some(map),
+                ..Default::default()
+            });
+            scene.add_instance(mesh, material, Mat4::IDENTITY);
+        }
+        let probe = ReflectionProbe::new(1, Vec3::ZERO, Vec3::splat(4.0));
+        ProbeContent::default().read(&scene, &[probe], || ());
     }
 }

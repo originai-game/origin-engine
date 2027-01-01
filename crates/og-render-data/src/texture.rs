@@ -231,8 +231,9 @@ impl TextureDesc {
 pub enum Texels {
     Here(Vec<u8>),
     /// In the host's memory, copied by each `read`: a web page's transcoded
-    /// textures wait for their upload outside the engine's 4 GiB. Never an
-    /// RGBA8 level, whose texels the engine reads in place.
+    /// textures wait for their upload outside the engine's 4 GiB. Only the
+    /// engine's thread may `read`. Never an RGBA8 level, whose texels the
+    /// engine reads in place.
     Host {
         len: usize,
         read: std::sync::Arc<dyn Fn() -> Vec<u8> + Send + Sync>,
