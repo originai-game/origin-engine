@@ -52,7 +52,7 @@ export const HOST_PROPS: ReadonlySet<string> = new Set([
   "disabled", "tabIndex", "modal", "actions", "agentActions", "agentId", "keys",
   "autofocus", "hold", "holdAction",
   "touchStick", "touchPad", "touchButton", "touchLook", "touchCancel",
-  "floatingStick", "touchAim", "deadZone", "knob",
+  "floatingStick", "touchAim", "touchValue", "deadZone", "knob",
   "focusGroup", "focusMemory", "focusRoving", "focusCursor",
   "focusNextUp", "focusNextDown", "focusNextLeft", "focusNextRight",
   "draggable", "dropTarget", "dropAccept", "pinned", "thumb",

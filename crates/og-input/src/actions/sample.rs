@@ -191,11 +191,6 @@ impl ActionMap {
                             released: false,
                             device: Some(va.device()),
                         };
-                        if kind == ActionKind::Axis
-                            && va.kind == NormalizedVirtualAction::KIND_BUTTON
-                        {
-                            r.value.x = r.value.length();
-                        }
                         if let (Some(s), Some(d)) = (sense, r.device)
                             && kind != ActionKind::Button
                             && va.kind == NormalizedVirtualAction::KIND_LOOK

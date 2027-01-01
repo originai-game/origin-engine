@@ -6,13 +6,14 @@ export const screens = defineScreenStack({
   id: "ui", state: "session", initial: "playing",
   screens: {
     playing: { world: "run", above: "hold", maps: ["session", "gameplay"], hud: true },
+    driving: { world: "run", above: "hold", maps: ["session", "car"], hud: true },
     paused: { hud: false, maps: ["menu"] },
     title: { world: "run", hud: false, maps: ["menu"] },
   },
   pause: { from: "playing", open: "paused" },
 });
 
-/** Which HUD is up: `own` lays out the thumb itself, `bare` has no screen stack, `chosen` and `none` are given their actions. */
+/** Which HUD is up: `own` lays out the thumb itself, `bare` has no screen stack, `chosen` and `none` are given their actions, `dash` has a bar drawn for a monitor. */
 export const mode = (world: World) => og.ui.scope(world, "ui-touch", { session: true }).writable("mode", "own");
 
 const Guard = () => <AbilitySlot id="guard" icon="base/ui/shield" name="Guard" action="guard" cooldown={3} cooldownMax={6} />;
@@ -22,7 +23,7 @@ function Play() {
   return (
     <>
       <Show when={now() === "own"}>
-        <Hud stack={screens} move="rig.move" bottomEnd={() => <Guard />} bottomStart={() => <KeyHints hints={[{ action: "strike", label: "Swing" }, { action: "tap", label: "Look closer" }]} />}>
+        <Hud stack={screens} bottomEnd={() => <Guard />} bottomStart={() => <KeyHints hints={[{ action: "strike", label: "Swing" }, { action: "tap", label: "Look closer" }]} />}>
           <TouchButton action="horn" label="Horn" class="absolute start-4 top-4" />
           <View class="absolute start-1/3 top-1/3 w-48">
             <ChoiceList choices={[{ index: 0, text: "Who goes there?" }]} actions={["ask"]} onChoose={() => {}} />
@@ -32,7 +33,8 @@ function Play() {
       </Show>
       <Show when={now() === "bare"}><Hud bottomEnd={() => <Text>Distance</Text>} /></Show>
       <Show when={now() === "chosen"}><Hud stack={screens} pause={false} bottomEnd={() => <Guard />} actions={[{ action: "horn", label: "Horn", icon: "base/ui/shield" }]} /></Show>
-      <Show when={now() === "none"}><Hud stack={screens} pause="Halt" actions={[]} /></Show>
+      <Show when={now() === "none"}><Hud stack={screens} pause="Halt" actions={[]} move={false} look={false} /></Show>
+      <Show when={now() === "dash"}><Hud stack={screens} topStart={() => <View agentId="fuel" class="flex-none w-[520px] h-10" />} topEnd={() => <Text>Lap 2</Text>} top={() => <View agentId="rival" class="flex-none w-[680px] h-8" />} /></Show>
     </>
   );
 }

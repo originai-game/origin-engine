@@ -17,6 +17,8 @@ export interface TouchOptions {
   floating?: boolean | undefined;
   /** For `kind="button"`: optional two-axis aim action driven by dragging from the button. */
   aim?: string | undefined;
+  /** For `kind="button"` on a one-axis action: what it gives while held, 1 (the default) or -1 for the other way. */
+  value?: number | undefined;
 }
 
 /** Whether the touch controls made here are a `Hud`'s own, which it does not count as the game's. */
@@ -48,15 +50,16 @@ export function useTouched(): (action: string) => boolean {
  */
 export const TouchPrimitive = definePrimitive({
   name: "TouchControl",
-  options: { kind: "string", action: "string", disabled: "boolean", deadZone: "number", floating: "boolean", aim: "string" },
+  options: { kind: "string", action: "string", disabled: "boolean", deadZone: "number", floating: "boolean", aim: "string", value: "number" },
   state: (_o: TouchOptions) => ({}),
   api: (ctx) => {
     const renderer = useContext(RendererContext)!;
     let node: UiNode | undefined;
     useDrives(() => {
       const o = ctx.options();
-      return o.kind === "button" && !o.disabled ? o.action : undefined;
+      return o.kind !== "cancel" && !o.disabled ? o.action : undefined;
     });
+    useDrives(() => (ctx.options().disabled ? undefined : ctx.options().aim));
     const drive = (value: { x: number; y: number } | null) => {
       if (node && (!ctx.options().disabled || value === null)) renderer.control(node.id, value);
     };
@@ -91,6 +94,7 @@ export const TouchPrimitive = definePrimitive({
         touchButton: p.props.kind === "button" ? p.props.action : "",
         touchCancel: p.props.kind === "cancel" ? p.props.action : "",
         touchAim: p.props.kind === "button" ? p.props.aim ?? "" : "",
+        touchValue: p.props.value,
         deadZone: p.props.deadZone,
         floatingStick: p.props.floating,
       }),

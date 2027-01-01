@@ -48,7 +48,7 @@ test("the HUD puts what a game's keys do under the thumb, and leaves out what no
   expect(guard.y).toBeGreaterThan(195);
 
   const chosen = run.json<Dump>("chosen.json");
-  expect(buttons(chosen)).toEqual(["horn"]);
+  expect(buttons(chosen)).toEqual(["horn", "move"]);
   expect(shown(chosen).some((e) => e.id === "guard")).toBe(true);
   expect(buttons(run.json<Dump>("none.json"))).toEqual(["pause"]);
 });
@@ -58,7 +58,34 @@ test("a game with one screen has its HUD without a screen stack", async () => {
   const bare = run.json<Dump>("bare.json");
   expect(texts(bare)).toContain("Distance");
   // What the game's own controls drove is the HUD's to offer now they are gone.
-  expect(buttons(bare)).toEqual(["ask", "guard", "horn", "lamp", "pause", "strike"]);
+  expect(buttons(bare)).toEqual(["ask", "guard", "horn", "lamp", "move", "pause", "strike"]);
+});
+
+test("a car is driven by the thumbs, with nothing said of them, and a bar too wide for a hand is whole in it", async () => {
+  const run = await runPlaytest({ size: "390x844", commands: timeline([
+    [0.1, "hud:dash"],
+    [0.1, "show:driving"],
+    [0.3, "touch:1:down:200,600"],
+    [0.4, "touch:1:up:200,600"],
+    [0.7, "dump_ui:car.json"],
+    [0.8, "touch:1:down:touch-gas"],
+    [0.8, "touch:2:down:touch-steer-less"],
+    [0.9, "expect:state:gas==1"],
+    [0.9, "expect:state:steer==-1"],
+    [1.0, "touch:2:up:touch-steer-less"],
+    [1.1, "touch:2:down:touch-steer-more"],
+    [1.2, "expect:state:steer==1"],
+    [1.3, "quit"],
+  ]) });
+  const car = run.json<Dump>("car.json");
+  expect(buttons(car)).toEqual(["gas", "look", "pause", "steer-less", "steer-more"]);
+  const at = (id: string) => shown(car).find((e) => e.id === id)!;
+  // Steering lies under the other thumb, left of itself to the left.
+  expect(at("touch-steer-less").x + at("touch-steer-less").width).toBeLessThan(at("touch-steer-more").x);
+  expect(at("touch-steer-more").x + at("touch-steer-more").width).toBeLessThan(195);
+  expect(outside(car, 390, 844)).toEqual([]);
+  // The bar lies beside the pause button, not under it.
+  expect(at("fuel").x + at("fuel").width).toBeLessThanOrEqual(at("touch-pause").x);
 });
 
 test("on touch a row of hints names no key that is not there", async () => {

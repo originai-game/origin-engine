@@ -36,6 +36,12 @@ export default og.game({
     define("horn", ["KeyH"]);
     define("ask", ["Digit1"]);
     define("lamp", ["KeyL"]);
+    // A car's: an axis on one key, one with a key each way, and the camera's.
+    const car = (name: string, kind: string, ...bindings: Partial<InputBinding>[]) => define(name, [], { kind, bindings, actionMap: "car", label: name });
+    car("gas", "axis", { control: "KeyW" }, { control: "pad.rightTrigger" });
+    car("steer", "axis", { negative: "KeyA", positive: "KeyD" }, { control: "pad.leftX" });
+    car("gaze", "axis2", { control: "mouse.xy" }, { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" }, { control: "pad.rightXY" });
+    car("zoom", "axis", { control: "wheel.y" });
     const loaded = og.i18n.load(world, "base/strings/game.en");
     if (!loaded.ok) throw new Error(loaded.reason);
     og.ui.configure(world, { unitScale: 0 });
@@ -44,6 +50,6 @@ export default og.game({
   ui: mountUi,
   facts(world) {
     const count = world.resource(Count);
-    return { strike: count.ok ? count.value.strike : 0, guard: count.ok ? count.value.guard : 0, screen: screens.top(world) };
+    return { strike: count.ok ? count.value.strike : 0, guard: count.ok ? count.value.guard : 0, gas: og.input.action(world, "gas")?.value ?? 0, steer: og.input.action(world, "steer")?.value ?? 0, gaze: og.input.action(world, "gaze")?.value ?? 0, screen: screens.top(world) };
   },
 });
