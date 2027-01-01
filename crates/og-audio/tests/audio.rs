@@ -398,6 +398,53 @@ fn stems_keep_the_bar_through_a_mix_change_and_repeated_loads() {
     }
 }
 
+/// A loading screen holds the world's clock: music plays on in real time, a
+/// game sound stops where it is and is heard from there once the clock runs.
+#[test]
+fn music_plays_on_while_the_clock_stands() {
+    use og_audio::{AudioSource, Bus, Clock, Mixer, Transform};
+    let loud = |pcm: &[f32]| pcm.iter().any(|v| v.abs() > 1e-3);
+    for bus in [Bus::Music, Bus::Sfx] {
+        let bank = SoundBank::new();
+        // Half a second, held for two.
+        let sound = insert(
+            &bank,
+            "s",
+            1,
+            &synth(RATE as usize / 2, 1, sine(300.0, 0.5)),
+        );
+        let (mut world, link) = world_with(&bank, |_| {});
+        let source = AudioSource {
+            bus: bus as u32,
+            looping: bus == Bus::Music,
+            ..AudioSource::new(sound)
+        };
+        world.spawn((Transform::default(), source)).unwrap();
+        link.attach();
+        let mut mixer = Mixer::for_link(&link, RATE, Clock::Driven);
+        let mut play = |mixer: &mut Mixer, ticks: u32| {
+            for _ in 0..ticks {
+                world.step().unwrap();
+            }
+            mixer.pump(&link);
+            let mut out = Vec::new();
+            mixer.render_until_tick(link.next_tick(), usize::MAX, &mut out);
+            out
+        };
+        assert!(loud(&play(&mut mixer, 10)));
+        link.hold(true);
+        let mut held = Vec::new();
+        mixer.render_held(link.next_tick(), 2 * RATE as usize, &mut held);
+        let after_the_fade = &held[RATE as usize / 10 * 2..];
+        assert_eq!(loud(after_the_fade), bus == Bus::Music, "{bus:?}");
+        link.hold(false);
+        let out = play(&mut mixer, 6);
+        // As much as six ticks are: the wait is not made up for.
+        assert_eq!(out.len() / 2, RATE as usize / 10);
+        assert!(loud(&out[out.len() / 2..]), "{bus:?} did not go on");
+    }
+}
+
 /// After a load a sound is heard as soon as before it, wherever the save
 /// lies: on a mixer the ticks drive that had taken nothing yet, however long
 /// it was left, and on one a device pulls.

@@ -12,6 +12,9 @@
 //!   follow the audio there is. A free mixer (cpal) is pulled by the device: a
 //!   command more than `MAX_LATE` late or `MAX_AHEAD` early re-anchors, and
 //!   so does a restore.
+//!   While the link says the clock stands (`AudioLink::hold`) a driven mixer
+//!   renders real time instead ([`Mixer::render_held`]), and the next tick
+//!   follows it.
 //! - **Voices**: resampling at `pitch × source rate / output rate`, by a
 //!   Kaiser-windowed sinc (`resample.rs`; `og.Audio.resampler` sinc, the
 //!   default) or by linear interpolation (`linear`, the engine's output
@@ -47,11 +50,12 @@ use crate::listen::Listen;
 use crate::live_synth::{LayerPool, LayerVoice, MAX_SOUNDING_LAYERS, knob};
 use crate::resample::{History, Region};
 use crate::rt::{AtomicMixStats, AudioRtEndpoints, VisemeWeights};
-use crate::schema::{BUS_COUNT, MAX_BUSES};
+use crate::schema::{BUS_COUNT, Bus, MAX_BUSES};
 use crate::sound::{Reader, RtDecodeTx, SoundBank};
 use crate::system::AudioLink;
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Maximum stereo frames processed in a single internal render block so
 /// pre-allocated per-bus and reverb scratch buffers never reallocate on the RT thread.
@@ -67,6 +71,8 @@ const PREALLOC_DSP_POOL: usize = PREALLOC_VOICES;
 pub const RAMP_FRAMES: u32 = 256;
 /// Frames a stopped voice fades out over.
 pub const FADE_FRAMES: u32 = 256;
+/// How long what stops with the world's clock fades out, and in again.
+const HOLD_FADE_MS: u64 = 30;
 /// The limiter's knee: peaks above it are compressed towards 1.0.
 pub const LIMITER_KNEE: f32 = 0.8;
 
@@ -241,6 +247,12 @@ impl Voice {
         };
         self.loop_end = end.max(1);
         self.loop_start = u64::from(c.loop_start).min(self.loop_end - 1);
+    }
+
+    /// Whether it plays nothing now, on a bus that stands `still`; one that was
+    /// stopped runs out.
+    fn stands(&self, still: &[bool; MAX_BUSES]) -> bool {
+        still[self.bus] && self.ramp == 0 && !self.stopping
     }
 
     /// The frame after `i`, across the loop seam.
@@ -592,6 +604,10 @@ pub struct Mixer {
     /// Voices resample by the windowed sinc (`og.Audio.resampler` sinc, the
     /// default), else linearly.
     sinc: bool,
+    /// Whether the world's clock stands, as the link says, and as the voices'
+    /// gains were last set for.
+    hold: Option<Arc<AtomicBool>>,
+    held: bool,
 }
 
 /// One bus's inserts and the parameters they were built from.
@@ -800,6 +816,8 @@ impl Mixer {
                 .map(|_| Box::new(LayerVoice::idle()))
                 .collect(),
             sinc: true,
+            hold: None,
+            held: false,
         }
     }
 
@@ -822,7 +840,50 @@ impl Mixer {
         for b in 1..MAX_BUSES {
             c[b] = self.buses[b] * self.ui_duck[b] * c[self.parents[b]];
         }
+        if self.held {
+            for (b, gain) in c.iter_mut().enumerate() {
+                if !self.goes_on(b) {
+                    *gain = 0.0;
+                }
+            }
+        }
         c
+    }
+
+    /// Whether bus `b` plays while the world's clock stands: music, the UI
+    /// and what plays into them.
+    fn goes_on(&self, mut b: usize) -> bool {
+        while b >= BUS_COUNT {
+            b = self.parents[b];
+        }
+        b == Bus::Music as usize || b == Bus::Ui as usize
+    }
+
+    /// Takes up what the link says of the clock: the voices that stop fade out
+    /// and stay where they are, and fade in from there.
+    fn take_hold(&mut self) {
+        let on = (self.hold.as_ref()).is_some_and(|h| h.load(Ordering::Relaxed));
+        if on != self.held {
+            self.held = on;
+            let (chain, ramp) = (self.chain(), self.ms(HOLD_FADE_MS) as u32);
+            for v in &mut self.voices {
+                v.retarget(&chain, ramp.max(v.ramp));
+            }
+        }
+    }
+
+    /// A driven mixer while the world's clock stands: renders `frames` of real
+    /// time, and `next`, the tick the world runs next, starts after them.
+    pub fn render_held(&mut self, next: u64, frames: usize, out: &mut Vec<f32>) {
+        for t in &mut self.pending {
+            t.at = t.at.min(self.frame);
+        }
+        let start = out.len();
+        out.resize(start + frames * 2, 0.0);
+        self.render(&mut out[start..]);
+        if self.anchor.is_some() {
+            self.anchor = Some((next, self.frame));
+        }
     }
 
     /// A driven mixer for `link`'s world and bank.
@@ -839,6 +900,7 @@ impl Mixer {
         link.listen().prepare(sample_rate);
         m.record_into(link.listen().clone());
         m.atomic_stats = Some(link.atomic_stats());
+        m.hold = Some(link.held.clone());
         m
     }
 
@@ -1303,6 +1365,8 @@ impl Mixer {
 
     fn mix(&mut self, out: &mut [f32]) {
         out.fill(0.0);
+        // What stopped with the clock and has faded out stands where it is.
+        let still: [bool; MAX_BUSES] = std::array::from_fn(|b| self.held && !self.goes_on(b));
         let routed = self.reverb_active || self.chains.iter().any(|c| c.active);
         if !routed {
             // No inserts anywhere: every voice straight into the output.
@@ -1316,7 +1380,8 @@ impl Mixer {
                 dropped: &rt.telemetry.dropped_decode,
             });
             self.voices.retain_mut(|v| {
-                let keep = v.render_add(out, sinc, rt_decode.as_mut(), atomic_stats);
+                let keep =
+                    v.stands(&still) || v.render_add(out, sinc, rt_decode.as_mut(), atomic_stats);
                 if !keep {
                     Self::recycle_voice_dsp(v, hist_pool, hrtf_pool, synth_pool, atomic_stats);
                 }
@@ -1327,7 +1392,7 @@ impl Mixer {
                 stats.store_bus_meter(0, peak, rms);
             }
         } else {
-            self.mix_buses(out);
+            self.mix_buses(out, &still);
         }
         if self.desc.limiter {
             self.stats.limited += self.limiter.process(out);
@@ -1340,7 +1405,7 @@ impl Mixer {
     /// Voices into their buses; each bus's inserts, topological sidechain
     /// ducking (across all 16 buses `0..MAX_BUSES`) and reverb send; the sum,
     /// the reverb's return and master's inserts into `out`.
-    fn mix_buses(&mut self, out: &mut [f32]) {
+    fn mix_buses(&mut self, out: &mut [f32], still: &[bool; MAX_BUSES]) {
         let n = out.len();
         let mut buf = std::mem::take(&mut self.bus_out);
         let mut bus_active = [false; MAX_BUSES];
@@ -1375,7 +1440,8 @@ impl Mixer {
             dropped: &rt.telemetry.dropped_decode,
         });
         self.voices.retain_mut(|v| {
-            let keep = v.render_add(&mut buf[v.bus], sinc, rt_decode.as_mut(), atomic_stats);
+            let keep = v.stands(still)
+                || v.render_add(&mut buf[v.bus], sinc, rt_decode.as_mut(), atomic_stats);
             if !keep {
                 Self::recycle_voice_dsp(v, hist_pool, hrtf_pool, synth_pool, atomic_stats);
             }
@@ -1547,6 +1613,7 @@ impl Mixer {
     /// Chunks work into `<= RT_MAX_BLOCK` slices so pre-allocated scratch buffers
     /// never grow during RT callbacks.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.take_hold();
         let n = out.len() / 2;
         let mut done = 0;
         while done < n {

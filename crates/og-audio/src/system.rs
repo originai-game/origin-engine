@@ -21,7 +21,7 @@ use og_core::hash::StableHasher;
 use og_core::{Reflect, Result};
 use og_ecs::{Entity, QueryDesc, SystemContext, SystemDesc, World};
 use std::collections::{BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod scatter;
@@ -183,6 +183,8 @@ pub struct AudioLink {
     /// Presentation-side output latency reported by the host audio sink
     /// (`f64::to_bits`). Strictly outside ECS/snapshots/world_hash.
     output_latency_bits: Arc<AtomicU64>,
+    /// The world's clock stands ([`AudioLink::hold`]).
+    pub(crate) held: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for AudioLink {
@@ -270,6 +272,18 @@ impl AudioLink {
         for (packet, _) in &mut state.packets {
             packet.commands.retain(|c| c.flags & FLAG_PRESENTATION == 0);
         }
+    }
+
+    /// The world's clock stands (a loading screen covers it) or goes on.
+    /// Meanwhile music and the UI's sounds play on and every other voice stops
+    /// where it is. Presentation only.
+    pub fn hold(&self, on: bool) {
+        self.held.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether [`AudioLink::hold`] said so.
+    pub fn held(&self) -> bool {
+        self.held.load(Ordering::Relaxed)
     }
 
     /// The sounds.
@@ -769,6 +783,7 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
             atomic_stats: Arc::new(AtomicMixStats::new()),
             synths: synths::Synths::default(),
             output_latency_bits: Arc::new(AtomicU64::new(0.0f64.to_bits())),
+            held: Arc::default(),
         },
     };
     world.add_state_block(synths::BLOCK, Box::new(link.synths.clone()))?;
@@ -858,6 +873,7 @@ mod feedback_tests {
             atomic_stats: Arc::new(AtomicMixStats::new()),
             synths: synths::Synths::default(),
             output_latency_bits: Arc::new(AtomicU64::new(0.0f64.to_bits())),
+            held: Arc::default(),
         };
         link.attach();
 
