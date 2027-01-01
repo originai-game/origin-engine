@@ -258,7 +258,17 @@ og process decimate smooth.glb --lod-ratios 0.5,0.2 --out model.glb
 og inspect model model.glb
 ```
 
-For clothing on a skinned character, run `og process garment source.glb --rig cuffs.json --out rigged.glb` before LOD generation. Paint by source primitive vertex index (include UV seam copies). For simulated fabric without extra bones use `{"mesh":0,"primitive":0,"freedom":{"17":1,"18":0.5}}`. Omitted vertices of that primitive are fixed. Paint every primitive on the simulated mesh. Freedom replaces opaque vertex alpha so red × alpha equals the requested value; use white vertex colours or stay below red. Add `"preview":true` for a separate diagnostic GLB (blue pinned, red free). On the character insert `og.Garment` with `mesh:0, pinTop:0, proxySpacing:0.04, thickness:0.003, simulation:"visual", sleepDistance:25`. Use gameplay for world-state contacts. Proxy spacing is in metres; keep it smaller than the narrowest moving panel. Use `og.physics.garmentPoints` to inspect the simulation points, not the original mesh.
+To put clothes on a body, name them on the body's import. They need no bones or weights, and ones made on another person's skeleton are laid along this one's:
+
+```ts
+// content/base/hero.ts
+import { file, ref } from '@origingame/engine/author';
+export default file.import({ source: 'assets/hero.glb', wear: [ref('base/coat'), ref('base/trousers')] });
+```
+
+`base/coat` and `base/trousers` are imports of their own files, each exported where the body wears it in its rest pose. Every garment becomes one more mesh of `base/hero`, bends with its skeleton and costs the game no extra work; `og cook --report r.json` lists under `wear` how much of each lies on the body and its mesh number. For a GLB outside a project, `og process wear hero.glb --clothes coat.glb,trousers.glb --out dressed.glb` does the same.
+
+To make a skirt or cuff of a skinned character move as cloth, run `og process garment source.glb --rig cuffs.json --out rigged.glb` before LOD generation. Paint by source primitive vertex index (include UV seam copies). For simulated fabric without extra bones use `{"mesh":0,"primitive":0,"freedom":{"17":1,"18":0.5}}`. Omitted vertices of that primitive are fixed. Paint every primitive on the simulated mesh. Freedom replaces opaque vertex alpha so red × alpha equals the requested value; use white vertex colours or stay below red. Add `"preview":true` for a separate diagnostic GLB (blue pinned, red free). On the character insert `og.Garment` with `mesh:0, pinTop:0, proxySpacing:0.04, thickness:0.003, simulation:"visual", sleepDistance:25`. Use gameplay for world-state contacts. Proxy spacing is in metres; keep it smaller than the narrowest moving panel. Use `og.physics.garmentPoints` to inspect the simulation points, not the original mesh.
 
 For spring chains instead, example `cuffs.json`:
 

@@ -589,6 +589,57 @@ impl Action for SkeletonAction {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WearReq {
+    /// The body: a GLB or glTF with its skeleton and skin weights.
+    pub input: String,
+    /// The clothes, comma-separated GLB or glTF files, each where the body wears it in its rest pose.
+    pub clothes: String,
+    /// Destination GLB: the body with each garment as a mesh of its own.
+    pub out: String,
+}
+
+pub struct WearAction;
+impl Action for WearAction {
+    type Req = WearReq;
+    type Resp = Value;
+    const NAME: &'static str = "process.wear";
+    const CLI_PATH: &'static str = "process wear";
+    const SUMMARY: &'static str = "Put clothes on a body's skeleton, with or without weights of their own, as `wear` on its import does. `notes` says how much of each lies on the body and which mesh it is; `skinStretch` the largest edge stretch in each stress pose. Example: og process wear hero.glb --clothes coat.glb,trousers.glb --out dressed.glb";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = ProcessDecimateAction::POSITIONALS;
+    fn run(&self, ctx: &ProjectCtx, req: WearReq) -> Result<ActionOutput<Value>, OgCliError> {
+        use super::source::{Files, Local, resolver};
+        super::execute(ctx, &[], || {
+            let files: Vec<_> = (req.clothes.split(',').map(str::trim))
+                .filter(|f| !f.is_empty())
+                .map(|f| ctx.resolve_caller_path(f))
+                .collect();
+            if files.is_empty() {
+                return Err(super::Failure::Usage("--clothes names no file".into()));
+            }
+            let reads: Vec<_> = files.iter().map(|f| resolver(&Local, f)).collect();
+            let mut pieces = Vec::new();
+            for (file, read) in files.iter().zip(&reads) {
+                pieces.push(og_cook::cook::wear::Piece {
+                    name: file
+                        .file_stem()
+                        .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
+                    bytes: Local.read(file)?,
+                    read,
+                });
+            }
+            super::source::edit(
+                &Local,
+                &ctx.resolve_caller_path(&req.input),
+                &ctx.resolve_caller_path(&req.out),
+                og_cook::cook::asset::Edit::Wear(pieces),
+            )
+        })
+    }
+}
+
 pub struct RelaxSkinAction;
 impl Action for RelaxSkinAction {
     type Req = EditModelReq;

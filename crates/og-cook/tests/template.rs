@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "template/behaviours.rs"]
 mod behaviours;
+#[path = "template/clothes.rs"]
+mod clothes;
 #[path = "template/delivery.rs"]
 mod delivery;
 #[path = "template/districts.rs"]
