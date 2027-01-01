@@ -14,11 +14,13 @@
 //! sleeve's far side by what lies behind it.
 
 mod cholesky;
+mod under;
 
 use super::{Solid, Weights, tree};
 use crate::math::DVec3;
 use cholesky::{Cholesky, Row};
 use std::collections::{BTreeMap, BTreeSet};
+pub use under::drawn_in;
 
 /// How near the body must be, over the diagonal of the garment's box.
 const REACH: f64 = 0.05;

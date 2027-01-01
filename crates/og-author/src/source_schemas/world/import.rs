@@ -74,6 +74,9 @@ input!(Model {
     #[serde(default)]
     #[schemars(extend("x-og-ref-kinds" = ["model"], "x-og-aliases" = "clothes, clothing, outfit, garment, coat, jacket, shirt, trousers, skirt, dress, cape, put clothes on a character, skin weights for clothes, transfer skin weights, copy weights, bind clothes to skeleton, dress up"))]
     wear: Vec<ContentRef>,
+    /// Leave the body under `wear` as its file has it. Otherwise skin that clothes lie close over is drawn in by up to 1.2% of the body's height, so that it does not come through them where a joint folds far. It is drawn in and not cut away: no hole opens, and near a collar, cuff or hem, where it shows, it stays as it is. Set it when the clothes come off in the game.
+    #[serde(default)]
+    keep_body: bool,
     /// Import only the node of this name, with its children: a part that moves by itself (stand it where the node stands in the file), or one of several models a file lays side by side. Its own origin becomes the model's; it keeps the turn and scale it has in the file. front, up, pivot and height then read it alone. Static: a skinned node is refused and the file's clips are left out.
     #[schemars(length(min = 1))]
     node: Option<String>,

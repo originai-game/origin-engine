@@ -997,6 +997,7 @@ fn import_source(
                 }
             };
             let worn = imported_model.map_or(&[][..], |d| &d.wear);
+            let keep_body = imported_model.is_some_and(|d| d.keep_body);
             if worn.is_empty() {
                 return Ok((g, bytes));
             }
@@ -1015,7 +1016,7 @@ fn import_source(
                     Ok((name.clone(), model::load_with(&made.bytes, &read)?))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            let made = model::wear::dressed(&g, &garments)?;
+            let made = model::wear::dressed(&g, &garments, keep_body)?;
             rewritten(g, made)
         };
         match model::load_with(&s.bytes, &read).and_then(standard) {
