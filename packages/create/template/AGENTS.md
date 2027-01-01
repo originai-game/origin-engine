@@ -26,6 +26,8 @@ og brief uiScreen "<the idea of this game's interface>: <each element and its wo
 
 It prints the request for an image model, then how the pieces are drawn from the picture, put together and looked at over the running game. A phone's buttons and stick are drawn with it, in a picture of their own: the engine shows none by itself. A line that tells the player what to press names the action, never the key: `"Press <key=jump/> to jump"`, drawn by `<RichText markup={...} />`.
 
+The loading screen is a picture of this game too, and the first thing a player sees. Name that picture and its ground in `project.ts` (`publish: { loading: { image: "assets/ui/<picture>.png", color: "#rrggbb" } }`): they show before any code runs. Then draw the rest over it in one component and give it to `mountLoading(world, Loading)` in `ui`: it covers the game as it opens, as a scene changes and as a level is built (`og.loading.cover`), and the engine puts it up, waits for the whole scene and takes it off. `og api show mountLoading` has one to start from; `og api show loading` says the rest.
+
 What is not seen is the engine's: `defineScreenStack` connects title, play, pause and result, holds the world under a menu and begins a new game; `defineSettings` applies volume, text size, motion and language and keeps them.
 
 ## Commands
