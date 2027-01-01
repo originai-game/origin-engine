@@ -1,10 +1,12 @@
 import { og, type Texture } from "@origingame/engine";
-import { For, Image, Show, TouchPrimitive, View, useRead, useStore, useViewport, useWorld, type UiChild } from "@origingame/engine/ui";
-import { AbilitySlot } from "../controls/ability-slot";
+import { For, HudThumbContext, Image, Show, TouchPrimitive, View, createSignal, provide, t, useRead, useStore, useTouched, useViewport, useWorld, type UiChild } from "@origingame/engine/ui";
+import { AbilitySlot, type AbilitySlotProps } from "../controls/ability-slot";
 import { TouchButton, TouchPause, VirtualJoystick } from "../controls/virtual-joystick";
 import { SafeFrame } from "./safe-frame";
-import type { ScreenStack } from "./screen-stack";
+import { PAUSE_ACTION, type ScreenStack } from "./screen-stack";
 import { thumbArc } from "./thumb-arc";
+import { THUMB_MOST, UnderThumbContext, keyedActions } from "./under-thumb";
+import "./hud.en.strings.ts";
 
 /** Something the player does, said once: a socket with its key on a keyboard or gamepad, a button under the thumb on touch. */
 export interface HudAction {
@@ -49,14 +51,25 @@ export interface HudProps {
   bottom?: (() => UiChild) | undefined;
   /** The bottom end corner, over its actions; under `topEnd` on touch. */
   bottomEnd?: (() => UiChild) | undefined;
-  /** What the player can do, the most used first: that one lies in the corner under the thumb, the rest in arcs round it. */
+  /**
+   * What the player can do, the most used first: that one lies in the corner under the thumb, the rest in arcs round it.
+   *
+   * Left out, on touch the HUD does this itself with every button action of the live action maps that has a key: each is a
+   * button, drawn as the `AbilitySlot` with its `action` in one of the HUD's places, or else with its
+   * `ActionDesc.label` in words. They stand in the order they were defined (og.input.defineAction), so the most used
+   * is defined first, and only the first eight are drawn: a hand reaches no more, and a game with more names those it wants here.
+   * Left to others are the interface's own actions, a `locked` one, one on the keys F1 to F12 or the backquote alone (the
+   * developer's), one bound to `touch`, and one a control of the game's own drives while it is on the screen: a `TouchButton`, a `Button` or `AbilitySlot` with its `action` and an `onPress`, a `ChoiceList` with its `actions`.
+   *
+   * Given, these are all there are, and `[]` is none.
+   */
   actions?: readonly HudAction[] | (() => readonly HudAction[]) | undefined;
   /** The action a floating stick drives on touch, such as `rig.move`. */
   move?: string | undefined;
   /** The camera action the right half of a touch screen drags, such as `rig.look`. */
   look?: string | undefined;
-  /** The name of the pause button on touch (ScreenStackDesc.pause), in the player's language; left out, none. It stays while the rest is `hidden`. The skin's `touch-pause` draws it, `touch-button` the actions, `stick` the stick. */
-  pause?: string | undefined;
+  /** The name of the pause button on touch, which is there while the screen stack can pause (ScreenStackDesc.pause), in the player's language (default the engine's word). `false` is none. It stays while the rest is `hidden`. The skin's `touch-pause` draws it, `touch-button` the actions, `stick` the stick. */
+  pause?: string | false | undefined;
   /** The part every action's button is drawn with on touch (default its own), and the smaller buttons' width in CSS px (default 48 on a phone, 64 on a tablet). */
   thumb?: { part?: string | undefined; size?: number | undefined } | undefined;
   /** Takes the places and the thumbs' controls away for a cutscene or a great move; `children` stay. */
@@ -76,6 +89,11 @@ const FADE = "transition-opacity duration-200 starting:opacity-0 exit:opacity-0"
  * ultrawide monitor, and gives the bottom corners to the thumbs on touch,
  * where what stood in them moves up under the top ones. Under 600 px wide
  * the middle of the top goes under its corners.
+ *
+ * On touch it puts a button under the thumb for each action the game defined
+ * with a key, and the pause button in its corner, unasked: `actions` and
+ * `pause` choose others, or none. The stick and the camera's drag are `move`
+ * and `look`.
  *
  * It places pieces and gives them no look: `og brief uiScreen` starts the
  * game's own and says how to build it.
@@ -97,13 +115,38 @@ export function Hud(props: HudProps): UiChild {
   const narrow = () => viewport().width < 600;
   const small = () => narrow() || viewport().height < 480;
   const live = () => state() === "live";
-  const actions = () => {
+  const own = props.actions === undefined;
+  const touched = useTouched();
+  const input = useRead((world) => {
+    if (og.input.device(world) !== "touch") return undefined;
+    const maps = og.input.actionMaps(world);
+    return {
+      keyed: own ? keyedActions(world).map((a) => ({ ...a, translated: og.i18n.has(world, a.label) })) : [],
+      pauses: og.input.actions(world).some((a) => a.name === PAUSE_ACTION && (maps.length === 0 || maps.includes(a.actionMap))),
+    };
+  });
+  const found = () => (input()?.keyed ?? []).filter((a) => !touched(a.action)).slice(0, THUMB_MOST);
+  const slots = createSignal<ReadonlyMap<string, AbilitySlotProps>>(new Map());
+  const under = {
+    has: (action: string) => found().some((a) => a.action === action),
+    socket: (action: string, slot: AbilitySlotProps) => {
+      slots.update((was) => new Map(was).set(action, slot));
+      return () => slots.update((was) => {
+        const now = new Map(was);
+        if (now.get(action) === slot) now.delete(action);
+        return now;
+      });
+    },
+  };
+  const pause = () => (props.pause !== false && input()?.pauses && !touched(PAUSE_ACTION) ? (props.pause ?? t("control.hud.pause")) : undefined);
+  const actions = (): readonly ThumbAction[] => {
+    if (own) return found().map((a) => ({ action: a.action, label: a.translated ? t(a.label) : a.label, slot: slots().get(a.action) }));
     const all = typeof props.actions === "function" ? props.actions() : (props.actions ?? []);
     return all.filter((a) => a.only === undefined || (a.only === "touch") === touch());
   };
   // The rows of sockets in a place, the last nearest the edge.
   const rows = (at: "bottomStart" | "bottom" | "bottomEnd") => {
-    const here = actions().filter((a) => (a.at ?? "bottomEnd") === at);
+    const here = own ? [] : (actions() as readonly HudAction[]).filter((a) => (a.at ?? "bottomEnd") === at);
     const levels = [...new Set(here.map((a) => a.row ?? 0))].sort((a, b) => b - a);
     return levels.map((row) => here.filter((a) => (a.row ?? 0) === row));
   };
@@ -122,7 +165,7 @@ export function Hud(props: HudProps): UiChild {
   const span = () => (touch() ? undefined : { maxWidth: `${Math.round((viewport().height * 16) / 9)}px` });
   const side = "flex-1 flex-col gap-y-2";
   const place = `flex-col gap-y-2 ${FADE}`;
-  return (
+  return provide(UnderThumbContext, own ? under : null, () => (
     <Show when={state() !== "hidden"}>
       <View class={`absolute inset-0 pointer-events-none ${FADE} ${props.class ?? ""}`}>
         <SafeFrame>
@@ -150,8 +193,8 @@ export function Hud(props: HudProps): UiChild {
                   </Show>
                 </View>
                 <View class={`${side} items-end`}>
-                  <Show when={props.pause !== undefined && live()}>
-                    <TouchPause label={props.pause!} />
+                  <Show when={live() && pause()}>
+                    {(label) => provide(HudThumbContext, true, () => <TouchPause label={label()} />)}
                   </Show>
                   <Show when={!props.hidden}>
                     <View class={`${place} items-end`}>
@@ -173,8 +216,11 @@ export function Hud(props: HudProps): UiChild {
         </SafeFrame>
       </View>
     </Show>
-  );
+  ));
 }
+
+/** What a thumb's button shows: a `HudAction`, or one the HUD found, with the socket the game drew for it. */
+type ThumbAction = Omit<HudAction, "icon"> & { icon?: Texture | string; slot?: AbilitySlotProps | undefined };
 
 /** An action in its socket, as its ability stands. */
 function ActionSocket(props: { of: HudAction; width: number; part?: string | undefined; glyph?: boolean }) {
@@ -186,9 +232,9 @@ function ActionSocket(props: { of: HudAction; width: number; part?: string | und
 }
 
 /** The thumbs' half of the HUD: the stick, the camera's drag and the actions in arcs round the first. */
-function Thumbs(props: { actions: readonly HudAction[]; move?: string | undefined; look?: string | undefined; small: boolean; part?: string | undefined; size: number }) {
+function Thumbs(props: { actions: readonly ThumbAction[]; move?: string | undefined; look?: string | undefined; small: boolean; part?: string | undefined; size: number }) {
   const arc = () => thumbArc(props.actions.length, props.size);
-  return (
+  return provide(HudThumbContext, true, () => (
     <View class={`absolute inset-0 pointer-events-none ${FADE}`}>
       <Show when={props.look}>
         <TouchPrimitive.Root id="touch-look" kind="look" action={props.look!} label={props.look}
@@ -203,15 +249,17 @@ function Thumbs(props: { actions: readonly HudAction[]; move?: string | undefine
           const spot = () => arc()[i()]!;
           return (
             <View class={`absolute end-[${spot().end}px] bottom-[${spot().bottom}px] pointer-events-none`}>
-              <Show when={(props.part ?? a().part ?? a().ability) !== undefined}
+              <Show when={(props.part ?? a().part ?? a().ability ?? a().slot) !== undefined}
                 fallback={
                   <TouchButton action={a().action} label={a().label} part={a().button} class={`size-[${spot().size}px]`}>
-                    <Image hidden src={a().icon} class="object-contain" style={{ width: `${spot().size * 0.45}px`, height: `${spot().size * 0.45}px` }} />
+                    {a().icon ? <Image hidden src={a().icon!} class="object-contain" style={{ width: `${spot().size * 0.45}px`, height: `${spot().size * 0.45}px` }} /> : undefined}
                   </TouchButton>
                 }>
                 <TouchPrimitive.Root id={`touch-${a().action}`} kind="button" action={a().action} label={a().label} feedback={a().button ?? props.part ?? a().part ?? "slot"}
                   class="rounded-full pointer-events-auto active:scale-95 transition duration-100">
-                  <ActionSocket of={a()} part={a().button ?? props.part} width={spot().size} />
+                  <Show when={a().slot} fallback={<ActionSocket of={a() as HudAction} part={a().button ?? props.part} width={spot().size} />}>
+                    {(slot) => <AbilitySlot {...slot()} id={undefined} action={undefined} showName={false} class={undefined} part={props.part ?? slot().part} size={spot().size} />}
+                  </Show>
                 </TouchPrimitive.Root>
               </Show>
             </View>
@@ -219,5 +267,5 @@ function Thumbs(props: { actions: readonly HudAction[]; move?: string | undefine
         }}
       </For>
     </View>
-  );
+  ));
 }

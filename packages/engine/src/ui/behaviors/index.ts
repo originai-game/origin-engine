@@ -19,5 +19,5 @@ export { createDragDrop, createHoldConfirm, createRadial, createRange, createReo
 export type { DragDrop, DragFacts, DragGhost, DropMode, DropPlace, HoldConfirm, Radial, Range, RangeOptions, Reorder } from "./manipulation.ts";
 export { createPanViewport, createVirtualizer } from "./canvas.ts";
 export type { PanViewport, PanViewportBounds, PanViewportValue, Virtualizer } from "./canvas.ts";
-export { TouchPrimitive } from "./touch.ts";
+export { HudThumbContext, TouchPrimitive, useDrives, useTouched } from "./touch.ts";
 export type { TouchOptions } from "./touch.ts";

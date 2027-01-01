@@ -458,7 +458,7 @@ pub struct RumbleDesc {
     pub ms: f32,
 }
 
-/// Define (or redefine) a gameplay action. A redefinition keeps the player's bindings while they fit it, and its state while its kind stays. Callable anywhere (GameDesc.start, a system); the map is world state, so snapshots carry it. The UI's actions (confirm, back, tabNext, tabPrev, details, rotate) are defined already, in the `ui` action map, which stays live behind the maps setActionMaps names; redefine one to change its defaults. A player reads its key in `KeyHints`, `Prompt` or `InputGlyph`, which draw the device's in hand, and presses it on touch by `Hud`'s `actions`.
+/// Define (or redefine) a gameplay action. A redefinition keeps the player's bindings while they fit it, and its state while its kind stays. Callable anywhere (GameDesc.start, a system); the map is world state, so snapshots carry it. The UI's actions (confirm, back, tabNext, tabPrev, details, rotate) are defined already, in the `ui` action map, which stays live behind the maps setActionMaps names; redefine one to change its defaults. A player reads its key in `KeyHints`, `Prompt` or `InputGlyph`, which draw the device's in hand, and presses it on touch by the button `Hud` puts under the thumb for it, in the order of definition and named by `label`.
 #[og::aliases("input action, InputAction, Godot InputMap action, key binding")]
 #[og::returns(
     "Refused, naming the fix, for a binding whose control names none or that does not fit the kind (a stick on a button, a key alone on a two-axis action)."

@@ -335,6 +335,12 @@ fn a_phone_game_is_told_the_actions_no_thumb_can_reach() {
         ),
         Some(serde_json::json!(["dodge"]))
     );
+    // A HUD left to itself finds the buttons.
+    assert_eq!(unreached("const hud = <Hud />;"), None);
+    assert_eq!(
+        unreached("const hud = <Hud actions={[]} />;"),
+        Some(serde_json::json!(["attack", "dodge", "map"]))
+    );
     // An action chosen at run time may be any of them.
     assert_eq!(
         unreached("const hud = <TouchButton action={pick()} label=\"m\" />;"),
@@ -351,6 +357,7 @@ fn a_phone_game_is_told_of_actions_its_own_functions_declare() {
                 "const def = (name: string, kind: string, bindings: object[]) => must(og.input.defineAction(world, { name, kind: kind as never, bindings: bindings as never }));
                 def('jet', 'button', [{ control: 'Space' }, { control: 'pad.a' }]);
                 def('gas', 'axis', [{ negative: 'pad.leftTrigger', positive: 'pad.rightTrigger' }]);
+                def('rudder', 'axis', [{ negative: 'KeyA', positive: 'KeyD' }]);
                 def('point', 'button', [{ control: 'mouse.left' }, { control: 'touch' }]);
                 export function button({ id, key }: { id: string; key: string }) { act({ name: id, bindings: [{ control: key }] }); }
                 function act(desc: object) { og.input.defineAction(world, { actionMap: 'play', ...desc }); }"
@@ -370,10 +377,18 @@ fn a_phone_game_is_told_of_actions_its_own_functions_declare() {
     // A socket that shows a key is on no phone.
     let hud =
         "const hud = <Hud actions={[{ action: 'jet', label: 'j', icon: 'i', only: 'keys' }]} />;";
-    assert_eq!(unreached(hud), Some(serde_json::json!(["jet", "winch"])));
+    assert_eq!(
+        unreached(hud),
+        Some(serde_json::json!(["jet", "rudder", "winch"]))
+    );
+    // A HUD left to itself finds the buttons, and no axis is one.
+    assert_eq!(
+        unreached("const hud = <Hud />;"),
+        Some(serde_json::json!(["rudder"]))
+    );
     assert_eq!(
         unreached(
-            "const hud = <><Hud actions={[{ action: 'jet', label: 'j', icon: 'i' }]} /><TouchButton action=\"winch\" label=\"w\" /></>;"
+            "const hud = <><Hud actions={[{ action: 'jet', label: 'j', icon: 'i' }]} /><TouchButton action=\"winch\" label=\"w\" /><Hud move=\"rudder\" /></>;"
         ),
         None
     );
