@@ -1395,6 +1395,34 @@ impl Volumetric {
         }
     }
 
+    /// Asks for what fog with something lit falling in it is drawn with at
+    /// each of `samples`, as [`Self::prepare`] does for its frame.
+    pub(crate) fn ask_fog(
+        &mut self,
+        on: (&wgpu::Device, &wgpu::Queue),
+        frame_layout: &wgpu::BindGroupLayout,
+        samples: &[u32],
+        size: (u32, u32),
+        quality: &crate::RenderQuality,
+    ) {
+        use crate::deferred::Start;
+        let froxel = self.method == VolumetricMethod::Froxel;
+        let inject = Inject::of(
+            Some(false),
+            froxel && quality.effects > crate::QualityPreset::Low,
+        );
+        let grid = froxel_grid(size, quality);
+        for &samples in samples {
+            let wanted = (Some(false), inject);
+            self.ensure(on, frame_layout, wanted, samples, grid);
+        }
+        self.apply[0].iter().flatten().for_each(Start::start);
+        if let Some(f) = &self.froxels {
+            f.integrate.start();
+            f.inject.iter().flatten().for_each(Start::start);
+        }
+    }
+
     /// Writes the frame's medium (`None`: none drawn), with the fog
     /// volumes of `local` nearest `eye` in the scene's fog (the air past
     /// the volume covers the sky by [`crate::Fog::sky`]), and with `light`

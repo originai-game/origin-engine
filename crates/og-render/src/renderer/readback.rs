@@ -241,14 +241,49 @@ impl Renderer {
     /// frame's samples and, where a played frame draws with it
     /// ([`Self::plays_marked`]), at its twin's.
     fn warm_loaded_effects(&mut self) -> bool {
+        let samples = self.played_samples();
+        self.particles.gpu.warm_loaded(&self.device, &samples)
+    }
+
+    fn played_samples(&self) -> Vec<u32> {
         use crate::post::reactive::Marking;
-        let samples = [self.samples, Marking::Attached.samples(self.samples)];
-        let samples = if self.plays_marked() {
-            &samples[..]
-        } else {
-            &samples[..1]
-        };
-        self.particles.gpu.warm_loaded(&self.device, samples)
+        let marked = Marking::Attached.samples(self.samples);
+        let marked = self.plays_marked().then_some(marked);
+        std::iter::once(self.samples).chain(marked).collect()
+    }
+
+    /// Asks for what rain and snow fall with, behind the frames, where the
+    /// scene's weather may bring them ([`crate::WeatherAhead`]).
+    pub(crate) fn ask_rain(&mut self, scene: &RenderScene) {
+        if scene.atmosphere.weather_ahead.is_none() || deferred::waits() {
+            return;
+        }
+        let samples = self.played_samples();
+        let blends = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND);
+        let lens = self.info.tier == Tier::Full
+            && self.info.caps.contains(Caps::COMPUTE)
+            && (scene.look.post.lens_rain).is_some_and(|l| l.amount > 0.0);
+        deferred::behind(|| {
+            if !self.particles.gpu.ask_rain(&self.device, &samples) {
+                return;
+            }
+            if blends {
+                use crate::oit::{ParticleOit, Source};
+                self.warm_oit(vec![Source::Particles(ParticleOit::Billboard, false, None)]);
+            }
+            self.volumetric.ask_fog(
+                (&self.device, &self.queue),
+                &self.shared.frame_layout,
+                &samples,
+                (self.width, self.height),
+                &scene.frame.quality,
+            );
+            if lens {
+                for pipeline in self.post.lens_rain.warm() {
+                    pipeline.warm();
+                }
+            }
+        });
     }
 
     /// The OIT pipelines of what the loaded emitters and effect materials
@@ -270,6 +305,12 @@ impl Renderer {
         if sources.is_empty() || !self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND) {
             return false;
         }
+        self.warm_oit(sources)
+    }
+
+    /// The OIT pipelines of `sources`, in the mode a frame of this size
+    /// runs. True when this call asked for some.
+    fn warm_oit(&mut self, sources: Vec<crate::oit::Source>) -> bool {
         let mode = self.oit.frame_mode(
             &self.device,
             &self.queue,
@@ -292,6 +333,7 @@ impl Renderer {
             return false;
         }
         self.ensure_oit_pipelines(mode, &[], &[], &[], &missing, &[], &[]);
+        self.ensure_oit_resolve(mode, &self.played_samples(), false);
         true
     }
 

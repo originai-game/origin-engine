@@ -169,6 +169,17 @@ pub fn weather(
     }
 }
 
+/// The rain and snow a scene's weather may turn to. What they are drawn
+/// with compiles behind the scene's frames from its first one on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WeatherAhead {
+    /// Whether they wet and cover what they fall on.
+    pub lies: bool,
+    /// Whether some already lies undrawn: what draws it is then asked for
+    /// with the frames' own.
+    pub due: bool,
+}
+
 impl WeatherLook {
     /// The rain or snow it has falling now, on surfaces that stay dry under
     /// it; `None` while none falls. (What drifts, dust and sand, blows in under a roof:

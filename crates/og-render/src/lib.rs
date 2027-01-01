@@ -482,8 +482,9 @@ pub use water::{
 };
 pub use weather::{
     Air as WeatherAir, BOLT_CORE, Deck as WeatherDeck, DrawnWeather, Fall as WeatherFall,
-    Precipitation, SurfaceWeather, WeatherBody, WeatherFacts, WeatherForm, WeatherKind,
-    WeatherLook, add_lightning, lightning_bolt, lightning_branches, lightning_flash, weather,
+    Precipitation, SurfaceWeather, WeatherAhead, WeatherBody, WeatherFacts, WeatherForm,
+    WeatherKind, WeatherLook, add_lightning, lightning_bolt, lightning_branches, lightning_flash,
+    weather,
 };
 /// The wgpu this crate is built on, for hosts that create surfaces or pass views.
 pub use wgpu;

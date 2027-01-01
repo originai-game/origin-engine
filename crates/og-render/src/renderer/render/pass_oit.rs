@@ -91,22 +91,7 @@ impl Renderer {
         shaders: &[MaterialShader],
     ) {
         let samples = self.samples;
-        let list_limit = (mode == Oit::List).then(|| {
-            self.oit
-                .arena
-                .as_ref()
-                .map_or(oit::DEFAULT_TRANSPARENCY_LAYERS, |a| a.size.nodes_per_pixel)
-        });
-        self.oit
-            .resolver
-            .ensure(&self.device, samples, list_limit, false);
-        // And its twin with the reactive target (post/reactive.rs).
-        if self.marking.attached() {
-            let marked = self.marking.samples(samples);
-            self.oit
-                .resolver
-                .ensure(&self.device, marked, list_limit, false);
-        }
+        self.ensure_oit_resolve(mode, &self.frame_samples(), false);
         // The weighted mode's front layer is marked by a pass of its own.
         let modes: &[Oit] = if mode == Oit::Front {
             &[Oit::Front, Oit::Mark]
@@ -596,17 +581,32 @@ impl Renderer {
     /// Makes the resolve's tone-mapped share pipelines (oit.rs `Resolver`) for
     /// a scene part of which keeps its authored colour.
     pub(super) fn ensure_oit_share(&mut self, mode: Oit) {
+        self.ensure_oit_resolve(mode, &self.frame_samples(), true);
+    }
+
+    /// This frame's samples and, where it has the reactive target
+    /// (post/reactive.rs), its twin's.
+    fn frame_samples(&self) -> Vec<u32> {
+        let marked = (self.marking.attached()).then(|| self.marking.samples(self.samples));
+        std::iter::once(self.samples).chain(marked).collect()
+    }
+
+    pub(in crate::renderer) fn ensure_oit_resolve(
+        &mut self,
+        mode: Oit,
+        samples: &[u32],
+        share: bool,
+    ) {
         let list_limit = (mode == Oit::List).then(|| {
             self.oit
                 .arena
                 .as_ref()
                 .map_or(oit::DEFAULT_TRANSPARENCY_LAYERS, |a| a.size.nodes_per_pixel)
         });
-        let marked = (self.marking.attached()).then(|| self.marking.samples(self.samples));
-        for samples in [Some(self.samples), marked].into_iter().flatten() {
+        for &samples in samples {
             self.oit
                 .resolver
-                .ensure(&self.device, samples, list_limit, true);
+                .ensure(&self.device, samples, list_limit, share);
         }
     }
 

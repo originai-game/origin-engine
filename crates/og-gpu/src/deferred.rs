@@ -88,11 +88,12 @@ struct Frame {
     skipping: u32,
     skipped: u32,
     depth: u32,
+    behind: bool,
 }
 
 thread_local! {
     static FRAME: Cell<Frame> = const {
-        Cell::new(Frame { waits: true, skipping: 0, skipped: 0, depth: 0 })
+        Cell::new(Frame { waits: true, skipping: 0, skipped: 0, depth: 0, behind: false })
     };
     static LAST_SKIPPED: Cell<u32> = const { Cell::new(0) };
 }
@@ -104,6 +105,7 @@ fn frame<R>(f: impl FnOnce(&mut Frame) -> R) -> R {
             skipping: 0,
             skipped: 0,
             depth: 0,
+            behind: false,
         });
         let r = f(&mut frame);
         c.set(frame);
@@ -166,6 +168,15 @@ impl Drop for Skipping {
             }
         });
     }
+}
+
+/// Runs `ask`: what it asks for compiles behind what frames draw with, at
+/// [`Priority::Background`].
+pub fn behind<R>(ask: impl FnOnce() -> R) -> R {
+    let outer = frame(|f| std::mem::replace(&mut f.behind, true));
+    let r = ask();
+    frame(|f| f.behind = outer);
+    r
 }
 
 pub fn waits() -> bool {
@@ -454,6 +465,11 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
         if self.value.get().is_some() {
             return;
         }
+        let priority = if frame(|f| f.behind) {
+            Priority::Background
+        } else {
+            priority
+        };
         if let Some(ticket) = self.ticket.get() {
             if priority == Priority::Frame {
                 ticket.promote();

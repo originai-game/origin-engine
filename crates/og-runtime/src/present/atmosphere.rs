@@ -135,6 +135,7 @@ pub(crate) fn each_tick(world: &World, l: &AtmoLayouts) -> bool {
 #[derive(Default)]
 pub(crate) struct AtmoState {
     weather: Vec<(u64, og_render::ParticleEmitter, og_render::EmitterHandle)>,
+    lies: weather::Lies,
     cloths: IdMap<u64, MeshHandle>,
     cloth_material: Option<MaterialHandle>,
     softs: IdMap<u64, MeshHandle>,
@@ -161,12 +162,23 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         atmo,
         notes,
         fx,
+        opening,
+        loading,
+        backend,
+        interp,
         ..
     } = rs;
     let layouts = &draw.atmo;
     let world_wind = crate::bind::wind::extract(world, scene, &layouts.air, h);
     sky::extract(world, scene, layouts, world_wind, fx);
-    weather::extract(world, scene, layouts, atmo, world_wind);
+    let host = weather::Host {
+        lifelike: fx.lifelike,
+        loads: *loading || opening.covered(),
+        lacks: (backend.as_ref().filter(|_| interp.display))
+            .map(|b| b.frame_stats().weather_lacks)
+            .unwrap_or_default(),
+    };
+    weather::extract(world, scene, layouts, atmo, world_wind, host);
     fog_volumes(world, scene, layouts, h, notes);
 
     // Ragdolls blended into their models' palettes, interpolated across display frames.

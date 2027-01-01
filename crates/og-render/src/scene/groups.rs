@@ -74,6 +74,8 @@ pub struct SceneAtmosphere {
     /// splashes and it wets the lens there as everywhere, and the surfaces
     /// stay dry.
     pub falling: Option<crate::SurfaceWeather>,
+    /// The rain and snow its weather may turn to (`None`: it has none).
+    pub weather_ahead: Option<crate::WeatherAhead>,
     /// The wind that blows dust or sand along (m/s; `None`: none is in the
     /// air): walls and a roof together keep it out.
     pub blown: Option<Vec3>,
