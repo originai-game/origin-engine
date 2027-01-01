@@ -598,6 +598,9 @@ pub struct WearReq {
     pub clothes: String,
     /// Destination GLB: the body with each garment as a mesh of its own.
     pub out: String,
+    /// Leave the skin under the clothes where it is, as `keepBody` on an import does.
+    #[serde(default)]
+    pub keep_body: bool,
 }
 
 pub struct WearAction;
@@ -634,7 +637,10 @@ impl Action for WearAction {
                 &Local,
                 &ctx.resolve_caller_path(&req.input),
                 &ctx.resolve_caller_path(&req.out),
-                og_cook::cook::asset::Edit::Wear(pieces),
+                og_cook::cook::asset::Edit::Wear {
+                    pieces,
+                    keep_body: req.keep_body,
+                },
             )
         })
     }

@@ -287,6 +287,7 @@ pub(super) fn dress(
     src: &GltfSource,
     out: &mut plain::Out,
     garments: &[(String, GltfSource)],
+    keep_body: bool,
 ) -> Result<Vec<String>, String> {
     // The skin most of the body has.
     let mut sizes: BTreeMap<Vec<usize>, (usize, usize)> = BTreeMap::new();
@@ -333,6 +334,9 @@ pub(super) fn dress(
     }
     let scene = src.doc.default_scene().map_or(0, |s| s.index());
     let mut notes = Vec::new();
+    // All the clothes, as they lie on the body.
+    let mut cloth = Solid::default();
+    let mut cloth_weights: Vec<Weights> = Vec::new();
     for ((name, g), shift) in garments.iter().zip(shifts) {
         let fail = |e: String| format!("wear: {name}: {e}");
         let laid = lay(&stand, g);
@@ -414,6 +418,14 @@ pub(super) fn dress(
             ));
         }
 
+        let own = weld(&all, by);
+        let from = cloth.positions.len() as u32;
+        cloth.positions.extend(own.solid.positions);
+        cloth
+            .triangles
+            .extend(own.solid.triangles.iter().map(|t| t.map(|i| i + from)));
+        cloth_weights.extend(own.first.iter().map(|&(n, v)| rows[n][v]));
+
         let mut meshes: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
         for (p, rows) in all.iter().zip(&rows) {
             let to: Vec<DMat4> = (p.by.iter().zip(rows))
@@ -458,7 +470,60 @@ pub(super) fn dress(
             ));
         }
     }
+    if !keep_body {
+        let moves = worn::drawn_in(&body.solid, &weights, &cloth, &cloth_weights);
+        let most = moves.iter().map(|m| m.length()).fold(0.0, f64::max);
+        if most > 0.0 {
+            draw_in(src, out, &pieces, &body, &moves)?;
+            let count = moves.iter().filter(|m| **m != DVec3::ZERO).count();
+            notes.push(format!("wear: {count} of the body's {} points lie close under the clothes and are drawn in by up to {:.0} mm, so as not to come through them (`keepBody: true` leaves them)", moves.len(), most * 1000.0));
+        }
+    }
     Ok(notes)
+}
+
+/// Writes the body's vertices where the clothes over them put them.
+fn draw_in(
+    src: &GltfSource,
+    out: &mut plain::Out,
+    pieces: &[Placed],
+    body: &Surface,
+    moves: &[DVec3],
+) -> Result<(), String> {
+    let mesh_of = |node: usize| src.json["nodes"][node]["mesh"].as_u64().map(|m| m as usize);
+    // Primitives that share their vertices go on sharing them.
+    let mut made: BTreeMap<u64, usize> = BTreeMap::new();
+    for (piece, points) in pieces.iter().zip(&body.point) {
+        let mesh = mesh_of(piece.node).expect("a placed mesh");
+        // A mesh that two nodes draw lies in two places.
+        let drawn = (0..src.doc.nodes().len())
+            .filter(|&n| mesh_of(n) == Some(mesh))
+            .count();
+        if drawn > 1 || points.iter().all(|&i| moves[i as usize] == DVec3::ZERO) {
+            continue;
+        }
+        let id = src.json["meshes"][mesh]["primitives"][piece.primitive]["attributes"]["POSITION"]
+            .as_u64()
+            .ok_or("wear: the body: a bad POSITION")?;
+        let new = match made.get(&id) {
+            Some(new) => *new,
+            None => {
+                let (mut values, n) = plain::read_accessor(&src.json, &src.buffers, id as usize)?;
+                for ((v, m), &i) in values.chunks_exact_mut(n).zip(&piece.by).zip(points) {
+                    let by = m.inverse().transform_vector3(moves[i as usize]).as_vec3();
+                    for (v, by) in v.iter_mut().zip(by.to_array()) {
+                        *v += by;
+                    }
+                }
+                let new = out.accessor(&json!({"type": "VEC3"}), &values, n, 5126, true, None);
+                made.insert(id, new);
+                new
+            }
+        };
+        out.json["meshes"][mesh]["primitives"][piece.primitive]["attributes"]["POSITION"] =
+            json!(new);
+    }
+    Ok(())
 }
 
 /// A garment's primitive among the body's, its vertices where the new weights
@@ -646,6 +711,7 @@ fn append(out: &mut plain::Out, g: &GltfSource) -> Result<Shift, String> {
 pub(crate) fn dressed(
     src: &GltfSource,
     garments: &[(String, GltfSource)],
+    keep_body: bool,
 ) -> Result<(Vec<u8>, Vec<String>), String> {
     let mut json = src.json.clone();
     let mut buffers: Vec<_> = src.buffers.iter().map(|b| b.0.clone()).collect();
@@ -654,7 +720,7 @@ pub(crate) fn dressed(
         buffers: &mut buffers,
         extra: Vec::new(),
     };
-    let notes = dress(src, &mut out, garments)?;
+    let notes = dress(src, &mut out, garments, keep_body)?;
     super::asset::embed_images(src, &mut out)?;
     out.extra_buffer();
     Ok((super::asset::pack(json, buffers)?, notes))

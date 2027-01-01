@@ -20,6 +20,10 @@ fn sleeves() -> Posts {
 }
 
 fn put_on(body: &[u8], cloth: &[u8]) -> Result<Vec<u8>, String> {
+    put_on_as(body, cloth, false)
+}
+
+fn put_on_as(body: &[u8], cloth: &[u8], keep_body: bool) -> Result<Vec<u8>, String> {
     let none = |_: &str| Err("one file".to_string());
     let make = || {
         let piece = Piece {
@@ -27,7 +31,14 @@ fn put_on(body: &[u8], cloth: &[u8]) -> Result<Vec<u8>, String> {
             bytes: cloth.to_vec(),
             read: &none,
         };
-        asset::process(body, &none, Edit::Wear(vec![piece]))
+        asset::process(
+            body,
+            &none,
+            Edit::Wear {
+                pieces: vec![piece],
+                keep_body,
+            },
+        )
     };
     let (glb, _) = make()?;
     assert_eq!(glb, make()?.0, "the same clothes give the same bytes");
@@ -76,4 +87,48 @@ fn clothes_that_are_not_on_the_body_are_refused_with_where_both_are() {
         e.contains("nowhere on the body") && e.contains("x 2.90 to 3.10"),
         "{e}"
     );
+}
+
+/// Skin bends otherwise than the cloth over it, so what is covered is drawn
+/// in; where it shows, and under loose cloth, it is as it was.
+#[test]
+fn skin_close_under_clothes_is_drawn_in_and_what_shows_is_not() {
+    let body = person(HAND).rigged(json!({})).unwrap();
+    let tight = Posts::default().pair(
+        ["left", "right"],
+        [0.22, 1.39, 0.],
+        [0.6, 1.01, 0.],
+        [0.06, 0.05],
+    );
+    let at = |glb: &[u8]| -> Vec<glam::DVec3> {
+        Rigged::read(glb, 0).skin.iter().map(|v| v.0).collect()
+    };
+    let bare = at(&body);
+    let kept = at(&put_on_as(&body, &tight.glb(), true).unwrap());
+    assert_eq!(bare, kept);
+    let worn = at(&put_on(&body, &tight.glb()).unwrap());
+    let loose = at(&put_on(&body, &sleeves().glb()).unwrap());
+    // How thick the arm is, and where along it a place is.
+    let arm = |p: glam::DVec3| {
+        let (from, way) = (glam::dvec3(0.18, 1.43, 0.), glam::dvec3(0.707, -0.707, 0.));
+        let along = (p - from).dot(way);
+        (along, (p - from - way * along).length())
+    };
+    let (mut drawn, mut free) = (0, 0);
+    for ((&was, &is), &under) in bare.iter().zip(&worn).zip(&loose) {
+        let (along, thick) = arm(was);
+        if was.x > 0.2 && (0.25..0.4).contains(&along) {
+            drawn += 1;
+            assert!(arm(is).1 < thick - 0.005, "{was} went to {is}");
+        }
+        if was.x.abs() < 0.15 || along > 0.6 {
+            assert_eq!(was, is);
+        }
+        // The sleeve's closed top is near the skin up to 0.08.
+        if was.x > 0.2 && (0.1..0.2).contains(&along) {
+            free += 1;
+            assert_eq!(was, under);
+        }
+    }
+    assert!(drawn > 20 && free > 20, "{drawn} {free}");
 }

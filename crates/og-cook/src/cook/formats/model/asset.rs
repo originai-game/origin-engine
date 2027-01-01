@@ -14,7 +14,11 @@ pub enum Edit<'a> {
     Garment(GarmentRig),
     Skeleton(&'a crate::cook::source_schemas::world::import::Skeleton),
     RelaxSkin,
-    Wear(Vec<super::wear::Piece<'a>>),
+    Wear {
+        pieces: Vec<super::wear::Piece<'a>>,
+        /// Leave the skin under them where it is.
+        keep_body: bool,
+    },
     SmoothNormals,
     Lods {
         ratios: Vec<f32>,
@@ -382,10 +386,12 @@ pub fn process(
     let mut garment = None;
     let mut skeleton = None;
     let mut worn = Vec::new();
+    let mut keep = false;
     match edit {
         Edit::Garment(rig) => garment = Some(rig),
         Edit::Skeleton(d) => skeleton = Some(d),
-        Edit::Wear(pieces) => {
+        Edit::Wear { pieces, keep_body } => {
+            keep = keep_body;
             // Bones are told by the names an import gives them.
             let standard = |g: GltfSource, read: &dyn Fn(&str) -> Result<Vec<u8>, String>| {
                 let made = super::person::standard(&g, &Default::default(), None)?;
@@ -454,7 +460,7 @@ pub fn process(
     }
     if !worn.is_empty() {
         src.skin_notes
-            .extend(super::wear::dress(&src, &mut out, &worn)?);
+            .extend(super::wear::dress(&src, &mut out, &worn, keep)?);
     }
     if let Some(rig) = garment {
         src.skin_notes.extend(garment::bind(&src, &mut out, rig)?);
