@@ -45,6 +45,22 @@ impl TouchZoneRouter {
                     UiZoneKind::Button | UiZoneKind::Stick | UiZoneKind::Pad
                 ) && z.contains(start.x, start.y)
             });
+            // Else the nearest one too small for the finger that meant it.
+            let finger = surface.is_coarse() || id != 0;
+            let control = control.or_else(|| {
+                let mut best = None::<(usize, f32)>;
+                for (k, z) in zones.iter().enumerate().filter(|_| finger) {
+                    if matches!(z.kind, UiZoneKind::Look | UiZoneKind::Cancel) {
+                        continue;
+                    }
+                    if let Some(far) = z.near(start.x, start.y)
+                        && best.is_none_or(|(_, least)| far <= least)
+                    {
+                        best = Some((k, far));
+                    }
+                }
+                best.map(|(k, _)| k)
+            });
             owner[id as usize] = control.or_else(|| {
                 zones
                     .iter()

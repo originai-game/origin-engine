@@ -3,10 +3,7 @@
 
 use super::{El, NONE, Tree};
 
-/// The side, CSS px, a control's box is grown to for a finger on a touch
-/// screen ([`Tree::near_target`]): WCAG 2.5.8's enhanced target, Apple's
-/// 44 pt and the design's `--size-touch`.
-pub(crate) const TOUCH_TARGET: f32 = 44.0;
+pub(crate) use og_ui_model::TOUCH_TARGET;
 
 impl Tree {
     /// Whether element `e` draws an opaque/painted surface or listens to

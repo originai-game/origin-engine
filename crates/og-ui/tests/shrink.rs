@@ -2,7 +2,7 @@
 //! smaller, and scrolls what even its smallest size cannot hold.
 
 use crate::support::Batch;
-use og_api::wire::UiHostTag;
+use og_api::wire::{UiEventKind, UiHostTag};
 use og_draw::glyphs::Atlas;
 use og_text::fonts::Collection;
 use og_ui::classes::{Classes, ClassesResolver, Env};
@@ -43,6 +43,27 @@ fn screen(layout: &str, items: &[&str]) -> Tree {
     tree
 }
 
+/// The screen's two rows of 52, drawn at 0.7, on a phone.
+fn two_small_rows(prop: (&str, &str)) -> Tree {
+    let mut tree = screen(
+        "flex-col",
+        &[
+            "h-[380px] w-[200px] flex-none",
+            "h-[52px] w-[40px] flex-none",
+            "h-[52px] w-[40px] flex-none",
+        ],
+    );
+    tree.set_device(true, false);
+    let mut b = Batch::default();
+    for id in [LAST - 1, LAST] {
+        b.prop(id, prop.0, prop.1);
+        b.listen(id, UiEventKind::Press);
+    }
+    tree.apply(b.ops()).unwrap();
+    frame(&mut tree);
+    tree
+}
+
 fn frame(tree: &mut Tree) {
     tree.frame(
         &mut Collection::new(),
@@ -77,6 +98,23 @@ fn a_screen_taller_than_the_phone_is_drawn_smaller_until_it_fits() {
         "{x} {y}"
     );
     assert!((w - 170.0).abs() < 0.6 && (h - 85.0).abs() < 0.6, "{w} {h}");
+}
+
+#[test]
+fn a_screen_whose_content_comes_and_goes_has_the_size_it_would_have_had_at_first() {
+    let mut tree = screen("flex-col", &["h-[300px] flex-none", "h-[100px] flex-none"]);
+    // 340 px hold each of these at: 1, 0.8, 0.7 and scrolling, 0.95, 0.85.
+    for (height, scale) in [(40, 1.0), (120, 0.8), (400, 0.7), (55, 0.95), (100, 0.85)] {
+        let mut b = Batch::default();
+        b.class(LAST, &format!("h-[{height}px] flex-none"));
+        tree.apply(b.ops()).unwrap();
+        frame(&mut tree);
+        let [_, _, _, h] = seen(&tree, LAST);
+        assert!(
+            (h - height as f32 * scale).abs() < 0.6,
+            "{height} px drawn {h} high, not at {scale}"
+        );
+    }
 }
 
 #[test]
@@ -127,4 +165,44 @@ fn a_row_too_wide_for_its_smallest_size_starts_at_its_first_piece_and_scrolls_to
     frame(&mut tree);
     let [x, _, w, _] = seen(&tree, LAST);
     assert!((x + w - 790.0).abs() < 0.6, "ends at its end: {}", x + w);
+}
+
+#[test]
+fn a_control_drawn_smaller_than_a_finger_takes_the_finger_beside_it_and_leaves_its_neighbours_theirs()
+ {
+    let mut tree = two_small_rows(("name", "row"));
+    let [x, y, w, h] = seen(&tree, LAST);
+    assert!(h < 37.0 && w < 29.0, "{w} by {h}");
+    let [_, above, _, _] = seen(&tree, LAST - 1);
+    // Below it and beside it; on the last of its neighbour; past 44 px.
+    for (px, py, hit) in [
+        (x + 5.0, y + h + 3.0, Some(LAST)),
+        (x + w + 7.0, y + 9.0, Some(LAST)),
+        (x + 5.0, y - 1.0, Some(LAST - 1)),
+        (x + 5.0, above + 1.0, Some(LAST - 1)),
+        (x + w + 12.0, y + 9.0, None),
+    ] {
+        tree.take_events();
+        tree.pointer(px, py, true, false);
+        frame(&mut tree);
+        tree.pointer(px, py, false, true);
+        frame(&mut tree);
+        let pressed = tree
+            .take_events()
+            .iter()
+            .find(|e| e.event == UiEventKind::Press)
+            .map(|e| e.id);
+        assert_eq!(pressed, hit, "at {px}, {py}");
+    }
+}
+
+#[test]
+fn a_touch_control_is_held_where_it_is_drawn() {
+    let mut tree = two_small_rows(("touchButton", "jump"));
+    let drawn = seen(&tree, LAST);
+    let zones = tree.take_zones().expect("its zones");
+    let r = zones.last().unwrap().rect;
+    for (a, b) in [r.x, r.y, r.width, r.height].into_iter().zip(drawn) {
+        assert!((a - b).abs() < 0.1, "{r:?} is drawn at {drawn:?}");
+    }
 }
