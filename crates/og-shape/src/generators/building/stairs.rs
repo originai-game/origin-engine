@@ -487,14 +487,25 @@ const BOARD: [f64; 3] = [0.045, 0.02, RAIL_WIDTH];
 const OVER: f64 = 0.05;
 
 /// One board of a flight: a box `s` along its rise, `d` across it and `y` up,
-/// rising `pitch` metres a metre, its grain (v) along its length.
+/// rising `pitch` metres a metre, its grain (v) along its length. A style
+/// draws it as `drawn`, its edges round.
 fn board(
     acc: &mut Acc,
     fl: &Straight,
-    [s, d, y]: [[f64; 2]; 3],
+    [s, d, y]: trim::Span,
+    drawn: trim::Span,
     pitch: f64,
     [top, rest]: [Use; 2],
 ) {
+    let label = if acc.form.is_life() {
+        Some("stairs")
+    } else {
+        trim::soft_block(acc, "stairs", [fl.a, fl.e, fl.side], drawn, pitch);
+        None
+    };
+    if label.is_none() && !top.solid && !rest.solid {
+        return;
+    }
     let (e, side) = (dir(fl.e), dir(fl.side));
     let p =
         |i: usize, j: usize, k: usize| at(fl.a + fl.e * s[i] + fl.side * d[j], y[k] + pitch * s[i]);
@@ -521,8 +532,8 @@ fn board(
         };
         let q = corners.map(|(i, j, k)| p(i, j, k));
         let how = if n == 0 { top } else { rest };
-        acc.poly(
-            "stairs",
+        acc.surface(
+            label,
             &q,
             &[],
             out,
@@ -544,15 +555,29 @@ pub(super) fn straight_steps(acc: &mut Acc, fl: &Straight) {
         if fl.open {
             let across = [0.0, fl.width];
             let (under, solid) = (top - tread, [SOLID; 2]);
+            // A style lets each into the next: where their edges are round,
+            // light would come through between two that only meet.
             board(
                 acc,
                 fl,
                 [[d0, d1], across, [under, top]],
+                [[d0, d1 + riser], across, [under, top]],
                 0.0,
                 [FLOOR, SOLID],
             );
             let up = [top - fl.rise, under];
-            board(acc, fl, [[d0, d0 + riser], across, up], 0.0, solid);
+            board(
+                acc,
+                fl,
+                [[d0, d0 + riser], across, up],
+                [
+                    [d0 + 0.2 * riser, d0 + 1.2 * riser],
+                    across,
+                    [up[0] - tread / 2.0, up[1] + tread / 2.0],
+                ],
+                0.0,
+                solid,
+            );
             continue;
         }
         let q = [
@@ -574,7 +599,8 @@ pub(super) fn straight_steps(acc: &mut Acc, fl: &Straight) {
         let run = [0.0, (fl.steps - 1) as f64 * fl.tread];
         let up = [fl.floor - tread - 0.02, fl.floor + fl.rise + OVER];
         for d in [[-0.003, string], [fl.width - string, fl.width + 0.003]] {
-            board(acc, fl, [run, d, up], fl.rise / fl.tread, [trim::DRAWN; 2]);
+            let span = [run, d, up];
+            board(acc, fl, span, span, fl.rise / fl.tread, [trim::DRAWN; 2]);
         }
     }
     // The last riser, from the top tread to the floor above.
@@ -584,7 +610,7 @@ pub(super) fn straight_steps(acc: &mut Acc, fl: &Straight) {
     if fl.open {
         let run = (fl.steps - 1) as f64 * fl.tread;
         let last = [[run, run + riser], [0.0, fl.width], [y0, top - 0.002]];
-        return board(acc, fl, last, 0.0, [SOLID; 2]);
+        return board(acc, fl, last, last, 0.0, [SOLID; 2]);
     }
     let (p, q) = (end, end + fl.side * fl.width);
     let n = -fl.e;
@@ -627,7 +653,7 @@ pub(super) fn straight_trim(acc: &mut Acc, fl: &Straight, room: &[DVec2]) {
                 y + 0.004_f64.min(fl.rise * 0.1),
             ],
         ];
-        board(acc, fl, nosing, 0.0, [trim::DRAWN; 2]);
+        board(acc, fl, nosing, nosing, 0.0, [trim::DRAWN; 2]);
         if rail {
             let mid = s + fl.tread / 2.0;
             let axis = fl.width - RAIL_WIDTH / 2.0;

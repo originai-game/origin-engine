@@ -3,10 +3,12 @@
 
 use glam::{DVec2, DVec3};
 use og_core::math::double;
+use og_core::rng::Rng;
 
 use super::acc::{Acc, SOLID, at, dir};
 use super::rooms::inside;
-use super::trim::DRAWN;
+use super::trim::{self, DRAWN};
+use crate::generators::lathe::{Lathe, lathe};
 
 /// The ridge a house wants per stack when the game says no number (m).
 const APART: f64 = 9.0;
@@ -198,13 +200,15 @@ impl Chimneys {
                     1 => (seed >> 7 & 1) as f64,
                     _ => f64::from(k) / f64::from(n - 1),
                 };
-                self.stack(acc, &slopes, r.from + r.along * (r.length * t), r.along);
+                let mid = r.from + r.along * (r.length * t);
+                let mut rng = Rng::new(seed as u32).fork(&format!("chimney {mid}"));
+                self.stack(acc, &slopes, mid, r.along, &mut rng);
             }
         }
         Ok(())
     }
 
-    fn stack(&self, acc: &mut Acc, slopes: &Slopes, mid: DVec2, along: DVec2) {
+    fn stack(&self, acc: &mut Acc, slopes: &Slopes, mid: DVec2, along: DVec2, rng: &mut Rng) {
         let q = self.plan(mid, along, 0.0);
         let roof: Vec<f64> = (q.iter().chain([&mid]))
             .filter_map(|p| slopes.at(*p))
@@ -216,8 +220,12 @@ impl Chimneys {
         }
         let head = high + self.height;
         let cap = self.cap.clamp(0.0, self.height);
-        acc.block(&self.label, q, head, low - 0.1, false);
-        if cap > 0.0 && self.projection > 0.0 {
+        if acc.form.is_life() {
+            acc.block(&self.label, q, head, low - 0.1, false);
+        } else {
+            self.stout(acc, mid, along, [low - 0.1, high, head], cap, rng);
+        }
+        if acc.form.is_life() && cap > 0.0 && self.projection > 0.0 {
             let wide = self.plan(mid, along, self.projection);
             acc.block(&self.label, wide, head + 0.002, head - cap, false);
             let level = |q: &[DVec2]| q.iter().map(|p| at(*p, head - cap)).collect::<Vec<_>>();
@@ -246,10 +254,80 @@ impl Chimneys {
         }
     }
 
+    /// A stack as a style draws it, stopping a body as life's: stout, wider
+    /// where it leaves the roof, its cap a thick slab on a collar, a few of
+    /// its bricks standing out. `y`: its foot, the highest roof round it and
+    /// its head.
+    fn stout(
+        &self,
+        acc: &mut Acc,
+        mid: DVec2,
+        along: DVec2,
+        [foot, roof, head]: [f64; 3],
+        cap: f64,
+        rng: &mut Rng,
+    ) {
+        let form = acc.form;
+        acc.solid(None, self.plan(mid, along, 0.0), head, foot, false);
+        let more = form.push(0.05, 0.25) * self.width.min(self.depth);
+        let slab = |acc: &mut Acc, more: f64, y: [f64; 2]| {
+            let [w, d] = [self.width, self.depth].map(|v| v / 2.0 + more);
+            let span = [[-w, w], [-d, d], y];
+            trim::soft_block(acc, &self.label, [mid, along, along.perp()], span, 0.0);
+        };
+        slab(acc, more, [foot, head - 0.5 * cap]);
+        slab(acc, 2.0 * more + 0.05, [foot, roof + form.push(0.1, 0.35)]);
+        let mut top = head - 0.5 * cap;
+        if cap > 0.0 && self.projection > 0.0 {
+            let out = more + self.projection;
+            let under = top - 0.5 * cap - form.push(0.5, 1.0) * cap;
+            slab(acc, 0.55 * out, [under, head - 0.5 * cap]);
+            top = under;
+            slab(acc, out, [head - form.push(1.0, 1.8) * cap, head]);
+        }
+        let q = self.plan(mid, along, more);
+        for i in 0..4 {
+            let (a, b) = (q[i], q[(i + 1) % 4]);
+            let (len, e) = (a.distance(b), (b - a).normalize());
+            let y = [roof + form.push(0.1, 0.35), top];
+            trim::bricks(acc, &self.label, [a, e, -e.perp()], len, y, &[], true, rng);
+        }
+    }
+
     /// A pot: tapering up to an open mouth.
     fn pot(&self, acc: &mut Acc, mid: DVec2, foot: f64) {
         const SIDES: usize = 10;
         let (r, h) = (self.pot_radius, self.pot_height);
+        if !acc.form.is_life() {
+            // Bellied, with a thick lip, and dark inside.
+            let wide = acc.form.push(1.05, 1.5) * r;
+            let points = [
+                [0.9, -0.02],
+                [1.0, 0.3],
+                [0.84, 0.68],
+                [1.06, 0.76],
+                [1.08, 0.94],
+                [0.92, 1.0],
+                [0.66, 0.96],
+                [0.6, 0.45],
+                [0.0, 0.45],
+            ]
+            .map(|[x, y]| DVec2::new(x * wide, y * h));
+            let mut m = lathe(&Lathe {
+                points: points.to_vec(),
+                segments: SIDES as u32,
+                ..Lathe::default()
+            });
+            for p in &mut m.positions {
+                let q = at(mid, foot + f64::from(p[1]));
+                *p = [p[0] + q.x as f32, q.y as f32, p[2] + q.z as f32];
+            }
+            for uv in &mut m.uvs {
+                *uv = [uv[0] * (6.0 * wide) as f32, uv[1] * (2.5 * h) as f32];
+            }
+            acc.add(&self.pot_label, &m);
+            return;
+        }
         let ring = |radius: f64, y: f64| -> Vec<DVec3> {
             (0..SIDES)
                 .map(|k| {

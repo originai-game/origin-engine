@@ -137,20 +137,27 @@ pub(super) fn stout(
         return;
     }
     pitched_block(acc, None, a, e, out, s, d, y, 0.0, how);
-    soft_block(acc, label, [a, e, out], drawn);
+    soft_block(acc, label, [a, e, out], drawn, 0.0);
 }
 
-/// A box with its edges cut back and shaded round, drawn only.
-fn soft_block(acc: &mut Acc, label: &str, [a, e, out]: [DVec2; 3], span: Span) {
+/// A box with its edges cut back and shaded round, drawn only, rising
+/// `pitch` metres per metre along `e`, with plumb ends.
+pub(super) fn soft_block(
+    acc: &mut Acc,
+    label: &str,
+    [a, e, out]: [DVec2; 3],
+    span: Span,
+    pitch: f64,
+) {
     let thin = span.iter().map(|r| r[1] - r[0]).fold(f64::MAX, f64::min);
     if thin <= 1e-9 {
         return;
     }
     let r = (0.6 * thin).min(0.12) * acc.form.roundness;
-    let axes = [dir(e), dir(out), DVec3::Y];
+    let axes = [dir(e), dir(out), (DVec3::Y - dir(e) * pitch).normalize()];
     let datum = acc.datum;
     // Wood's grain (a pattern's v) runs along a face's longer side.
-    let wood = matches!(label, "frame" | "leaf");
+    let wood = matches!(label, "frame" | "leaf" | "rail" | "stairs");
     let long = |k: usize| span[k][1] - span[k][0];
     // The corner `c` (0 or 1 an axis) of the face across axis `f`: in by `r`
     // along the other two.
@@ -159,7 +166,7 @@ fn soft_block(acc: &mut Acc, label: &str, [a, e, out]: [DVec2; 3], span: Span) {
             let inward = if c[k] == 0 { r } else { -r };
             span[k][c[k]] + if k == f { 0.0 } else { inward }
         });
-        (v, at(a + e * v[0] + out * v[1], v[2]))
+        (v, at(a + e * v[0] + out * v[1], v[2] + pitch * v[0]))
     };
     let normal = |f: usize, side: usize| axes[f] * if side == 0 { -1.0 } else { 1.0 };
     let m = acc.parts.entry(label.to_string()).or_default();
@@ -233,12 +240,19 @@ pub fn timber(m: &mut Mesh, middle: DVec3, half: DVec3, form: Form) {
         [middle[k] - half[k], middle[k] + half[k]]
     });
     acc.parts.insert("frame".into(), std::mem::take(m));
-    soft_block(&mut acc, "frame", [DVec2::ZERO, DVec2::X, -DVec2::Y], span);
+    soft_block(
+        &mut acc,
+        "frame",
+        [DVec2::ZERO, DVec2::X, -DVec2::Y],
+        span,
+        0.0,
+    );
     *m = acc.parts.remove("frame").unwrap_or_default();
 }
 
 /// A box in a wall's frame as [`block`]'s, rising `pitch` metres per metre
-/// along `e`, with plumb ends; under no `label` it only stops a body.
+/// along `e`, with plumb ends; under no `label` it only stops a body. A style
+/// rounds its edges.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pitched_block(
     acc: &mut Acc,
@@ -255,6 +269,13 @@ pub(super) fn pitched_block(
     if s[1] - s[0] <= 1e-9 || d[1] - d[0] <= 1e-9 || y[1] - y[0] <= 1e-9 {
         return;
     }
+    let label = match label {
+        Some(name) if !acc.form.is_life() => {
+            soft_block(acc, name, [a, e, out], [s, d, y], pitch);
+            None
+        }
+        _ => label,
+    };
     let (e3, o3) = (dir(e), dir(out));
     let up = (DVec3::Y - e3 * pitch).normalize();
     let p =
@@ -398,7 +419,7 @@ pub(super) fn dress(
                 .chain([head])
                 .chain((!door).then_some(sill))
             {
-                soft_block(acc, "frame", own, span);
+                soft_block(acc, "frame", own, span, 0.0);
             }
         }
     }
@@ -704,7 +725,7 @@ pub(super) fn quoins(
         projection: q.projection + form.push(0.0, 0.2),
     };
     quoins_of(outer, lines, y, &drawn, |a, [e, out], span| {
-        soft_block(acc, "quoin", [a, e, out], span);
+        soft_block(acc, "quoin", [a, e, out], span, 0.0);
     });
 }
 
@@ -764,11 +785,13 @@ fn quoins_of(
 
 /// The bricks a style draws where a plastered wall shows them: a few
 /// together, no two alike, at its corners, along its foot and under its
-/// windows. `frame` is the wall's `[a, e, out]`, `len` its length, `y` from
-/// what stands along its foot to its top, `holes` its openings; `corners` says
-/// whether its corners are bare.
+/// windows, in the wall's own `label`. `frame` is the wall's `[a, e, out]`,
+/// `len` its length, `y` from what stands along its foot to its top, `holes`
+/// its openings; `corners` says whether its corners are bare.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn bricks(
     acc: &mut Acc,
+    label: &str,
     frame: [DVec2; 3],
     len: f64,
     y: [f64; 2],
@@ -830,9 +853,9 @@ pub(super) fn bricks(
                 let d = [-0.01, rng.range(0.012, 0.03)];
                 // The wall's own colour, a tone or two down.
                 let tone = rng.range(0.66, 0.86) as f32;
-                let first = acc.parts.get("wall").map_or(0, |m| m.positions.len());
-                soft_block(acc, "wall", frame, [s, d, [foot, foot + high]]);
-                if let Some(m) = acc.parts.get_mut("wall") {
+                let first = acc.parts.get(label).map_or(0, |m| m.positions.len());
+                soft_block(acc, label, frame, [s, d, [foot, foot + high]], 0.0);
+                if let Some(m) = acc.parts.get_mut(label) {
                     m.colors.resize(first, [1.0; 4]);
                     m.colors
                         .resize(m.positions.len(), [tone, tone * 0.94, tone * 0.9, 1.0]);

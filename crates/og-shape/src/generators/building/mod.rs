@@ -1194,6 +1194,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     let mut rng = Rng::new(b.seed as u32).fork(&format!("bricks {k} {i}"));
                     trim::bricks(
                         &mut acc,
+                        "wall",
                         [a, e, out_n],
                         len,
                         [l.floor + foot + 0.02, head],

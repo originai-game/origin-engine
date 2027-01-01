@@ -7,6 +7,7 @@ use glam::{DVec2, DVec3};
 
 use og_core::form::Form;
 
+use super::trim;
 use crate::generators::Mesh;
 use crate::generators::earcut::earcut;
 
@@ -221,11 +222,33 @@ impl Acc {
         out
     }
 
-    /// A block over a plan quadrilateral (counter-clockwise) from `bottom`
-    /// to `top`: its top and its four sides.
+    /// Appends `m` to what is drawn under `label`.
+    pub fn add(&mut self, label: &str, m: &Mesh) {
+        let to = self.parts.entry(label.to_string()).or_default();
+        let first = to.positions.len() as u32;
+        to.positions.extend(&m.positions);
+        to.normals.extend(&m.normals);
+        to.uvs.extend(&m.uvs);
+        to.indices.extend(m.indices.iter().map(|i| first + i));
+    }
+
+    /// A block over a plan rectangle (counter-clockwise) from `bottom` to
+    /// `top`: its top and its four sides. A style rounds its edges.
     pub fn block(&mut self, label: &str, q: [DVec2; 4], top: f64, bottom: f64, walk: bool) {
+        let sharp = self.form.is_life().then_some(label);
+        self.solid(sharp, q, top, bottom, walk);
+        let (e, out) = (q[1] - q[0], q[3] - q[0]);
+        if sharp.is_none() {
+            let span = [[0.0, e.length()], [0.0, out.length()], [bottom, top]];
+            let frame = [q[0], e.normalize_or_zero(), out.normalize_or_zero()];
+            trim::soft_block(self, label, frame, span, 0.0);
+        }
+    }
+
+    /// [`Acc::block`] with sharp edges, drawn only under a `label`.
+    pub fn solid(&mut self, label: Option<&str>, q: [DVec2; 4], top: f64, bottom: f64, walk: bool) {
         let up: Vec<DVec3> = q.iter().map(|p| at(*p, top)).collect();
-        self.poly(
+        self.surface(
             label,
             &up,
             &[],
@@ -241,17 +264,11 @@ impl Acc {
                 continue;
             }
             let e = e / len;
-            self.panel(
-                label,
-                at(a, 0.0),
-                dir(e),
-                dir(-e.perp()),
-                [0.0, len],
-                [bottom, top],
-                &[],
-                [0.0, self.datum],
-                SOLID,
-            );
+            if top - bottom > 1e-9 {
+                let side = [0.0, len, bottom, top];
+                let (quad, uv) = Acc::quad(at(a, 0.0), dir(e), side, [0.0, self.datum]);
+                self.surface(label, &quad, &[], dir(-e.perp()), &uv, SOLID);
+            }
         }
     }
 }

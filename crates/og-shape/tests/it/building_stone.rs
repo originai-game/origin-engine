@@ -6,8 +6,8 @@ use og_core::form::Form;
 use og_core::math::double;
 use og_shape::generators::Mesh;
 use og_shape::generators::building::{
-    Building, Built, FacadePart, FacadeUse, Foundation, Ground, Level, Opening, Roof, RoofKind,
-    Ruin, Sides, Size, Steps, Stonework, Storey, build,
+    Building, Built, FacadePart, FacadeUse, Foundation, Ground, Interior, Level, Opening, Roof,
+    RoofKind, Ruin, Sides, Size, Stairs, Steps, Stonework, Storey, build,
 };
 use og_shape::generators::masonry::Masonry;
 
@@ -269,5 +269,44 @@ fn a_bank_wears_its_texture_evenly_on_a_raised_floor() {
         let b = build(&b).unwrap();
         let out = drawn_out(part(&b, "rubble").unwrap());
         assert!(out < 0.02, "{out} of it with the ground at {low}");
+    }
+}
+
+/// A style rounds and plains what stands there, never where a body is
+/// stopped or walks: a tower's stones, its stairs and its openings.
+#[test]
+fn a_styled_tower_stops_a_body_where_life_s_does() {
+    let styled = Form {
+        roundness: 0.4,
+        simplicity: 0.6,
+        exaggeration: 0.5,
+    };
+    for open in [false, true] {
+        let [life, drawn] = [Form::LIFE, styled].map(|form| {
+            let mut b = tower(4, 9.0, None);
+            b.form = form;
+            b.interior = Some(Interior {
+                rooms: vec![1.0],
+                partition: 0.14,
+                door: 0,
+                loops: 0.0,
+                stairs: Some(Stairs {
+                    room: 0,
+                    width: 1.0,
+                    riser: 0.19,
+                    tread: 0.26,
+                    open,
+                    spiral: None,
+                }),
+                furnish: Vec::new(),
+            });
+            build(&b).unwrap()
+        });
+        assert!(part(&life, "stairs").is_some());
+        assert_eq!(life.collision.positions, drawn.collision.positions);
+        assert_eq!(life.collision.indices, drawn.collision.indices);
+        assert_eq!(life.walkable.positions, drawn.walkable.positions);
+        let count = |b: &Built| part(b, "stone").unwrap().indices.len();
+        assert!(2 * count(&drawn) < count(&life));
     }
 }
