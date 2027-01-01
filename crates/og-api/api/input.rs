@@ -182,7 +182,7 @@ pub struct ActionDesc {
     /// Its action map (og.input.setActionMaps): `gameplay`, `menu`, `vehicle`, or the game's own.
     #[og::default("gameplay")]
     pub actionMap: String,
-    /// What a settings screen and prompts call it (empty: its name).
+    /// What a player reads for it, in a settings screen and a prompt: words, or a key of the string table (empty: its name, which is the code's).
     pub label: String,
     /// The default bindings, in slot order: the player's rebinding replaces a slot, reset brings these back.
     pub bindings: List<InputBinding>,
@@ -458,7 +458,7 @@ pub struct RumbleDesc {
     pub ms: f32,
 }
 
-/// Define (or redefine) a gameplay action. A redefinition keeps the player's bindings while they fit it, and its state while its kind stays. Callable anywhere (GameDesc.start, a system); the map is world state, so snapshots carry it. The UI's actions (confirm, back, tabNext, tabPrev, details, rotate) are defined already, in the `ui` action map, which stays live behind the maps setActionMaps names; redefine one to change its defaults. A player reads its key in `KeyHints`, `Prompt` or `InputGlyph`, which draw the device's in hand, and presses it on touch by the button `Hud` puts under the thumb for it, in the order of definition and named by `label`.
+/// Define (or redefine) a gameplay action. A redefinition keeps the player's bindings while they fit it, and its state while its kind stays. Callable anywhere (GameDesc.start, a system); the map is world state, so snapshots carry it. The UI's actions (confirm, back, tabNext, tabPrev, details, rotate) are defined already, in the `ui` action map, which stays live behind the maps setActionMaps names; redefine one to change its defaults. A player reads its key in `KeyHints`, `Prompt` or `InputGlyph`, which draw the device's in hand, and in a line of words by `<key=jump/>` (`<RichText markup="Press <key=jump/> to jump" />`). A phone has no key: the game draws the button that gives the action there (`TouchButton`, `VirtualJoystick`, or `TouchPrimitive` with no look): `og.input.defineAction(world, { name: "jump", label: "Jump", bindings: [{ control: "Space" }, { control: "pad.a" }] })`.
 #[og::aliases("input action, InputAction, Godot InputMap action, key binding")]
 #[og::returns(
     "Refused, naming the fix, for a binding whose control names none or that does not fit the kind (a stick on a button, a key alone on a two-axis action)."

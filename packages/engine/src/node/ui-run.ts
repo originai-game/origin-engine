@@ -480,7 +480,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const plain: Record<string, string[]> = {};
   /** Each screen's actions a phone's player has no control for, at the phones and tablets inspected. */
   const without: Record<string, string[]> = {};
-  /** The picture each screen is made from (`Skin.designs`); null for one without. */
+  /** The picture each screen is made from (`Skin.designs`), by its own name and, where one is drawn for a breakpoint, `<screen>/<breakpoint>`; null for a screen without. */
   const designs: Record<string, string | null> = {};
   const images: Image[] = [];
   const t0 = performance.now();
@@ -495,6 +495,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       const run = results[vi]!;
       const r = { frame: run.frame, image: run.image };
       designs[screen.name] = run.designs[screen.name] ?? null;
+      const own = `${screen.name}/${bp}`;
+      if (run.designs[own] !== undefined || BREAKPOINTS[bp]!.coarsePointer) designs[own] = run.designs[own] ?? null;
       const cell: UiCell = { screen: screen.name, breakpoint: bp, locale, style: "", layout: "", scale, highContrast };
       const index = cells.length;
       const uiFrame = join("cells", `${index}.uiframe.json`);
@@ -547,15 +549,19 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       const file = join(outDir, `sheet-${screen.name}.png`);
       writeFileSync(file, encodePng(img));
       sheets.push(file);
-      const design = designs[screen.name];
-      const now = mine.map((c) => images[c.index]).find((i) => i);
-      if (!design || !now) continue;
-      const compared = join(outDir, `compare-${screen.name}.png`);
-      try {
-        writeFileSync(compared, encodePng(compare(decodePng(new Uint8Array(readFileSync(resolve(root!, design)))), now)));
-        sheets.push(compared);
-      } catch (e) {
-        process.stderr.write(`${command}: ${design}: ${(e as Error).message}\n`);
+      for (const bp of bps) {
+        // The screen's one picture is of the breakpoint it is looked at first.
+        const own = designs[`${screen.name}/${bp}`];
+        const design = own ?? (bp === bps[0] ? designs[screen.name] : null);
+        const now = mine.filter((c) => c.breakpoint === bp).map((c) => images[c.index]).find((i) => i);
+        if (!design || !now) continue;
+        const compared = join(outDir, `compare-${screen.name}${own ? `-${bp}` : ""}.png`);
+        try {
+          writeFileSync(compared, encodePng(compare(decodePng(new Uint8Array(readFileSync(resolve(root!, design)))), now)));
+          sheets.push(compared);
+        } catch (e) {
+          process.stderr.write(`${command}: ${design}: ${(e as Error).message}\n`);
+        }
       }
     }
     writeFileSync(join(outDir, "index.json"), JSON.stringify({ project: project_, sheets: sheets.map((s) => basename(s)), axes: { screens: screens.map((s) => s.name), breakpoints: bps, locales: locales.map((l) => l || "game"), scales }, cells: cells.map((c) => ({ ...c, locale: c.locale || "game" })) }, null, 1) + "\n");

@@ -41,14 +41,15 @@ function snapUp(n: number, sizes: readonly number[]): number {
   return sorted.find((s) => s >= n) ?? sorted[sorted.length - 1]!;
 }
 
-/** What the kinds painted over the game's own frame, a skin's and an effect's, ask for beside their size, given that image 1 is the caller's (`of`) or not, and that the look is drawn on a pixel grid or not. */
-const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean, grid: boolean) => readonly string[]>>> = {
-  uiScreen: (of) => [
+/** What the kinds painted over the game's own frame, a skin's and an effect's, ask for beside their size, given that image 1 is the caller's (`of`) or not, that the look is drawn on a pixel grid or not, and the aspect asked for. */
+const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean, grid: boolean, aspect: string | undefined) => readonly string[]>>> = {
+  uiScreen: (of, _grid, aspect) => [
     ...(of ? ["Scene: image 1 is a frame of the running game. Keep its scene, camera and light exactly as they are; take away any interface it shows and draw this one over it."] : ["Scene: behind it, a moment of this game as it is played, or the ground of its own where the screen covers the game."]),
     "Content: exactly the elements and the words named above, spelled so, and nothing else.",
     "Design: one idea from this game's world, said by every element: its lettering, its shapes, its colours. It may be an ornate object, cut paper, light on glass, or bare lettering and a few exact lines; whichever it is, all of it is one set, and nobody would take it for another game's or for a web page's cards and thin-lined boxes.",
     "States: what is chosen, recharging, spent or low looks it at a glance.",
     "Layout: every word reads at the size it is played at, nothing overlaps, every piece keeps clear of the screen's edge, and over play the middle stays open.",
+    ...(aspect === "13:6" ? ["Hands: a phone held sideways in two hands. What they press is drawn in the same set as the rest, in the lower corners under the thumbs, each at least an eighth of the picture's height; the pause may stand in an upper corner. No keyboard key is shown."] : []),
   ],
   uiPart: (of, grid) => [
     ...(of ? [`Set: a production sprite for the approved screen or beside the approved piece in image 1: the same materials, ornament, edges and light, ${grid ? "redrawn on its own pixel grid" : "painted at high resolution"}.`] : []),
@@ -288,7 +289,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
         lines.push(`Nine-slice: the corners (${pct(l)} left, ${pct(t)} top, ${pct(r)} right, ${pct(b)} bottom of each cell) keep their size, the edges between them stretch along one axis and the centre both ways: put every ornament in the corners, keep the edges even along their length and the centre plain.`);
         if (uiSpec.states.length > 0) lines.push(`States: one cell each, left to right: ${uiSpec.states.join(", ")}; the same silhouette in each, the hover lighter, the pressed darker and pushed in, the disabled flat and muted, the focused with a clear ring.`);
       }
-      lines.push(...(SKIN_LINES[kind]?.((options.references ?? []).length > 0, pixelArt) ?? []));
+      lines.push(...(SKIN_LINES[kind]?.((options.references ?? []).length > 0, pixelArt, aspect) ?? []));
       if (!uiSpec.generated) lines.push("Rendered: the engine draws this from a viewport of the game's own model; this brief describes the framing and lighting for it.");
       if (kind === "logo") {
         lines.push("Lettering: the game's title, the only text in the image, as one designed mark.");
@@ -417,7 +418,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       lines.push(`Size: ${width} x ${height} pixels${spec ? ` (${spec})` : ""}.`);
     }
     if (kind === "scene") lines.push("Show each of these that this place has, and none that it would not:", ...sceneParts({ ...look, profile }).map((p) => `${p.part}: ${p.show}.`));
-    if (kind === "effect" || mask) lines.push(...SKIN_LINES[kind]!((options.references ?? []).length > 0, pixelArt));
+    if (kind === "effect" || mask) lines.push(...SKIN_LINES[kind]!((options.references ?? []).length > 0, pixelArt, options.aspect));
     if (transparent) {
       lines.push(`Background: fully transparent, nothing outside the ${kind === "icon" ? "icon" : "subject"}.`);
       avoid.push("a background or ground shadow");

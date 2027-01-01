@@ -58,7 +58,7 @@ function audioMain(rest: string[]): number {
 }
 
 /** What follows the picture of a screen or of a piece: the interface built from it. */
-const INTERFACE = `An interface is one set, made for this game: one idea from its world, a face or two for its words, and pieces of its own: the frame of what runs low, the sockets, the plate of a menu's orders, the keys, the page of the settings. The picture of the whole screen (og brief uiScreen), or the first piece you keep, is the --reference of the rest, so that one hand made them all.
+const INTERFACE = `An interface is one set, made for this game: one idea from its world, a face or two for its words, and pieces of its own: the frame of what runs low, the sockets, the plate of a menu's orders, the keys, the page of the settings. The picture of the whole screen (og brief uiScreen) is drawn before any piece: it decides their places and sizes and what has a plate at all, and as the --reference of the rest it makes them one set. For a phone the same moment is drawn again with --aspect 13:6 and that picture as --reference, its elements naming what the thumbs hold: the stick, a button for each action, the pause. The engine draws none of them by itself. The title, the pause menu, the settings and the result each have one too.
 
   og brief uiPart "<piece>" --reference design/hud.png    a painted piece; og process cut trims it
   og api show file:ui-part                                        a piece built of metal, wood, paper or glass, with no image model
@@ -68,6 +68,7 @@ How they are joined. What stands in <> comes from your design: its names, sizes,
 
   // src/skin.ts: a part for each piece, and for each control the screens use
   export const SKIN: Skin = {
+    designs: { playing: "design/hud.png", "playing/phoneLandscape": "design/hud-phone.png" },   // the picture each screen is made from
     theme: { colors: { <role>: "<colour>" } },
     parts: {
       "<piece>": { art: { src: "base/ui/<piece>", size: [<width>, <height>], open: { "<opening>": [<left>, <top>, <right>, <bottom>] } } },   // a picture drawn whole
@@ -75,15 +76,29 @@ How they are joined. What stands in <> comes from your design: its names, sizes,
     },
   };
 
+  // src/main.ts: what the player does; \`label\` is what a prompt and a settings screen call it
+  og.input.defineAction(world, { name: "<action>", label: "<its name to a player>", bindings: [{ control: "<key>" }] });
+
+  // where a line tells the player what to press: the key is named by its action, so it follows a rebind, a gamepad and a phone
+  <RichText markup={t("<hint>")} />                               // "<hint>": "Press <key=<action>/> to <do it>"
+
   // src/ui.tsx: GameDesc.ui; \`screens\` is the game's defineScreenStack
   const Piece = () => <Plate part="<piece>" width={<px>}><Opening name="<opening>"><Progress part="<control>" ... /></Opening></Plate>;
+  // a phone's controls: your pieces, where your drawing has them, each joined to its action. TouchPrimitive.Root is the same with no look
+  const Hands = () => <>
+    <VirtualJoystick action="<move>" part="<ring and knob>" floating class="absolute <place and size>" />
+    <TouchButton action="<action>" part="<button>" label={t("<action>")} class="absolute <place and size>"><Image hidden src="<icon>" /></TouchButton>
+    <TouchPause part="<pause>" label={t("<pause>")} class="absolute <place>" />
+  </>;
   export function mountUi(world: World) {
     setSkin(world, SKIN);
-    mount(world, () => <Hud stack={screens} <place>={Piece} />, {});
+    mount(world, () => <Hud stack={screens} <place>={Piece} touch={Hands} />, {});
   }
 
   og play "show:playing;wait:1;screenshot:hud.png"                 look at it over the running game, and change what does not belong
-  og inspect ui                                                   what still has the engine's plain look
+  og preview ui --screen playing                                  the picture over the game as it is (compare-playing.png): change what differs
+  og preview ui --screen playing --breakpoints phoneLandscape     the phone's picture over the phone
+  og inspect ui                                                   what still has the engine's plain look; with --breakpoints phoneLandscape, the actions a phone has no control for
 
 og api show Skin says how each is done; defineScreenStack, defineSettings and Hud do what is not seen.`;
 
@@ -138,7 +153,7 @@ export function main(argv: string[]): number {
   if (json) console.log(JSON.stringify(brief, null, 2));
   else {
     const params = brief.image ?? brief.model;
-    console.log(`${brief.prompt}\n\n${brief.medium}: ${JSON.stringify(params)}${brief.ui ? `\nui: ${JSON.stringify(brief.ui)}` : ""}\nreferences:${brief.references.map((r) => `\n  ${r.role}: ${r.path}`).join("") || " none"}`);
+    console.log(`${brief.prompt}\n\n${brief.medium}: ${JSON.stringify(params)}${brief.ui ? `\nui: ${JSON.stringify(brief.ui)}` : ""}\nreferences:${brief.references.map((r) => `\n  ${r.role}: ${r.path}`).join("") || (brief.kind === "uiPart" ? " none. The screen this piece belongs to is drawn before it, with og brief uiScreen, and is its --reference." : " none")}`);
     if (brief.kind === "character" && brief.medium === "model") console.log("\nIts import gives it bones and skin weights: file.import({ kind: \"model\", source, skeleton: {} }). A person then plays every humanoid clip; a four-legged animal walks with og.Gait.");
     if (brief.kind === "uiScreen" || brief.kind === "uiPart") console.log(`\n${INTERFACE}`);
     if (brief.scene) console.log(`\nWhat such a picture may hold, and the entries that draw each (og api show <entry>). It is a list to look things up in, not a recipe: the picture says which of it this place has. Go down it with the picture beside you; without an image model, write what each line above says of this place, and go by that:\n\n${sceneText(brief.scene)}`);
