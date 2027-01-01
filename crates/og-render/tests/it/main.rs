@@ -62,6 +62,8 @@ mod surface;
 mod terrain;
 #[path = "../tier.rs"]
 mod tier;
+#[path = "../tone_curves.rs"]
+mod tone_curves;
 #[path = "../ui_paint.rs"]
 mod ui_paint;
 #[path = "../ui_text.rs"]
