@@ -419,6 +419,8 @@ fn distance_constraints(lid: u32, h2: f32, iteration: u32) {
     for (var c = 0u; c < colours; c++) {
         let first = body[table + c * 2u];
         let count = body[table + c * 2u + 1u];
+        // Once a substep is enough for bends, which come last.
+        if iteration > 0u && body[first + 3u] == 2u { break; }
         for (var e = lid; e < count; e += WG) {
             let at = first + e * 4u;
             let a = body[at];
@@ -789,8 +791,11 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
             for (var iter = 0u; iter < body[ITERATIONS]; iter++) {
                 distance_constraints(lid, h2, iter);
                 if kind == GARMENT {
-                    if iter + 1u == body[ITERATIONS] && word(THICKNESS) > 0.0 { self_collide(lid); }
-                    garment_limits(lid, f32(s * sub + k) / total, t);
+                    // The body has the last word: once, after the cloth settles.
+                    if iter + 1u == body[ITERATIONS] {
+                        if word(THICKNESS) > 0.0 { self_collide(lid); }
+                        garment_limits(lid, f32(s * sub + k) / total, t);
+                    }
                 } else {
                     volume(lid, h2);
                     tethers(lid, t);

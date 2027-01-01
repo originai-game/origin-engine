@@ -461,7 +461,18 @@ impl Topology {
         let n = rest.len();
         let kind = kind(surface, body);
         let edges = edges(surface, body, rest, triangles);
-        let (coloured, table) = colour(&edges, n);
+        // A garment's bends come after its edges, in colours of their own: only
+        // a substep's first iteration solves them.
+        let (bends, holds): (Vec<Edge>, Vec<Edge>) =
+            (edges.iter()).partition(|e| kind == 3 && matches!(e.hold, Hold::Bend));
+        let (mut coloured, mut table) = colour(&holds, n);
+        let (bent, bent_table) = colour(&bends, n);
+        table.extend(
+            bent_table
+                .iter()
+                .map(|&(first, count)| (first + coloured.len() as u32, count)),
+        );
+        coloured.extend(bent);
         let mut w = vec![0u32; h::LEN];
         w[h::N] = n as u32;
         w[h::KIND] = kind;
@@ -1144,18 +1155,15 @@ impl VisualPipelines {
         pass.dispatch_workgroups(mesh.topology.points.div_ceil(128), 1, 1);
     }
 
-    /// Records `mesh`'s frame (nothing when it steps no tick).
+    /// Records the frame of every body `due`, in one pass: bodies share no
+    /// buffer they write, so the GPU solves them side by side.
     pub(crate) fn encode(
         &self,
         encoder: &mut crate::Encoder,
-        mesh: &mut VisualMesh,
+        due: &[wgpu::BindGroup],
         garment: bool,
     ) {
-        mesh.pending = false;
-        let Some((_, group)) = &mesh.group else {
-            return;
-        };
-        if mesh.plan.steps == 0 && !mesh.plan.reset && !mesh.shifted {
+        if due.is_empty() {
             return;
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -1167,12 +1175,21 @@ impl VisualPipelines {
         } else {
             self.surface.wait()
         });
-        pass.set_bind_group(0, group, &[]);
-        pass.dispatch_workgroups(1, 1, 1);
+        for group in due {
+            pass.set_bind_group(0, group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
     }
 }
 
 impl VisualMesh {
+    /// What this frame solves it with; nothing when it steps no tick.
+    pub(crate) fn due(&mut self) -> Option<wgpu::BindGroup> {
+        self.pending = false;
+        let (_, group) = self.group.as_ref()?;
+        (self.plan.steps > 0 || self.plan.reset || self.shifted).then(|| group.clone())
+    }
+
     pub(crate) fn bytes(&self) -> u64 {
         self.body.size() + self.state.size() + self.grid.size()
     }

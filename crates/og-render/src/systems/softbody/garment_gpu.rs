@@ -167,6 +167,7 @@ impl Pipelines {
         ordered.sort_unstable_by_key(|(g, _)| g.key);
         cache.retain(|key, _| ordered.binary_search_by_key(key, |(g, _)| g.key).is_ok());
         let mut contacts = Vec::new();
+        let mut due = Vec::new();
         let mut owner = None;
         for &(g, first) in &ordered {
             let expected_rows = REST_FROM + REST_ROWS * g.topology.rest.len() + tail_rows(g);
@@ -202,9 +203,9 @@ impl Pipelines {
             }
             owner = Some(g.key.0);
             let solver = visual.filter(|v| simulate(device, queue, v, mesh, g, scene).is_some());
-            if let Some(v) = solver {
+            if solver.is_some() {
                 let sim = mesh.visual.as_mut().expect("simulated");
-                v.encode(encoder, sim, true);
+                due.extend(sim.due());
                 if g.visual.as_ref().is_some_and(|b| b.thickness > 0.) {
                     contacts.push((g.key, sim.bounds, sim.plan.steps > 0));
                 }
@@ -227,6 +228,9 @@ impl Pipelines {
                 10 * 16,
                 bytemuck::cast_slice(&params),
             );
+        }
+        if let Some(v) = visual {
+            v.encode(encoder, &due, true);
         }
         // Sweep the bounds once. Freeze both sides before any corrections.
         if let Some(v) = visual
