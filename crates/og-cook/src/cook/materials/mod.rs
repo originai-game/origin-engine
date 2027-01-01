@@ -463,7 +463,7 @@ pub(crate) fn prepare(
 
 /// Map generation is a cook input node, never a write into the author's assets.
 pub(crate) fn expand(sources: &mut Vec<super::Source>) {
-    use super::{Source, assets_root, cache, systems::district, texture};
+    use super::{assets_root, cache, systems::district};
     let mut occupied: std::collections::BTreeSet<_> =
         sources.iter().map(|s| s.path.clone()).collect();
     let mut extra = Vec::new();
@@ -536,59 +536,72 @@ pub(crate) fn expand(sources: &mut Vec<super::Source>) {
                 for (i, (file, bytes, usage)) in files.into_iter().enumerate() {
                     occupied.insert(root.join(&file));
                     let rel = format!("{}#map-{i}", s.rel);
-                    use super::source_schemas::world::import::{ImportInput, Texture};
-                    let input = ImportInput::Texture(Texture {
-                        source: format!("assets/{file}"),
-                        usage: Some(usage),
-                        stream: None,
-                        normal: None,
-                        sway: None,
-                        conform: None,
-                        provenance: None,
-                    });
-                    extra.push(Source {
-                        path: root.join(&file),
-                        rel,
-                        kind: &texture::TEXTURE,
-                        settings: super::imports::Settings {
-                            input: Some(std::sync::Arc::new(input)),
-                            files: std::collections::BTreeMap::from([(
-                                format!("assets/{file}"),
-                                bytes.as_slice().into(),
-                            )]),
-                            ..Default::default()
-                        },
-                        bytes,
-                        hash: 0,
-                        gltf: None,
-                        error: None,
-                        encoded: Default::default(),
-                        whole: Default::default(),
-                        model: Default::default(),
-                        video: None,
-                        timeline: None,
-                        strings: None,
-                        table: None,
-                        story: None,
-                        font_pack: None,
-                        fields: Default::default(),
-                        fx: None,
-                        terrains: Default::default(),
-                        navmesh: None,
-                        lightmap: None,
-                        tileset: None,
-                        tilemap: None,
-                        animgraph: None,
-                        flipbook: None,
-                        rig2d: None,
-                        scene: None,
-                        authored_model: None,
-                        conformed: None,
-                        fracture: None,
-                    });
+                    extra.push(texture_source(&root, file, rel, bytes, usage));
                 }
             }
         }
     }
     sources.extend(extra);
+}
+
+/// A colour or data texture the cook makes of `bytes`, as an import of
+/// `assets/<file>` would be.
+fn texture_source(
+    root: &std::path::Path,
+    file: String,
+    rel: String,
+    bytes: Vec<u8>,
+    usage: super::source_schemas::world::import::TextureUsage,
+) -> super::Source {
+    use super::source_schemas::world::import::{ImportInput, Texture};
+    use super::{Source, texture};
+    let input = ImportInput::Texture(Texture {
+        source: format!("assets/{file}"),
+        usage: Some(usage),
+        stream: None,
+        normal: None,
+        sway: None,
+        conform: None,
+        provenance: None,
+    });
+    Source {
+        path: root.join(&file),
+        rel,
+        kind: &texture::TEXTURE,
+        settings: super::imports::Settings {
+            input: Some(std::sync::Arc::new(input)),
+            files: std::collections::BTreeMap::from([(
+                format!("assets/{file}"),
+                bytes.as_slice().into(),
+            )]),
+            ..Default::default()
+        },
+        bytes,
+        hash: 0,
+        gltf: None,
+        error: None,
+        encoded: Default::default(),
+        whole: Default::default(),
+        model: Default::default(),
+        video: None,
+        timeline: None,
+        strings: None,
+        table: None,
+        story: None,
+        font_pack: None,
+        fields: Default::default(),
+        fx: None,
+        terrains: Default::default(),
+        navmesh: None,
+        lightmap: None,
+        tileset: None,
+        tilemap: None,
+        animgraph: None,
+        flipbook: None,
+        rig2d: None,
+        scene: None,
+        authored_model: None,
+        conformed: None,
+        fracture: None,
+    }
 }
