@@ -75,6 +75,9 @@ How they are joined. What stands in <> comes from your design: its names, sizes,
     },
   };
 
+  // src/main.ts: what the player does; \`label\` is what a prompt and a button under the thumb call it
+  og.input.defineAction(world, { name: "<action>", label: "<its name to a player>", bindings: [{ control: "<key>" }] });
+
   // src/ui.tsx: GameDesc.ui; \`screens\` is the game's defineScreenStack
   const Piece = () => <Plate part="<piece>" width={<px>}><Opening name="<opening>"><Progress part="<control>" ... /></Opening></Plate>;
   export function mountUi(world: World) {
