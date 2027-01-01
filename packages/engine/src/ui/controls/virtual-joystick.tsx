@@ -47,13 +47,13 @@ export interface VirtualJoystickProps {
   floating?: boolean | undefined;
   /** Disables the touch zone and clears any active semantic input. */
   disabled?: boolean | undefined;
-  /** Preset diameter token (`"sm"`, `"md"`, `"lg"`). Overridable via `class`. */
+  /** Its diameter: `sm` 96 px, `md` 128 (the default), `lg` 160, with a knob of 40, 48 or 56. A size in `class` replaces the control's, one in the piece `knob` the knob's. */
   size?: VirtualJoystickSize | undefined;
   /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
   /** Accessible label. A button without custom children also draws this text, defaulting to the action name. */
   label?: string | undefined;
-  /** The skin's part it is drawn with (default `stick`, `touch-button` for a button): its class and frame are the ring, its piece `whole` the control, `knob` what the thumb drags and `label` a button's words. `ring` and `knob` may be pictures. */
+  /** The skin's part it is drawn with (default `stick`, `touch-button` for a button): its class and frame are the ring, its piece `whole` the control, `knob` what the thumb drags and `label` a button's words. `ring` and `knob` may be pictures. The ring fills the control; one with a size of its own stands in its middle, where the knob, the icon and the words are. */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the outer touch zone container. */
   class?: string | undefined;
@@ -86,7 +86,7 @@ export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
       feedback={look().feedback}
       class={`group/part relative flex items-center justify-center rounded-full pointer-events-auto select-none ${kind() === "button" ? "active:scale-95 transition duration-100" : ""} ${look().piece("whole")} ${RING_SIZE[size()]} ${props.class ?? ""}`}
     >
-      <View frame={look().frame} class={`absolute inset-0 pointer-events-none ${look().class}`}>
+      <View frame={look().frame} class={`absolute inset-0 m-auto pointer-events-none ${look().class}`}>
         <StateFrames look={look()} />
       </View>
       <Show when={look().image("ring")}>
@@ -122,7 +122,7 @@ function useCompactTouch() {
 /** @internal A touch button's agent id; an axis's two say which way they go. */
 export const touchId = (action: string, value?: number) => `touch-${action}${value === undefined ? "" : value < 0 ? "-less" : "-more"}`;
 
-/** An input action held by a thumb. The play screen's stand in the `touch` of `Hud`. Its `part` is the game's own, made with the rest of the skin: a `ring` picture or a class for its ground, an `active:` or `group-active/part:` look for the press, its icon or its word as children. */
+/** An input action held by a thumb. The play screen's stand in the `touch` of `Hud`. It is 80 px across, 56 on a phone (under 600 px wide or 480 high), unless `class` gives a size; its icon or word stands in its middle. Its `part` is the game's own, made with the rest of the skin: a `ring` picture or a class for its ground, an `active:` or `group-active/part:` look for the press, its icon or its word as children. */
 export function TouchButton(props: Pick<VirtualJoystickProps, "action" | "label" | "children" | "class" | "aim" | "part" | "value">): UiChild {
   const small = useCompactTouch();
   return (
@@ -136,7 +136,7 @@ export function TouchButton(props: Pick<VirtualJoystickProps, "action" | "label"
 export interface TouchPauseProps {
   /** Accessible name in the player's language. */
   label: string;
-  /** The skin's part it is drawn with (default `touch-pause`): as a touch button's, with `bar` for each of its two bars. */
+  /** The skin's part it is drawn with (default `touch-pause`): as a touch button's (a `ring` picture or a class for its ground, which fills it), with `bar` for each of its two bars. */
   part?: string | undefined;
   /** Position in the game's HUD, inline by default. */
   class?: string | undefined;
@@ -147,6 +147,7 @@ export interface TouchPauseProps {
 /**
  * Place once in the HUD of the screen named by `defineScreenStack`'s `pause.from`.
  * When touch is the last device used, the button drives `session.pause` like Escape or Start.
+ * It is 56 px across unless `class` gives a size, with its two bars in its middle.
  * `<TouchPause class="absolute top-4 end-4" label={t("game.pause")} />`
  */
 export function TouchPause(props: TouchPauseProps): UiChild {
