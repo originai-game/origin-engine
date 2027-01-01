@@ -27,7 +27,8 @@ struct GiParams {
   blend: vec4<f32>,
   // x: the frame, y: the small emitters' list (gi_scene.rs), z: its first estimator word, w: local lights in the frame.
   misc: vec4<u32>,
-  // x: the entry's first visibility tile (gi_blend.wgsl).
+  // x: the entry's first visibility tile (gi_blend.wgsl), y: 1 while an
+  // instance is in no shadow map yet.
   tiles: vec4<u32>,
 };
 
@@ -313,7 +314,9 @@ fn gi_sky(d: vec3<f32>) -> vec3<f32> {
 // transmit; a missing proxy must never erase a real shadow.
 fn gi_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, n_dot_l: f32, q: vec3<f32>) -> vec3f {
   let c = cascade_index(p);
-  if (c < CASCADES) {
+  // What fades in is traced whole, and casts into no map until half of it
+  // shows: a hall just loaded took the sun through its roof.
+  if (c < CASCADES && gi_params[gi_slice].tiles.y == 0u) {
     let at = cascade_at(c, p, n, n_dot_l);
     if (at.inside) {
       let open = shadow_read(cascade_rect(c), at.uv, at.depth);
@@ -407,6 +410,18 @@ fn gi_glows(o: vec3f, d: vec3f, seed: u32) -> vec3f {
   return light * (sum / weight);
 }
 
+// The sky's light on a surface at `q` (off it along its normal `n`) the probes
+// say nothing of: one ray about `n`, by the cosine, tells whether it stands
+// open. A wall under the ground past their reach took the whole day.
+fn gi_open_air(q: vec3f, n: vec3f, seed: u32) -> vec3f {
+  let a = pcg(seed ^ 0x85ebca6bu);
+  let z = f32(a & 0xffffffu) * (2.0 / 16777216.0) - 1.0;
+  let turn = f32(pcg(a) & 0xffffffu) * (2.0 * PI / 16777216.0);
+  let r = sqrt(max(1.0 - z * z, 0.0));
+  let d = safe_normalize(n + vec3f(r * cos(turn), r * sin(turn), z), n);
+  return sky_irradiance(n) * frame.params.x * gi_trace(q, d, gi_params[gi_slice].trace.w, true).visibility;
+}
+
 // The light leaving the surface hit at `p` (unit world normal `n`), `t`
 // along `d`, back along it: its albedo times what reaches it, plus its emission.
 fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color: vec3f, seed: u32) -> vec3<f32> {
@@ -438,11 +453,11 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color
   // than all of it so the feedback converges (Wicked's 0.95); past the
   // probes, the environment's.
   let bounce = gi_gather(p, n, -d, t, true);
-  let env = sky_irradiance(n) * frame.params.x;
   // Artistic gain can brighten the first bounce but must not amplify
   // the previous frame recursively in a white enclosure.
   let feedback = 0.95 / max(1.0, gi_params[gi_slice].trace.z);
-  let indirect = mix(env, gi_eval(bounce, n) * feedback, bounce.w);
+  var indirect = gi_eval(bounce, n) * (feedback * bounce.w);
+  if (bounce.w < 1.0) { indirect += gi_open_air(q, n, seed) * (1.0 - bounce.w); }
   let rest = luma(direct / PI + albedo * indirect);
   // Resampled Importance Sampling (RIS) over up to 8 candidate local lights
   // weighted by unshadowed contribution, tracing at most one shadow ray for

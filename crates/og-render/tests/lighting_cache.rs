@@ -1034,8 +1034,9 @@ fn a_bulb_lights_the_ground_evenly_at_every_spacing() {
 }
 
 /// A room captured from a street away is drawn again once the camera's
-/// irradiance field lights it, once, and in that light: the open sky's, which
-/// stood in for it, is not left on the walls.
+/// irradiance field lights it, once, and in that light: it holds what the room
+/// does once its light has settled, and none of the open sky's, which stood in
+/// for it.
 #[test]
 #[ignore = "requires GPU"]
 fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
@@ -1075,37 +1076,40 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
             }
             let room = &scene.lighting.reflection_probes[0];
             assert!(renderer.room_ready(room, scene), "no capture to show");
-            (renderer.room_captures(), renderer.room_keeps(room, scene))
+            let (_, levels) = (renderer.read_reflection_probe(room.id))
+                .expect("a capture")
+                .expect("read back");
+            let rough = levels.last().expect("levels");
+            let light = rough.iter().sum::<f32>() / rough.len() as f32;
+            let keeps = renderer.room_keeps(room, scene);
+            (renderer.room_captures(), keeps, light)
         };
-        let (before, keeps) = stand(&mut scene, from, 4);
+        let (before, keeps, _) = stand(&mut scene, from, 4);
         assert!(!keeps, "a capture not in the room's light is kept");
         let inside = Vec3::new(0.0, 1.6, 2.0);
-        let (settled, keeps) = stand(&mut scene, inside, 300);
+        let (settled, keeps, light) = stand(&mut scene, inside, 300);
         assert!(keeps, "a capture in the room's light is not kept");
         assert_eq!(
             stand(&mut scene, inside, 300).0,
             settled,
             "it is drawn again at rest"
         );
-        let (_, levels) = (renderer.read_reflection_probe(1))
-            .expect("a capture")
-            .expect("read back");
-        let rough = levels.last().expect("levels");
-        let light = rough.iter().sum::<f32>() / rough.len() as f32;
-        (settled - before, light)
+        // The same room captured for the first time now.
+        scene.lighting.reflection_probes[0].id = 2;
+        (settled - before, light, stand(&mut scene, inside, 40).2)
     };
-    let (again, afar) = captured(Vec3::new(0.0, 1.6, 400.0));
-    assert_eq!(again, 1, "captures once inside");
-    let (_, near) = captured(Vec3::new(0.0, 1.6, 2.0));
-    assert!(
-        (afar - near).abs() <= 0.1 * near.max(1e-4),
-        "{afar} captured from afar, {near} from inside"
-    );
+    for from in [400.0, 2.0] {
+        let (again, light, late) = captured(Vec3::new(0.0, 1.6, from));
+        assert_eq!(again, 1, "captures once inside, from {from}");
+        assert!(
+            (light - late).abs() <= 0.1 * late,
+            "{light} captured from {from}, {late} once settled"
+        );
+    }
 }
 
-/// A closed hall longer than the probes reach from one end: once they light
-/// all of it, its reflections keep none of the open sky that stood in for its
-/// far end.
+/// A closed hall longer than the probes reach from one end: its reflections
+/// hold none of the open sky, seen from there or once they light all of it.
 #[test]
 #[ignore = "requires GPU"]
 fn a_dark_hall_walked_into_keeps_no_sky_in_its_reflections() {
@@ -1161,10 +1165,137 @@ fn a_dark_hall_walked_into_keeps_no_sky_in_its_reflections() {
             .expect("read back");
         levels[0].iter().copied().fold(0.0, f32::max)
     };
-    let sky = captured(&[-23.0]);
-    let walked = captured(&[-23.0, 0.0]);
-    assert!(sky > 0.02, "{sky}: the field reaches the hall's far end");
-    assert!(walked < 0.1 * sky, "{walked} is left of the sky's {sky}");
+    for stands in [&[-23.0][..], &[-23.0, 0.0]] {
+        let sky = captured(stands);
+        println!("a dark hall from {stands:?}: {sky}");
+        assert!(sky < 0.002, "{sky} of the sky, from {stands:?}");
+    }
+}
+
+/// A sealed passage longer than the probes reach: what they do not hold of it
+/// is no open ground, neither to their rays nor to a room's reflections.
+#[test]
+#[ignore = "requires GPU"]
+fn a_passage_past_the_probes_brings_no_sky_into_a_room() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.lighting.environment.background = Background::Color(Vec3::splat(16.0));
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.gi = Some(og_render::GlobalIllumination {
+        spacing: 0.5,
+        ..Default::default()
+    });
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+    let wall = scene.add_material(Material {
+        base_color: [0.5, 0.5, 0.5, 1.0],
+        ..Default::default()
+    });
+    // From 4 m behind the eye to 96 m before it.
+    for (at, size) in [
+        (Vec3::new(46.0, -0.5, 0.0), Vec3::new(102.0, 1.0, 10.0)),
+        (Vec3::new(46.0, 4.5, 0.0), Vec3::new(102.0, 1.0, 10.0)),
+        (Vec3::new(96.5, 2.0, 0.0), Vec3::new(1.0, 6.0, 10.0)),
+        (Vec3::new(-4.5, 2.0, 0.0), Vec3::new(1.0, 6.0, 10.0)),
+        (Vec3::new(46.0, 2.0, 4.5), Vec3::new(102.0, 6.0, 1.0)),
+        (Vec3::new(46.0, 2.0, -4.5), Vec3::new(102.0, 6.0, 1.0)),
+    ] {
+        let at = Mat4::from_translation(at) * Mat4::from_scale(size);
+        scene.add_instance(slab, wall, at);
+    }
+    let mut room = ReflectionProbe::new(1, Vec3::Y * 2.0, Vec3::new(8.0, 4.0, 8.0));
+    room.resolution = 64;
+    scene.lighting.reflection_probes.push(room);
+    scene.frame.camera.position = Vec3::new(0.0, 1.6, 0.0);
+    scene.frame.camera.target = Vec3::new(1.0, 1.6, 0.0);
+    for _ in 0..400 {
+        scene.frame.tick += 1;
+        renderer
+            .render(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+    }
+    let room = &scene.lighting.reflection_probes[0];
+    assert!(
+        renderer.room_keeps(room, &scene),
+        "the probes hold the room"
+    );
+    let (_, levels) = (renderer.read_reflection_probe(1))
+        .expect("a capture")
+        .expect("read back");
+    let brightest = levels[0].iter().copied().fold(0.0, f32::max);
+    let mean = levels[0].iter().sum::<f32>() / levels[0].len() as f32;
+    println!("past the probes: brightest {brightest}, mean {mean}");
+    assert!(brightest < 0.01, "{brightest} of a sky of 16");
+}
+
+/// A sealed hall by day, however it came to stand there: its reflections keep
+/// none of the sky, nor of the sun.
+#[test]
+#[ignore = "requires GPU"]
+fn a_hall_that_comes_by_day_keeps_none_of_it_in_its_reflections() {
+    // `before`: the frames of an empty world first; `fade`: those the hall
+    // fades in for.
+    let kept = |sky: Background, sun: f32, before: usize, fade: usize| {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 128,
+            height: 128,
+            ..Default::default()
+        })
+        .expect("renderer");
+        let mut scene = RenderScene::new();
+        scene.lighting.environment.background = sky;
+        scene.lighting.light.intensity = sun;
+        scene.look.post.gi = Some(og_render::GlobalIllumination {
+            spacing: 1.0,
+            ..Default::default()
+        });
+        scene.frame.camera.position = Vec3::new(-4.0, 1.6, 0.0);
+        scene.frame.camera.target = Vec3::new(4.0, 1.6, 0.0);
+        let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+        let wall = scene.add_material(Material {
+            base_color: [0.6, 0.6, 0.6, 1.0],
+            ..Default::default()
+        });
+        for frame in 0..before + 300 {
+            if frame == before {
+                for (at, size) in [
+                    (Vec3::new(0.0, -0.5, 0.0), Vec3::new(14.0, 1.0, 10.0)),
+                    (Vec3::new(0.0, 4.5, 0.0), Vec3::new(14.0, 1.0, 10.0)),
+                    (Vec3::new(6.5, 2.0, 0.0), Vec3::new(1.0, 6.0, 10.0)),
+                    (Vec3::new(-6.5, 2.0, 0.0), Vec3::new(1.0, 6.0, 10.0)),
+                    (Vec3::new(0.0, 2.0, 4.5), Vec3::new(14.0, 6.0, 1.0)),
+                    (Vec3::new(0.0, 2.0, -4.5), Vec3::new(14.0, 6.0, 1.0)),
+                ] {
+                    let at = Mat4::from_translation(at) * Mat4::from_scale(size);
+                    scene.add_instance(slab, wall, at);
+                }
+                let mut room = ReflectionProbe::new(1, Vec3::Y * 2.0, Vec3::new(12.0, 4.0, 8.0));
+                room.resolution = 32;
+                scene.lighting.reflection_probes.push(room);
+            }
+            for i in &mut scene.objects.instances {
+                let shown = (frame - before + 1) as f32 / (fade + 1) as f32;
+                i.fx.reveal = shown.min(1.0);
+            }
+            scene.frame.tick += 1;
+            renderer
+                .render(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        let (_, levels) = (renderer.read_reflection_probe(1))
+            .expect("a capture")
+            .expect("read back");
+        levels[0].iter().copied().fold(0.0, f32::max)
+    };
+    let sky = Background::Color(Vec3::splat(16.0));
+    let left = kept(sky, 0.0, 40, 0);
+    assert!(left < 0.02, "after an empty world: {left}");
+    let left = kept(Background::Color(Vec3::ZERO), 50.0, 0, 24);
+    assert!(left < 0.1, "fading in under the sun: {left}");
 }
 
 /// In play a room's capture is spread, a face a frame and one room at a time,
