@@ -41,6 +41,8 @@ pub const ATLAS_TEXELS: u32 = ATLAS_TILES * ATLAS_TILE;
 const NEAR_TEMPLATES: usize = 12;
 const FAR_TEMPLATES: usize = 3;
 const OWN_TILE: usize = 15;
+/// Its column and row.
+pub(super) const OWN_AT: [u32; 2] = [OWN_TILE as u32 % ATLAS_TILES, OWN_TILE as u32 / ATLAS_TILES];
 /// How much of a limb a near card stands for (m), however many small
 /// leaves grow along it.
 const RUN: f64 = 0.35;
@@ -309,10 +311,7 @@ pub(super) fn cards(
 pub(super) fn own_tile(cut: Option<&Cut>, atlas: &mut [u8]) -> [f32; 4] {
     let tile = ATLAS_TILE as usize;
     let side = ATLAS_TEXELS as usize;
-    let (col, row) = (
-        OWN_TILE % ATLAS_TILES as usize,
-        OWN_TILE / ATLAS_TILES as usize,
-    );
+    let [col, row] = OWN_AT.map(|k| k as usize);
     for y in 0..tile {
         for x in 0..tile {
             let at = ((row * tile + y) * side + col * tile + x) * 4;

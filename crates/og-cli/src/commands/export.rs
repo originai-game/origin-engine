@@ -399,6 +399,7 @@ pub fn to_glb(
             || surface.iris_radius > 0.0
             || surface.min_width > 0.0
             || surface.car_paint > 0.0
+            || surface.leaf_depth
             || surface.window_rooms > 0
         {
             j["extras"]["ogMaterial"] = json!({
@@ -409,6 +410,7 @@ pub fn to_glb(
                 "irisDepth": surface.iris_depth,
                 "minWidth": surface.min_width,
                 "carPaint": surface.car_paint,
+                "leafDepth": surface.leaf_depth,
                 "windowRooms": surface.window_rooms,
             });
         }

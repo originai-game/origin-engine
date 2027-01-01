@@ -670,6 +670,8 @@ row!(
         iris_depth: f32,
         min_width: f32,
         car_paint: f32,
+        /// 1: the roughness map's red is a leaf's optical thickness.
+        leaf_depth: u32,
         /// `extras.ogMaterial.detailNormalTexture`: a fine normal map laid
         /// over the material's own, its strength and its repeats over one
         /// of that one's.

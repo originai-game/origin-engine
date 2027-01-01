@@ -23,6 +23,8 @@ pub(super) enum Slot {
     Normal,
     /// Occlusion, roughness and metalness.
     Finish,
+    /// A leaf's optical thickness and roughness.
+    Leaf,
 }
 
 /// What the plant writes into the model being built.
@@ -62,7 +64,7 @@ pub(super) fn cook(
     (canopy, form): (Canopy, og_core::form::Form),
     mut out: Out<'_>,
 ) -> Result<(serde_json::Value, usize), String> {
-    let (desc, look) = super::plant_input::plant(p, models)?;
+    let (desc, look) = super::plant_input::plant(p, models, form)?;
     let mut desc = plant::individual(&desc, individual).plant;
     desc.canopy = canopy;
     desc.form = form;
@@ -210,6 +212,18 @@ pub(super) fn cook(
         }
         (m, _) => (m, None),
     };
+    // How thick they are, vein by vein, on the material the plant makes.
+    if let (None, Some(m)) = (&look.leaf, full_leaf)
+        && let Some((side, texels)) = plant::leaf_finish(&desc, grown.atlas.is_some())
+    {
+        out.materials[m]["pbrMetallicRoughness"]["roughnessFactor"] = 1.0.into();
+        out.materials[m]["extras"]["ogMaterial"] = serde_json::json!({ "leafDepth": true });
+        out.embedded.push(Embedded {
+            view: png(out.bin, &texels, [side; 2], "leaf finish")?,
+            material: m,
+            slot: Slot::Leaf,
+        });
+    }
     // The masses: solid, one side, no light through them.
     let masses = leafy(LeafKind::Masses).then(|| {
         out.materials.push(serde_json::json!({"name":format!("{name} canopy"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.85}}));

@@ -244,3 +244,33 @@ fn a_walls_levels_shade_the_way_the_full_mesh_does() {
         }
     }
 }
+
+/// A broad leaf told of no thickness lets its veins through as it does the
+/// rest of it, and seen against the light is one flat colour.
+#[test]
+fn a_broad_leafs_veins_let_less_light_through() {
+    let root = crate::temp::TempDir::new("leaf-veins");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(
+        root.join("content/tree.ts"),
+        "import {file} from '@origingame/engine/author';export default file.model({kind:'geometry',desc:{items:[
+            {name:'tree',input:{kind:'plant',desc:{levels:1,variants:1,leaves:{count:6}}}}]}});",
+    )
+    .unwrap();
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let model = bundle.load_model("base/tree").unwrap();
+    let leaf = model.materials.iter().find(|m| m.leaf()).expect("a leaf");
+    assert!(leaf.surface.leaf_depth);
+    let map = leaf.metallic_roughness_texture.expect("its thickness");
+    let map = bundle.load_texture(&model.textures[map].id).unwrap();
+    let texels = map.to_texture_data().unwrap().rgba;
+    let depth = || texels.as_chunks::<4>().0.iter().map(|t| t[0]);
+    assert!(depth().max() > depth().min().map(|d| 4 * d.max(10)));
+}

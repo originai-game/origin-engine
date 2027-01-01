@@ -48,7 +48,7 @@ pub use herbs::{Herbs, herb_cards};
 pub use individuals::{Individual, individual};
 pub use kinds::{Kind, PlantLook};
 pub use outline::leaf_margin;
-pub use textures::{bark_texture, botanical_maps, leaf_texture};
+pub use textures::{bark_texture, botanical_maps, leaf_finish, leaf_texture};
 pub use wood::{BARK_TILE, moss_tint};
 
 use crate::generators::Mesh;

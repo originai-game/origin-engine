@@ -177,16 +177,55 @@ pub fn leaf_texture(p: &Plant) -> Option<(u32, Vec<u8>)> {
     let lv = p.leaves.as_ref().filter(|_| p.leaf_mesh.is_none())?;
     match lv.shape {
         LeafShape::Tuft => Some((TUFT_TEXELS, tuft_texture())),
-        LeafShape::Blade => Some((LEAF_TEXELS, blade_texture(&lv.outline, lv.width))),
+        LeafShape::Blade => Some((LEAF_TEXELS, blade_textures(&lv.outline, lv.width).0)),
         LeafShape::Shoot => Some((LEAF_TEXELS, Sprig::new(lv).rgba)),
         LeafShape::Needles => None,
     }
 }
 
+/// How thick a plant's broad leaves are and how rough, over what
+/// [`leaf_texture`] covers or, with `atlas`, the cards' atlas: its side and
+/// RGBA8 texels, red the optical thickness (the veins pass the least light)
+/// and green the roughness. `None` for leaves of another shape.
+pub fn leaf_finish(p: &Plant, atlas: bool) -> Option<(u32, Vec<u8>)> {
+    let broad = |l: &&Leaves| l.shape == LeafShape::Blade && p.leaf_mesh.is_none();
+    // Petals read one spot of the leaves' texture: a vein's.
+    let lv = p
+        .leaves
+        .as_ref()
+        .filter(broad)
+        .filter(|_| p.flowers.is_none())?;
+    let own = blade_textures(&lv.outline, lv.width).1;
+    if !atlas {
+        return Some((LEAF_TEXELS, own));
+    }
+    // Half the atlas's size: a card's leaves are a mean leaf.
+    let (side, tile) = (super::ATLAS_TEXELS / 2, super::ATLAS_TILE / 2);
+    let mut out = [unorm(LAMINA), unorm(LEAF_ROUGH), 0, 255].repeat((side * side) as usize);
+    let [x0, y0] = super::clusters::OWN_AT.map(|k| k * tile);
+    for y in 0..tile {
+        for x in 0..tile {
+            let to = 4 * ((y + y0) * side + x + x0) as usize;
+            for k in 0..2 {
+                let at = |i: u32, j: u32| {
+                    u32::from(own[(4 * ((2 * y + j) * LEAF_TEXELS + 2 * x + i)) as usize + k])
+                };
+                out[to + k] = ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8;
+            }
+        }
+    }
+    Some((side, out))
+}
+
+/// A leaf's optical thickness between its veins, and its roughness there.
+const LAMINA: f64 = 0.06;
+const LEAF_ROUGH: f64 = 0.74;
+
 /// [`VARIANTS`]² broad leaves, each cut by its own [`Outline`] and veined
-/// to its lobes or teeth. Colour runs on outside the cut for filtering at a
-/// distance; the midrib is opaque and near white from stem to tip.
-fn blade_texture(o: &LeafOutline, width: f64) -> Vec<u8> {
+/// to its lobes or teeth, and their thickness and roughness ([`leaf_finish`]).
+/// Colour runs on outside the cut for filtering at a distance; the midrib is
+/// opaque and near white from stem to tip.
+fn blade_textures(o: &LeafOutline, width: f64) -> (Vec<u8>, Vec<u8>) {
     let (n, cell) = (LEAF_TEXELS, LEAF_TEXELS / VARIANTS);
     let shapes: Vec<Outline> = (0..VARIANTS * VARIANTS)
         .map(|v| Outline::new(o, width, v))
@@ -197,6 +236,7 @@ fn blade_texture(o: &LeafOutline, width: f64) -> Vec<u8> {
         t => t,
     });
     let mut rgba = Vec::with_capacity((n * n * 4) as usize);
+    let mut finish = Vec::with_capacity((n * n * 4) as usize);
     for y in 0..n {
         for x in 0..n {
             let v = y / cell * VARIANTS + x / cell;
@@ -218,12 +258,26 @@ fn blade_texture(o: &LeafOutline, width: f64) -> Vec<u8> {
             );
             let rib = (1.0 - r / (0.035 - 0.025 * t.clamp(0.0, 1.0))).max(0.0);
             let side = (1.0 - vein).max(0.0) * (1.0 - r).max(0.0);
-            let shade = 0.95 - 0.12 * r.min(1.0) + 0.05 * rib + 0.09 * side;
+            // Its tissue is uneven, darker and drier towards its margin.
+            let noise = |seed: u32, k: f64| {
+                let at = [(u + 3.0 * f64::from(v)) * width * k, t * k].map(|c| c as f32);
+                f64::from(og_core::noise::perlin2(seed, at[0], at[1]))
+            };
+            let uneven = 0.6 * noise(81, 5.0) + 0.4 * noise(82, 17.0);
+            let margin = (-shape.inside(across, t) / 0.05 + 1.0).clamp(0.0, 1.0);
+            let shade = 0.87 + 0.16 * uneven - 0.1 * margin + 0.2 * rib.max(side);
             let c = unorm(srgb(shade.min(1.0)));
             rgba.extend([c, c, c, cover(shape.inside(across, t), f64::from(cell))]);
+            let depth = LAMINA * (1.0 + uneven) + (0.62 * rib).max(0.42 * side) + 0.1 * margin;
+            finish.extend([
+                unorm(depth),
+                unorm(LEAF_ROUGH + 0.12 * rib.max(side)),
+                0,
+                255,
+            ]);
         }
     }
-    rgba
+    (rgba, finish)
 }
 
 /// A pine branchlet's needles for [`super::LeafShape::Tuft`] cards, as

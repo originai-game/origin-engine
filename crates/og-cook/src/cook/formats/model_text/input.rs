@@ -127,7 +127,8 @@ impl Prepared {
         let Some(input) = self.plant() else {
             return Ok(Vec::new());
         };
-        let (p, _) = super::plant_input::plant(input, &|id, node| self.operand(id, node))?;
+        let (p, _) =
+            super::plant_input::plant(input, &|id, node| self.operand(id, node), self.form)?;
         Ok((0..input.individuals())
             .map(|at| og_shape::generators::plant::individual(&p, at))
             .collect())

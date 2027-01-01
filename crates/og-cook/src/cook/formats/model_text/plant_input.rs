@@ -45,6 +45,7 @@ fn outline(d: &input::LeafOutline, o: LeafOutline) -> LeafOutline {
 pub(super) fn plant(
     d: &input::Plant,
     models: &geometry::Models<'_>,
+    form: og_core::form::Form,
 ) -> Result<(Plant, Look), String> {
     let (mut p, mut look) = match &d.kind {
         Some(kind) => {
@@ -65,6 +66,7 @@ pub(super) fn plant(
                 input::PlantKind::Tulip => Kind::Tulip,
             }
             .plant();
+            let l = l.styled(form);
             let e = og_render_data::foliage::LeafSeason::EVERGREEN;
             (
                 p,

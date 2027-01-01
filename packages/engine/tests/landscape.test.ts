@@ -339,6 +339,16 @@ test("a plant's images load as they are, its leaves saying how many pictures the
   expect(loaded).toEqual([true, true, true, true, true]);
 });
 
+test("broad leaves say how thick they are, vein by vein, few or many", () => {
+  for (const count of [6, 60]) {
+    const { finish, leaves } = must(og.procgen.plant({ levels: 1, leaves: { count } })).textures;
+    const depth = finish!.rgba.filter((_, i) => i % 4 === 0);
+    expect([finish!.kind, leaves!.width % finish!.width]).toEqual(["linear", 0]);
+    expect(Math.max(...depth)).toBeGreaterThan(4 * Math.min(...depth));
+  }
+  expect(must(og.procgen.plant({ kind: "pine", levels: 1 })).textures.finish).toBeNull();
+});
+
 test("a plant's leaves are cut to the outline it is given, which only a blade takes", () => {
   const leaves = (outline: object) => must(og.procgen.plant({ levels: 1, leaves: { count: 6, outline } })).textures.leaves!;
   const held = (outline: object) => {

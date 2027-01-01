@@ -385,6 +385,10 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
             .then(|| plant::leaf_texture(&spec))
             .flatten(),
     };
+    if !spec.botanical && leaves.is_some() {
+        finish =
+            plant::leaf_finish(&spec, pictures > 1).map(|(side, rgba)| image(side, rgba, Linear));
+    }
     let leaves = leaves.map(|(side, rgba)| wire::PlantImage {
         cutout: pictures,
         ..image(side, rgba, Color)

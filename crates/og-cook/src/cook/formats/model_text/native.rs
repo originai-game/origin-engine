@@ -462,6 +462,7 @@ pub(crate) fn build(
             match e.slot {
                 Slot::Colour => m["pbrMetallicRoughness"]["baseColorTexture"] = texture,
                 Slot::Normal => m["normalTexture"] = texture,
+                Slot::Leaf => m["pbrMetallicRoughness"]["metallicRoughnessTexture"] = texture,
                 Slot::Finish => {
                     m["pbrMetallicRoughness"]["metallicRoughnessTexture"] = texture.clone();
                     m["occlusionTexture"] = texture;

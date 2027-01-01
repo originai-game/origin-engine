@@ -9,6 +9,7 @@ use super::desc::{
 };
 
 use glam::DVec3;
+use og_core::form::Form;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -49,6 +50,24 @@ impl Default for PlantLook {
             autumn_color: None,
             autumn_color2: None,
             season_shift: 0.0,
+        }
+    }
+}
+
+impl PlantLook {
+    /// As a style's `form` has it: leaves that turn are fuller of light and
+    /// of colour, as `Plant::styled` makes their summer's.
+    pub fn styled(self, form: Form) -> Self {
+        let by = form.simplicity as f32;
+        if self.season <= 0.0 {
+            return self;
+        }
+        let tone = |c: [f32; 3]| c.map(|v| (v * (1.0 + 0.6 * by)).min(1.0));
+        PlantLook {
+            translucency: self.translucency + (1.0 - self.translucency) * by,
+            autumn_color: self.autumn_color.map(tone),
+            autumn_color2: self.autumn_color2.map(tone),
+            ..self
         }
     }
 }
@@ -159,6 +178,12 @@ impl Kind {
             season_shift,
             ..PlantLook::default()
         };
+        // A leathery leaf passes a good deal less of the light than it sends
+        // back, a thin one about half as much again.
+        let passing = |translucency, look: PlantLook| PlantLook {
+            translucency,
+            ..look
+        };
         match self {
             Kind::Oak => {
                 let mut p = base(
@@ -199,7 +224,10 @@ impl Kind {
                 p.crown.competition = 0.5;
                 (
                     p,
-                    deciduous(10.0, Some(([0.3, 0.12, 0.025], [0.18, 0.07, 0.02]))),
+                    passing(
+                        0.38,
+                        deciduous(10.0, Some(([0.25, 0.09, 0.016], [0.15, 0.055, 0.014]))),
+                    ),
                 )
             }
             Kind::Birch => {
@@ -242,7 +270,10 @@ impl Kind {
                 });
                 (
                     p,
-                    deciduous(-5.0, Some(([0.5, 0.36, 0.03], [0.42, 0.24, 0.02]))),
+                    passing(
+                        0.55,
+                        deciduous(-5.0, Some(([0.5, 0.36, 0.03], [0.42, 0.24, 0.02]))),
+                    ),
                 )
             }
             Kind::Willow => {
@@ -278,7 +309,10 @@ impl Kind {
                 });
                 (
                     p,
-                    deciduous(-10.0, Some(([0.42, 0.36, 0.06], [0.3, 0.26, 0.05]))),
+                    passing(
+                        0.55,
+                        deciduous(-10.0, Some(([0.42, 0.36, 0.06], [0.3, 0.26, 0.05]))),
+                    ),
                 )
             }
             Kind::Pine => {

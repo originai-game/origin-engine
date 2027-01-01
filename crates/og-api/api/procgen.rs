@@ -4352,7 +4352,7 @@ pub struct PlantLeavesDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub colorVariation: f32,
-    /// How much light the leaves let through from behind (0..1), returned as PlantMeshResult.translucency for the leaves' material (StandardMaterialDesc.foliage.translucency). Measured thin leaves pass what 0.9 to 1 gives; leathery leaves and needles pass less.
+    /// How much light the leaves let through from behind (0..1), returned as PlantMeshResult.translucency for the leaves' material (StandardMaterialDesc.foliage.translucency). Measured thin leaves pass what 0.9 to 1 gives; leathery leaves and needles pass less: an oak's here are 0.38, a birch's 0.55.
     #[og::default(0.9)]
     #[og::min(0)]
     #[og::max(1)]
@@ -4581,7 +4581,7 @@ pub struct PlantImage {
 pub struct PlantTextures {
     /// Tangent-space microrelief of botanical blades and petals, red to the right and green up the image as in glTF and og.StandardMaterial, so towards the tip. Linear normalMap; flat on cluster cards.
     pub leafNormal: Option<PlantImage>,
-    /// Linear roughnessMap for botanical leaves: red optical thickness, green roughness. Enable foliage.thicknessFromRoughness and use roughness 1.
+    /// Linear roughnessMap for botanical leaves and for a flowerless plant's broad leaves: red optical thickness, its veins the thickest, green roughness. Enable foliage.thicknessFromRoughness and use roughness 1.
     pub finish: Option<PlantImage>,
     /// The bark's colour (sRGB, opaque), for the wood's map.
     pub bark: PlantImage,

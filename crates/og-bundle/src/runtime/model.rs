@@ -1059,6 +1059,7 @@ impl CookedModel {
                     iris_depth: m.iris_depth,
                     min_width: m.min_width,
                     car_paint: m.car_paint,
+                    leaf_depth: m.leaf_depth != 0,
                     window_rooms: m.window_rooms,
                     thickness: None,
                 },
