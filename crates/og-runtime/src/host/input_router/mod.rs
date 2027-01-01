@@ -12,14 +12,15 @@
 pub mod focus;
 pub mod zones;
 
-pub use focus::FocusRouter;
+pub use focus::{FocusRouter, PointerOwner};
 pub use zones::TouchZoneRouter;
 
 use og_ecs::World;
 use og_input::frame::InputFrame;
 use og_input::{
     A11yAction, ActionFeed, Gamepad, InjectedInput, Input, InputCaptureMask, InputLayer,
-    InputSink as OgInputSink, InputSurface, Pointers, SimInputDelta, TextInput, quantize_subtick,
+    InputSink as OgInputSink, InputSurface, PointerAction, PointerButton, Pointers, SimInputDelta,
+    TextInput, quantize_subtick,
 };
 use og_ui_model::{UiInputSnapshot, UiZoneFeedback};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -39,6 +40,11 @@ pub struct HostInputRouter {
     /// simulation `World` state.
     ui_input: Input,
     ui_pointers: Pointers,
+    /// The pointer whose press `ui_input` holds, and whether it came down on
+    /// the interface: a press, a drag and a scroll are one pointer's.
+    lead: Option<(u32, bool)>,
+    /// Pointer events the interface has yet to read.
+    ui_later: Vec<(InjectedInput, PointerOwner)>,
     ui_text: Vec<TextInput>,
     ui_a11y: Vec<A11yAction>,
 }
@@ -65,15 +71,17 @@ impl HostInputRouter {
     /// [`UiInputSnapshot`], mirroring presentation input for `og-ui` and
     /// returning `true` when the event should also enter simulation `World`.
     pub fn route_and_mirror(&mut self, event: &InjectedInput, _subtick_q15: i16) -> bool {
-        let decision = self.focus.route_event(&self.snapshot, event);
+        let decision = self
+            .focus
+            .route_event(&self.snapshot, event, self.surface.is_coarse());
         self.capture_mask.insert(decision.capture_mask);
         if decision.forward_to_ui {
-            self.mirror_ui(event);
+            self.mirror_ui(event, decision.owner);
         }
         decision.forward_to_sim
     }
 
-    fn mirror_ui(&mut self, event: &InjectedInput) {
+    fn mirror_ui(&mut self, event: &InjectedInput, owner: PointerOwner) {
         match event {
             InjectedInput::Text { text, composing } => {
                 self.ui_text.extend(TextInput::split(text, *composing));
@@ -97,11 +105,10 @@ impl HostInputRouter {
                     });
                 }
             }
-            InjectedInput::Pointer { id, .. } => {
+            InjectedInput::Pointer { .. } => {
                 let _ = self.ui_pointers.apply(event);
-                if *id == 0 {
-                    let _ = self.ui_input.apply(event);
-                }
+                self.ui_later.push((event.clone(), owner));
+                self.lead_ui();
             }
             InjectedInput::Key { .. } | InjectedInput::Wheel { .. } => {
                 let _ = self.ui_input.apply(event);
@@ -109,6 +116,57 @@ impl HostInputRouter {
             InjectedInput::Gamepad(_)
             | InjectedInput::PointerLock { .. }
             | InjectedInput::Intent { .. } => {}
+        }
+    }
+
+    /// Gives `ui_input`, which has one pointer, the events of the finger the
+    /// interface follows: the one that came down on it, else the last to come
+    /// down where no touch control is. A finger on a touch control presses
+    /// nothing else.
+    fn lead_ui(&mut self) {
+        let mut later = std::mem::take(&mut self.ui_later).into_iter();
+        while let Some((mut event, owner)) = later.next() {
+            let InjectedInput::Pointer {
+                id, action, button, ..
+            } = &mut event
+            else {
+                continue;
+            };
+            let press = *button != PointerButton::None
+                && matches!(action, PointerAction::Down | PointerAction::Click);
+            let on_ui = owner == PointerOwner::Ui;
+            if press
+                && owner != PointerOwner::TouchZone
+                && self.lead.is_none_or(|(l, held)| l != *id && !held)
+            {
+                // A tick says one press or one release: a press that follows
+                // a release waits for the next.
+                let input = &mut self.ui_input;
+                if (input.buttons_released | input.buttons_release_next) & button.bit() != 0 {
+                    self.ui_later.push((event, owner));
+                    self.ui_later.extend(later);
+                    return;
+                }
+                // The finger it followed lets go unheard.
+                if self.lead.is_some() {
+                    input.buttons = 0;
+                }
+                self.lead = Some((*id, on_ui));
+            }
+            if self.lead.is_some_and(|(l, _)| l == *id) {
+                *id = 0;
+                let _ = self.ui_input.apply(&event);
+                if self.ui_input.buttons & !self.ui_input.buttons_release_next == 0 {
+                    self.lead = None;
+                }
+            } else if self.lead.is_none()
+                && *id == 0
+                && (owner != PointerOwner::TouchZone || !self.surface.is_coarse())
+            {
+                // A mouse hovers on, whatever it holds.
+                (*action, *button) = (PointerAction::Move, PointerButton::None);
+                let _ = self.ui_input.apply(&event);
+            }
         }
     }
 
@@ -121,7 +179,10 @@ impl HostInputRouter {
             &self.snapshot.touch_zones,
             &self.ui_pointers,
             self.surface,
-            |x, y| focus::hit_capture_region(&self.snapshot, x, y).is_some(),
+            |id, start| {
+                self.focus
+                    .zone_of(&self.snapshot, id, start, self.surface.is_coarse())
+            },
         );
         self.last_feedback = feedback;
         SimInputDelta {
@@ -156,6 +217,7 @@ impl HostInputRouter {
     pub fn end_tick(&mut self) {
         let _ = self.ui_input.end_tick();
         let _ = self.ui_pointers.end_tick();
+        self.lead_ui();
         self.ui_text.clear();
         self.ui_a11y.clear();
         self.capture_mask = InputCaptureMask::NONE;
@@ -212,5 +274,192 @@ impl og_probe::InputSink for RuntimeInputSink {
 
     fn accepted(&self) -> u32 {
         OgInputSink::accepted(&self.layer) + self.trapped_accepted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_ui_model::{Rect, UiCaptureRegion, UiTouchZone, UiZoneKind, hash_action_name};
+
+    use PointerAction::{Down, Move, Up};
+
+    const STICK: [f32; 2] = [60.0, 300.0];
+    const CAMERA: [f32; 2] = [500.0, 200.0];
+    const TAKE: [f32; 2] = [620.0, 60.0];
+    const LEAVE: [f32; 2] = [720.0, 60.0];
+    /// Drawn over the ring of the stick.
+    const DRINK: [f32; 2] = [120.0, 300.0];
+    const NOTHING: [f32; 2] = [300.0, 40.0];
+
+    fn zone(action: &str, kind: UiZoneKind, rect: Rect) -> UiTouchZone {
+        UiTouchZone {
+            node_id: hash_action_name(action) as u32,
+            action_hash: hash_action_name(action),
+            aim_action_hash: 0,
+            player: 0,
+            action: action.into(),
+            aim_action: "".into(),
+            kind,
+            rect,
+            dead_zone: 0.0,
+            reach: 0.0,
+            value: 1.0,
+            floating: false,
+            synthetic_input: None,
+        }
+    }
+
+    fn button(at: [f32; 2], zones_below: usize) -> UiCaptureRegion {
+        UiCaptureRegion {
+            node_id: 1000,
+            rect: [at[0] - 30.0, at[1] - 20.0, 60.0, 40.0],
+            clip: [0.0, 0.0, 844.0, 390.0],
+            inv_xf: UiCaptureRegion::IDENTITY_INV_XF,
+            zones_below,
+            ..UiCaptureRegion::default()
+        }
+    }
+
+    /// A phone: a camera drag over the right half, a stick, and buttons.
+    fn phone() -> HostInputRouter {
+        let mut router = HostInputRouter::default();
+        router.set_surface(InputSurface::Coarse);
+        router.update_snapshot(UiInputSnapshot {
+            touch_zones: vec![
+                zone(
+                    "look",
+                    UiZoneKind::Look,
+                    Rect::new(422.0, 0.0, 422.0, 390.0),
+                ),
+                zone(
+                    "move",
+                    UiZoneKind::Stick,
+                    Rect::new(10.0, 230.0, 140.0, 140.0),
+                ),
+            ],
+            capture_regions: vec![button(TAKE, 2), button(LEAVE, 2), button(DRINK, 2)],
+            ..UiInputSnapshot::default()
+        });
+        router
+    }
+
+    /// What the interface and the game read of one tick: pressed, held and
+    /// released at a point, and the actions touch controls give.
+    #[derive(Debug, PartialEq)]
+    struct Read {
+        edges: (bool, bool, bool),
+        at: [f32; 2],
+        zones: Vec<u64>,
+    }
+
+    fn tick(router: &mut HostInputRouter, events: &[(u32, PointerAction, [f32; 2])]) -> Read {
+        for &(id, action, [x, y]) in events {
+            let button = if action == Move {
+                PointerButton::None
+            } else {
+                PointerButton::Left
+            };
+            router.route_and_mirror(
+                &InjectedInput::Pointer {
+                    id,
+                    action,
+                    x,
+                    y,
+                    button,
+                    movement_x: 0.0,
+                    movement_y: 0.0,
+                    subtick_q15: 0,
+                },
+                0,
+            );
+        }
+        let zones = router.resolve_pre_tick().virtual_actions;
+        let frame = router.build_ui_frame(None, Vec::new());
+        router.end_tick();
+        Read {
+            edges: (frame.pressed, frame.down, frame.released),
+            at: frame.pointer.to_array(),
+            zones: zones.iter().map(|a| a.action_hash).collect(),
+        }
+    }
+
+    const PRESS: (bool, bool, bool) = (true, true, false);
+    const HOLD: (bool, bool, bool) = (false, true, false);
+    const LIFT: (bool, bool, bool) = (false, false, true);
+    const STILL: (bool, bool, bool) = (false, false, false);
+
+    #[test]
+    fn while_a_thumb_holds_the_stick_or_the_camera_another_finger_presses_buttons() {
+        for (held, action) in [(STICK, "move"), (CAMERA, "look")] {
+            for (thumb, finger) in [(0, 1), (1, 0), (2, 4)] {
+                let mut router = phone();
+                let zones = vec![hash_action_name(action)];
+                assert_eq!(tick(&mut router, &[(thumb, Down, held)]).zones, zones);
+                let read = tick(&mut router, &[(finger, Down, TAKE)]);
+                assert_eq!((read.edges, read.at, &read.zones), (PRESS, TAKE, &zones));
+                // The thumb moves on and the press stays where it is.
+                let on = [held[0] + 9.0, held[1]];
+                let read = tick(&mut router, &[(thumb, Move, on)]);
+                assert_eq!((read.edges, read.at, &read.zones), (HOLD, TAKE, &zones));
+                let read = tick(&mut router, &[(finger, Move, NOTHING)]);
+                assert_eq!((read.edges, read.at), (HOLD, NOTHING));
+                let read = tick(&mut router, &[(finger, Up, NOTHING)]);
+                assert_eq!((read.edges, read.at, &read.zones), (LIFT, NOTHING, &zones));
+            }
+        }
+    }
+
+    #[test]
+    fn a_finger_on_a_stick_presses_nothing_and_one_on_a_button_over_it_moves_nothing() {
+        for id in [0, 1] {
+            let mut router = phone();
+            let read = tick(&mut router, &[(id, Down, STICK)]);
+            assert_eq!(read.edges, STILL);
+            // Its drag crosses a button, and lets go on it.
+            assert_eq!(tick(&mut router, &[(id, Move, DRINK)]).edges, STILL);
+            assert_eq!(tick(&mut router, &[(id, Up, DRINK)]).edges, STILL);
+            let read = tick(&mut router, &[(id, Down, DRINK)]);
+            assert_eq!((read.edges, read.zones), (PRESS, vec![]));
+        }
+    }
+
+    #[test]
+    fn a_menu_that_opens_under_a_held_thumb_is_pressed_by_another_finger() {
+        let mut router = phone();
+        tick(&mut router, &[(0, Down, STICK)]);
+        router.update_snapshot(UiInputSnapshot {
+            has_modal: true,
+            capture_regions: vec![button(TAKE, 0), button(STICK, 0)],
+            ..UiInputSnapshot::default()
+        });
+        assert_eq!(tick(&mut router, &[(1, Down, TAKE)]).edges, PRESS);
+        assert_eq!(tick(&mut router, &[(0, Up, STICK)]).edges, HOLD);
+        assert_eq!(tick(&mut router, &[(1, Up, TAKE)]).edges, LIFT);
+        // And by the thumb itself, once it comes down anew.
+        assert_eq!(tick(&mut router, &[(0, Down, STICK)]).edges, PRESS);
+    }
+
+    #[test]
+    fn a_finger_on_the_world_gives_way_to_one_on_a_button_and_is_not_heard_lifting() {
+        let mut router = phone();
+        assert_eq!(tick(&mut router, &[(0, Down, NOTHING)]).edges, PRESS);
+        let read = tick(&mut router, &[(1, Down, TAKE)]);
+        assert_eq!((read.edges, read.at), (PRESS, TAKE));
+        let read = tick(&mut router, &[(0, Up, NOTHING)]);
+        assert_eq!((read.edges, read.at), (HOLD, TAKE));
+        assert_eq!(tick(&mut router, &[(1, Up, TAKE)]).edges, LIFT);
+    }
+
+    #[test]
+    fn a_press_as_another_finger_lifts_waits_a_tick_so_both_are_heard() {
+        let mut router = phone();
+        tick(&mut router, &[(0, Down, TAKE)]);
+        let read = tick(&mut router, &[(0, Up, TAKE), (1, Down, LEAVE)]);
+        assert_eq!((read.edges, read.at), (LIFT, TAKE));
+        let read = tick(&mut router, &[]);
+        assert_eq!((read.edges, read.at), (PRESS, LEAVE));
+        let read = tick(&mut router, &[(1, Up, LEAVE)]);
+        assert_eq!((read.edges, read.at), (LIFT, LEAVE));
     }
 }

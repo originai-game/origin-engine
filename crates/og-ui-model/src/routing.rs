@@ -239,6 +239,9 @@ pub struct UiCaptureRegion {
     pub corner_shape: u8,
     /// Spotlight cutouts pass pointers through to the world underneath.
     pub is_spotlight_hole: bool,
+    /// How many of [`UiInputSnapshot::touch_zones`] are painted under it: the
+    /// first ones, as they come back to front.
+    pub zones_below: usize,
 }
 
 impl UiCaptureRegion {
@@ -383,6 +386,7 @@ mod tests {
             radius: [20.0; 4],
             corner_shape: 0,
             is_spotlight_hole: false,
+            zones_below: 0,
         };
         assert!(region.contains(60.0, 40.0));
         // Extreme corner is rounded off by radius=20.
@@ -402,6 +406,7 @@ mod tests {
             radius: [0.0; 4],
             corner_shape,
             is_spotlight_hole: false,
+            zones_below: 0,
         };
         // Diamond (shape 8): center hits, extreme corner misses.
         let diamond = make(8);
@@ -435,6 +440,7 @@ mod tests {
             radius: [0.0; 4],
             corner_shape: 0,
             is_spotlight_hole: false,
+            zones_below: 0,
         };
         assert!(proj.contains(200.0, 50.0));
         // Without projective division (lx=200) this would have been outside [0..100].

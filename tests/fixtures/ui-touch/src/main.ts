@@ -2,9 +2,9 @@
 // tests/*.og.ts: what its HUD puts under the thumb unasked, and how screens
 // laid out for a monitor stand on a small one.
 import { defineResource, defineSystem, f32, og, u32, type InputBinding } from "@origingame/engine";
-import { mountUi, mode, screens } from "./ui.tsx";
+import { lit, mountUi, mode, screens } from "./ui.tsx";
 
-const Count = defineResource("Count", { strike: u32(0), guard: u32(0), turned: f32(0) });
+const Count = defineResource("Count", { strike: u32(0), guard: u32(0), turned: f32(0), moved: f32(0) });
 
 const Fight = defineSystem("Fight", { reads: [], access: { resourcesWrite: [Count] } }, (_q, _t, world) => {
   const count = world.resource(Count);
@@ -12,6 +12,7 @@ const Fight = defineSystem("Fight", { reads: [], access: { resourcesWrite: [Coun
   if (og.input.isActionJustPressed(world, "strike")) count.value.strike += 1;
   if (og.input.isActionJustPressed(world, "guard")) count.value.guard += 1;
   count.value.turned += Math.abs(og.input.action(world, "view")?.value ?? 0);
+  count.value.moved += Math.abs(og.input.action(world, "rig.move")?.value ?? 0);
 });
 
 export default og.game({
@@ -52,6 +53,6 @@ export default og.game({
   ui: mountUi,
   facts(world) {
     const count = world.resource(Count);
-    return { strike: count.ok ? count.value.strike : 0, guard: count.ok ? count.value.guard : 0, turned: count.ok ? count.value.turned : 0, gas: og.input.action(world, "gas")?.value ?? 0, steer: og.input.action(world, "steer")?.value ?? 0, gaze: og.input.action(world, "gaze")?.value ?? 0, screen: screens.top(world) };
+    return { strike: count.ok ? count.value.strike : 0, guard: count.ok ? count.value.guard : 0, turned: count.ok ? count.value.turned : 0, moved: count.ok ? count.value.moved : 0, lit: og.ui.scope(world, "ui-touch", { session: true }).get(lit(world)), gas: og.input.action(world, "gas")?.value ?? 0, steer: og.input.action(world, "steer")?.value ?? 0, gaze: og.input.action(world, "gaze")?.value ?? 0, screen: screens.top(world) };
   },
 });

@@ -1,8 +1,10 @@
 //! Focus trapping (`<Input>`/`<Chat>`), modal capture, and HUD SDF pointer
 //! ownership at the host boundary.
 
+use super::zones::claim;
+use og_core::glam::Vec2;
 use og_input::{InjectedInput, InputCaptureMask, KeyAction, PointerAction, PointerButton};
-use og_ui_model::{UiInputSnapshot, UiZoneKind};
+use og_ui_model::{UiCaptureRegion, UiInputSnapshot, UiZoneKind};
 use std::collections::BTreeMap;
 
 /// Exclusive owner of a pointer ID from down to up.
@@ -14,11 +16,15 @@ pub enum PointerOwner {
     Ui = 1,
     TouchZone = 2,
     World = 3,
+    /// A camera's drag, over which nothing is drawn.
+    Look = 4,
 }
 
 /// Per-event routing decision returned by [`FocusRouter::route_event`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RouteDecision {
+    /// Whose a pointer event is.
+    pub owner: PointerOwner,
     /// Whether this event enters the deterministic simulation `World` (`og.Input`).
     pub forward_to_sim: bool,
     /// Whether this event enters the presentation UI input mirror.
@@ -35,24 +41,29 @@ pub struct FocusRouter {
 }
 
 impl FocusRouter {
-    /// Routes one incoming raw host event against `snapshot`.
+    /// Routes one incoming raw host event against `snapshot`, pointer 0 being
+    /// a finger on a `coarse` surface.
     pub fn route_event(
         &mut self,
         snapshot: &UiInputSnapshot,
         event: &InjectedInput,
+        coarse: bool,
     ) -> RouteDecision {
         match event {
             InjectedInput::Intent { .. } => RouteDecision {
+                owner: PointerOwner::Unassigned,
                 forward_to_sim: true,
                 forward_to_ui: false,
                 capture_mask: InputCaptureMask::NONE,
             },
             InjectedInput::Text { .. } | InjectedInput::A11y { .. } => RouteDecision {
+                owner: PointerOwner::Unassigned,
                 forward_to_sim: true,
                 forward_to_ui: true,
                 capture_mask: InputCaptureMask::NONE,
             },
             InjectedInput::Gamepad(_) | InjectedInput::PointerLock { .. } => RouteDecision {
+                owner: PointerOwner::Unassigned,
                 forward_to_sim: true,
                 forward_to_ui: true,
                 capture_mask: InputCaptureMask::NONE,
@@ -60,12 +71,14 @@ impl FocusRouter {
             InjectedInput::Key { action, .. } => {
                 if snapshot.text_input_focused && *action != KeyAction::Up {
                     RouteDecision {
+                        owner: PointerOwner::Unassigned,
                         forward_to_sim: false,
                         forward_to_ui: true,
                         capture_mask: InputCaptureMask::KEYBOARD,
                     }
                 } else {
                     RouteDecision {
+                        owner: PointerOwner::Unassigned,
                         forward_to_sim: true,
                         forward_to_ui: true,
                         capture_mask: InputCaptureMask::NONE,
@@ -75,6 +88,7 @@ impl FocusRouter {
             InjectedInput::Wheel { x, y, .. } => {
                 let captured = snapshot.has_modal || hit_capture_region(snapshot, *x, *y).is_some();
                 RouteDecision {
+                    owner: PointerOwner::Unassigned,
                     forward_to_sim: !captured,
                     forward_to_ui: true,
                     capture_mask: if captured {
@@ -91,69 +105,28 @@ impl FocusRouter {
                 button,
                 id,
                 ..
-            } => self.route_pointer(snapshot, *action, *x, *y, *button, *id),
-        }
-    }
-
-    fn route_pointer(
-        &mut self,
-        snapshot: &UiInputSnapshot,
-        action: PointerAction,
-        x: f32,
-        y: f32,
-        button: PointerButton,
-        id: u32,
-    ) -> RouteDecision {
-        match action {
-            PointerAction::Down | PointerAction::Click if button != PointerButton::None => {
-                let owner = if snapshot.has_modal {
-                    (PointerOwner::Ui, 0)
-                } else if let Some(zone_node) = hit_touch_zone(snapshot, x, y) {
-                    (PointerOwner::TouchZone, zone_node)
-                } else if let Some(ui_node) = hit_capture_region(snapshot, x, y) {
-                    (PointerOwner::Ui, ui_node)
+            } => {
+                let press = *button != PointerButton::None
+                    && matches!(action, PointerAction::Down | PointerAction::Click);
+                let owner = if press {
+                    let owner = owner_at(snapshot, Vec2::new(*x, *y), coarse || *id != 0);
+                    if *action == PointerAction::Down {
+                        self.pointer_owners.insert(*id, owner);
+                    }
+                    Some(owner)
+                } else if *action == PointerAction::Up {
+                    self.pointer_owners.remove(id)
                 } else {
-                    (PointerOwner::World, 0)
+                    self.pointer_owners.get(id).copied()
                 };
-                if action == PointerAction::Down {
-                    self.pointer_owners.insert(id, owner);
-                }
-                let captured = matches!(owner.0, PointerOwner::Ui | PointerOwner::TouchZone);
-                RouteDecision {
-                    forward_to_sim: !captured,
-                    forward_to_ui: true,
-                    capture_mask: if captured {
-                        InputCaptureMask::POINTER
-                    } else {
-                        InputCaptureMask::NONE
-                    },
-                }
-            }
-            PointerAction::Move | PointerAction::Down | PointerAction::Click => {
-                let existing = self.pointer_owners.get(&id).map(|(o, _)| *o);
-                let captured = match existing {
-                    Some(PointerOwner::Ui | PointerOwner::TouchZone) => true,
-                    Some(PointerOwner::World) => false,
-                    _ => snapshot.has_modal,
+                let owner = owner.map_or(PointerOwner::Unassigned, |(o, _)| o);
+                let captured = match owner {
+                    PointerOwner::Unassigned => snapshot.has_modal,
+                    PointerOwner::World => false,
+                    PointerOwner::Ui | PointerOwner::TouchZone | PointerOwner::Look => true,
                 };
                 RouteDecision {
-                    forward_to_sim: !captured,
-                    forward_to_ui: true,
-                    capture_mask: if captured {
-                        InputCaptureMask::POINTER
-                    } else {
-                        InputCaptureMask::NONE
-                    },
-                }
-            }
-            PointerAction::Up => {
-                let prev = self.pointer_owners.remove(&id).map(|(o, _)| o);
-                let captured = match prev {
-                    Some(PointerOwner::Ui | PointerOwner::TouchZone) => true,
-                    Some(PointerOwner::World) => false,
-                    _ => snapshot.has_modal,
-                };
-                RouteDecision {
+                    owner,
                     forward_to_sim: !captured,
                     forward_to_ui: true,
                     capture_mask: if captured {
@@ -165,24 +138,56 @@ impl FocusRouter {
             }
         }
     }
+
+    /// The touch control held pointer `id` has, by its place in `snapshot`'s
+    /// zones: the one it came down on for as long as that shows, none for a
+    /// pointer that came down on the interface.
+    pub fn zone_of(
+        &self,
+        snapshot: &UiInputSnapshot,
+        id: u32,
+        start: Vec2,
+        coarse: bool,
+    ) -> Option<usize> {
+        let node = match self.pointer_owners.get(&id) {
+            Some((PointerOwner::Ui, _)) => return None,
+            Some(&(PointerOwner::TouchZone | PointerOwner::Look, node)) => Some(node),
+            _ => None,
+        };
+        node.and_then(|n| snapshot.touch_zones.iter().position(|z| z.node_id == n))
+            .or_else(|| claim(snapshot, start, coarse || id != 0))
+    }
 }
 
-fn hit_touch_zone(snapshot: &UiInputSnapshot, x: f32, y: f32) -> Option<u32> {
-    snapshot
-        .touch_zones
-        .iter()
-        .rev()
-        .find(|z| z.kind != UiZoneKind::Cancel && z.contains(x, y))
-        .map(|z| z.node_id)
+/// Whose a pointer that comes down at `at` is, and on which node.
+fn owner_at(snapshot: &UiInputSnapshot, at: Vec2, finger: bool) -> (PointerOwner, u32) {
+    if let Some(k) = claim(snapshot, at, finger) {
+        let zone = &snapshot.touch_zones[k];
+        let owner = match zone.kind {
+            UiZoneKind::Look => PointerOwner::Look,
+            _ => PointerOwner::TouchZone,
+        };
+        (owner, zone.node_id)
+    } else if snapshot.has_modal {
+        (PointerOwner::Ui, 0)
+    } else if let Some(region) = hit_capture_region(snapshot, at.x, at.y) {
+        (PointerOwner::Ui, region.node_id)
+    } else {
+        (PointerOwner::World, 0)
+    }
 }
 
-pub(super) fn hit_capture_region(snapshot: &UiInputSnapshot, x: f32, y: f32) -> Option<u32> {
+pub(super) fn hit_capture_region(
+    snapshot: &UiInputSnapshot,
+    x: f32,
+    y: f32,
+) -> Option<&UiCaptureRegion> {
     for region in &snapshot.capture_regions {
         if region.contains(x, y) {
             return if region.is_spotlight_hole {
                 None
             } else {
-                Some(region.node_id)
+                Some(region)
             };
         }
     }
@@ -193,7 +198,7 @@ pub(super) fn hit_capture_region(snapshot: &UiInputSnapshot, x: f32, y: f32) -> 
 mod tests {
     use super::*;
     use og_input::Modifiers;
-    use og_ui_model::{UiCaptureRegion, UiLayer};
+    use og_ui_model::UiLayer;
 
     #[test]
     fn focused_text_input_traps_keys_from_simulation_but_lets_keyup_release() {
@@ -214,12 +219,12 @@ mod tests {
             modifiers: Modifiers::default(),
             subtick_q15: 0,
         };
-        let d1 = focus.route_event(&snap, &down);
+        let d1 = focus.route_event(&snap, &down, true);
         assert!(!d1.forward_to_sim);
         assert!(d1.forward_to_ui);
         assert!(d1.capture_mask.contains(InputCaptureMask::KEYBOARD));
 
-        let d2 = focus.route_event(&snap, &up);
+        let d2 = focus.route_event(&snap, &up, true);
         assert!(d2.forward_to_sim);
         assert!(d2.forward_to_ui);
     }
@@ -237,6 +242,7 @@ mod tests {
                 radius: [0.0; 4],
                 corner_shape: 0,
                 is_spotlight_hole: false,
+                zones_below: 0,
             }],
             ..UiInputSnapshot::default()
         };
@@ -272,9 +278,9 @@ mod tests {
             movement_y: 0.0,
             subtick_q15: 0,
         };
-        assert!(!focus.route_event(&snap, &hud_down).forward_to_sim);
-        assert!(!focus.route_event(&snap, &hud_drag_out).forward_to_sim);
-        assert!(!focus.route_event(&snap, &hud_up).forward_to_sim);
+        assert!(!focus.route_event(&snap, &hud_down, true).forward_to_sim);
+        assert!(!focus.route_event(&snap, &hud_drag_out, true).forward_to_sim);
+        assert!(!focus.route_event(&snap, &hud_up, true).forward_to_sim);
 
         // Click on empty canvas passes straight to simulation.
         let world_down = InjectedInput::Pointer {
@@ -287,6 +293,6 @@ mod tests {
             movement_y: 0.0,
             subtick_q15: 0,
         };
-        assert!(focus.route_event(&snap, &world_down).forward_to_sim);
+        assert!(focus.route_event(&snap, &world_down, true).forward_to_sim);
     }
 }

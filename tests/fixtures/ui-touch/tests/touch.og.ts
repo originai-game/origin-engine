@@ -51,6 +51,43 @@ test("a phone has the controls the game drew and no others, and a control over t
   expect(buttons(run.json<Dump>("chosen.json"))).toEqual(["horn"]);
 });
 
+test("with a thumb on the stick or turning the camera, another finger presses a button, the pause and a menu entry", async () => {
+  await runPlaytest({
+    size: "844x390",
+    commands: timeline([
+      [0.1, "touch:1:down:420,60"],
+      [0.2, "touch:1:up:420,60"],
+      [0.5, "touch_move_to:stick"],
+      [0.5, "touch_start"],
+      [0.6, "touch_move:96,250"],
+      [0.7, "expect:state:moved>0"],
+      [0.8, "touch:1:down:lamp"],
+      [0.9, "expect:state:lit==0"],
+      [1.0, "touch:1:up:lamp"],
+      [1.1, "expect:state:lit==1"],
+      // Slid off before it lifts, it presses nothing.
+      [1.2, "touch:1:down:lamp"],
+      [1.3, "touch:1:move:420,60"],
+      [1.4, "touch:1:up:420,60"],
+      [1.5, "expect:state:lit==1"],
+      // The other way round: the button's finger came down first on the glass.
+      [1.6, "touch_end"],
+      [1.7, "touch:1:down:700,120"],
+      [1.8, "touch:1:move:720,120"],
+      [1.9, "touch:2:down:lamp"],
+      [2.0, "touch:2:up:lamp"],
+      [2.1, "expect:state:lit==2"],
+      [2.2, "touch:2:down:touch-pause"],
+      [2.3, "touch:2:up:804,40"],
+      [2.5, "expect:state:screen==paused"],
+      [3.0, "touch:2:down:resume"],
+      [3.1, "touch:2:up:resume"],
+      [3.4, "expect:state:screen==playing"],
+      [3.5, "quit"],
+    ]),
+  });
+});
+
 test("a car is driven by the thumbs, on the pair the game placed, and a bar too wide for a hand is whole in it", async () => {
   const run = await runPlaytest({ size: "390x844", commands: timeline([
     [0.1, "hud:dash"],
