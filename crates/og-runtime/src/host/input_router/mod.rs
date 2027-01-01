@@ -451,6 +451,108 @@ mod tests {
         assert_eq!(tick(&mut router, &[(1, Up, TAKE)]).edges, LIFT);
     }
 
+    /// A HUD with no ground of its own: a slider's track 10 high, 200 wide at
+    /// (100, 100), or a button as small, over a camera's drag when `look`.
+    fn bare_hud(hears: og_api::wire::UiEventKind, look: bool) -> UiInputSnapshot {
+        use og_api::wire::{
+            UiCreateOp, UiHostTag, UiInsertOp, UiListenOp, UiOp, UiPropOp, UiTextOp,
+        };
+        let mut tree = og_ui::tree::Tree::new();
+        tree.resize(844.0, 390.0);
+        let (classes, _) = og_ui::classes::Classes::new(None).unwrap();
+        tree.set_resolver(Box::new(og_ui::classes::ClassesResolver::new(
+            classes,
+            og_ui::classes::Env {
+                window: [844.0, 390.0],
+                ..Default::default()
+            },
+        )));
+        let mut ops = Vec::new();
+        for (id, class) in [
+            (1, "absolute inset-0"),
+            (2, "absolute left-[100px] top-[100px] w-[200px] h-[10px]"),
+        ] {
+            let (tag, text) = (UiHostTag::View, class.into());
+            ops.extend([
+                UiOp::Create(UiCreateOp { id, tag }),
+                UiOp::SetClass(UiTextOp { id, text }),
+                UiOp::Insert(UiInsertOp {
+                    parent: 0,
+                    child: id,
+                    before: u32::MAX,
+                }),
+            ]);
+        }
+        ops.push(UiOp::Listen(UiListenOp {
+            id: 2,
+            event: hears,
+            on: true,
+        }));
+        if look {
+            ops.push(UiOp::SetProp(UiPropOp {
+                id: 1,
+                name: "touchLook".into(),
+                value: "look".into(),
+            }));
+        }
+        tree.apply(&ops).unwrap();
+        tree.present(
+            &mut og_text::fonts::Collection::new(),
+            &mut og_render::glyphs::Atlas::default(),
+            &og_ui::icons::IconAtlas::default(),
+        );
+        tree.take_zones();
+        tree.export_input_snapshot(1.0)
+    }
+
+    #[test]
+    fn a_finger_that_takes_a_control_from_beside_it_gives_the_game_nothing() {
+        use og_api::wire::UiEventKind::{PointerDown, Press};
+        for hears in [PointerDown, Press] {
+            for look in [false, true] {
+                // 17 px past the track are the control's, and no more; a mouse
+                // has the track alone.
+                for (surface, y, taken) in [
+                    (InputSurface::Coarse, 125.0, true),
+                    (InputSurface::Coarse, 129.0, false),
+                    (InputSurface::Fine, 125.0, false),
+                    (InputSurface::Fine, 105.0, true),
+                ] {
+                    let mut router = HostInputRouter::default();
+                    router.set_surface(surface);
+                    router.update_snapshot(bare_hud(hears, look));
+                    let mut heard = false;
+                    for (action, x) in [(Down, 150.0), (Move, 400.0), (Up, 400.0)] {
+                        heard |= router.route_and_mirror(
+                            &InjectedInput::Pointer {
+                                id: 0,
+                                action,
+                                x,
+                                y,
+                                button: if action == Move {
+                                    PointerButton::None
+                                } else {
+                                    PointerButton::Left
+                                },
+                                movement_x: 0.0,
+                                movement_y: 0.0,
+                                subtick_q15: 0,
+                            },
+                            0,
+                        );
+                        if action == Move {
+                            let turned = !router.resolve_pre_tick().virtual_actions.is_empty();
+                            let case = format!("{hears:?} at {y} on {surface:?}, camera {look}");
+                            assert_eq!(turned, look && !taken, "turns the camera: {case}");
+                            // What turns the camera is no press for the game.
+                            assert_eq!(heard, !look && !taken, "pressed in the game: {case}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_press_as_another_finger_lifts_waits_a_tick_so_both_are_heard() {
         let mut router = phone();

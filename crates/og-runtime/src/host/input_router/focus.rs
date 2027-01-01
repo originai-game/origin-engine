@@ -1,7 +1,7 @@
 //! Focus trapping (`<Input>`/`<Chat>`), modal capture, and HUD SDF pointer
 //! ownership at the host boundary.
 
-use super::zones::claim;
+use super::zones::{Taken, take};
 use og_core::glam::Vec2;
 use og_input::{InjectedInput, InputCaptureMask, KeyAction, PointerAction, PointerButton};
 use og_ui_model::{UiCaptureRegion, UiInputSnapshot, UiZoneKind};
@@ -155,25 +155,27 @@ impl FocusRouter {
             _ => None,
         };
         node.and_then(|n| snapshot.touch_zones.iter().position(|z| z.node_id == n))
-            .or_else(|| claim(snapshot, start, coarse || id != 0))
+            .or_else(|| match take(snapshot, start, coarse || id != 0) {
+                Some(Taken::Zone(k)) => Some(k),
+                _ => None,
+            })
     }
 }
 
 /// Whose a pointer that comes down at `at` is, and on which node.
 fn owner_at(snapshot: &UiInputSnapshot, at: Vec2, finger: bool) -> (PointerOwner, u32) {
-    if let Some(k) = claim(snapshot, at, finger) {
-        let zone = &snapshot.touch_zones[k];
-        let owner = match zone.kind {
-            UiZoneKind::Look => PointerOwner::Look,
-            _ => PointerOwner::TouchZone,
-        };
-        (owner, zone.node_id)
-    } else if snapshot.has_modal {
-        (PointerOwner::Ui, 0)
-    } else if let Some(region) = hit_capture_region(snapshot, at.x, at.y) {
-        (PointerOwner::Ui, region.node_id)
-    } else {
-        (PointerOwner::World, 0)
+    match take(snapshot, at, finger) {
+        Some(Taken::Zone(k)) => {
+            let zone = &snapshot.touch_zones[k];
+            let owner = match zone.kind {
+                UiZoneKind::Look => PointerOwner::Look,
+                _ => PointerOwner::TouchZone,
+            };
+            (owner, zone.node_id)
+        }
+        Some(Taken::Region(region)) => (PointerOwner::Ui, region.node_id),
+        None if snapshot.has_modal => (PointerOwner::Ui, 0),
+        None => (PointerOwner::World, 0),
     }
 }
 
@@ -242,6 +244,7 @@ mod tests {
                 radius: [0.0; 4],
                 corner_shape: 0,
                 is_spotlight_hole: false,
+                reach: [0.0; 4],
                 zones_below: 0,
             }],
             ..UiInputSnapshot::default()

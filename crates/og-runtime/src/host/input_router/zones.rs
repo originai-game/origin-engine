@@ -9,16 +9,26 @@ use og_core::glam::Vec2;
 use og_input::{
     InputSurface, MAX_POINTERS, NormalizedVirtualAction, Pointers, quantize_look_q8, quantize_q15,
 };
-use og_ui_model::{UiInputSnapshot, UiTouchZone, UiZoneFeedback, UiZoneKind};
+use og_ui_model::{
+    UiCaptureRegion, UiInputSnapshot, UiTouchZone, UiZoneFeedback, UiZoneKind, finger_reach,
+};
 
 use super::focus::hit_capture_region;
 
-/// The touch control a pointer that comes down at `at` takes, by its place in
-/// the snapshot's zones. The topmost there takes it, unless the interface drew
-/// something that answers a press over it; else the nearest one too small for
-/// the `finger` that meant it; else a camera's drag, which is unseen and so
-/// leaves the pointer to whatever is drawn there.
-pub(super) fn claim(snapshot: &UiInputSnapshot, at: Vec2, finger: bool) -> Option<usize> {
+/// What a pointer that comes down somewhere takes.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Taken<'a> {
+    /// A touch control, by its place in the snapshot's zones.
+    Zone(usize),
+    /// Something of the interface that answers a pointer.
+    Region(&'a UiCaptureRegion),
+}
+
+/// What a pointer that comes down at `at` takes: the topmost thing there, a
+/// touch control or what the interface drew over it; else the nearest one too
+/// small for the `finger` that meant it; else a camera's drag, which is unseen
+/// and so leaves the pointer to whatever is drawn there. None: the world.
+pub(super) fn take(snapshot: &UiInputSnapshot, at: Vec2, finger: bool) -> Option<Taken<'_>> {
     let zones = &snapshot.touch_zones;
     let over = hit_capture_region(snapshot, at.x, at.y);
     let held = |z: &UiTouchZone| !matches!(z.kind, UiZoneKind::Look | UiZoneKind::Cancel);
@@ -26,22 +36,29 @@ pub(super) fn claim(snapshot: &UiInputSnapshot, at: Vec2, finger: bool) -> Optio
         .iter()
         .rposition(|z| held(z) && z.contains(at.x, at.y))
         .filter(|&k| over.is_none_or(|r| k >= r.zones_below));
-    if on.is_some() || over.is_some() {
-        return on;
+    if let Some(taken) = on.map(Taken::Zone).or(over.map(Taken::Region)) {
+        return Some(taken);
     }
-    let mut near = None::<(usize, f32)>;
-    for (k, z) in zones.iter().enumerate().filter(|_| finger) {
-        if held(z)
-            && let Some(far) = z.near(at.x, at.y)
-            && near.is_none_or(|(_, least)| far <= least)
-        {
-            near = Some((k, far));
+    let mut near = None::<(Taken<'_>, f32)>;
+    if finger {
+        // Back to front, so that the one on top has a tie.
+        let controls = zones.iter().enumerate().filter(|(_, z)| held(z));
+        let controls = controls.map(|(k, z)| (Taken::Zone(k), z.near(at.x, at.y)));
+        let regions = snapshot.capture_regions.iter().rev();
+        let regions = regions.map(|r| (Taken::Region(r), finger_reach(r.reach, at.x, at.y)));
+        for (taken, far) in controls.chain(regions) {
+            if let Some(far) = far
+                && near.is_none_or(|(_, least)| far <= least)
+            {
+                near = Some((taken, far));
+            }
         }
     }
-    near.map(|(k, _)| k).or_else(|| {
+    near.map(|(taken, _)| taken).or_else(|| {
         zones
             .iter()
             .rposition(|z| z.kind == UiZoneKind::Look && z.contains(at.x, at.y))
+            .map(Taken::Zone)
     })
 }
 
@@ -388,7 +405,10 @@ mod tests {
                 &self.snapshot.touch_zones,
                 &pointers,
                 InputSurface::Coarse,
-                |_, at| claim(&self.snapshot, at, true),
+                |_, at| match take(&self.snapshot, at, true) {
+                    Some(Taken::Zone(k)) => Some(k),
+                    _ => None,
+                },
             );
             self.feedback = feedback;
             self.map

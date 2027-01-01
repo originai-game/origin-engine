@@ -209,6 +209,7 @@ impl Tree {
                     radius: [hr[0] * u, hr[1] * u, hr[2] * u, hr[3] * u],
                     corner_shape: 0,
                     is_spotlight_hole: true,
+                    reach: [0.0; 4],
                     zones_below,
                 });
             }
@@ -230,6 +231,11 @@ impl Tree {
                 radius: [radii[0] * u, radii[1] * u, radii[2] * u, radii[3] * u],
                 corner_shape: skin.corner_shape,
                 is_spotlight_hole: false,
+                reach: if self.grows(e) && !el.disabled {
+                    self.shows_in(raw).map(|v| v * u)
+                } else {
+                    [0.0; 4]
+                },
                 zones_below,
             });
         }

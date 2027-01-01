@@ -153,20 +153,23 @@ pub struct UiTouchZone {
 /// `--size-touch`.
 pub const TOUCH_TARGET: f32 = 44.0;
 
+/// How far, squared, `(x, y)` lies outside the box `[x0, y0, x1, y1]`, when
+/// the box grown to [`TOUCH_TARGET`] round its centre holds it. An empty box
+/// holds nothing.
+pub fn finger_reach([x0, y0, x1, y1]: [f32; 4], x: f32, y: f32) -> Option<f32> {
+    let past = |at: f32, lo: f32, hi: f32| {
+        let (off, side) = ((at - (lo + hi) / 2.0).abs(), hi - lo);
+        (side > 0.0 && off <= side.max(TOUCH_TARGET) / 2.0).then_some((off - side / 2.0).max(0.0))
+    };
+    let (dx, dy) = (past(x, x0, x1)?, past(y, y0, y1)?);
+    Some(dx * dx + dy * dy)
+}
+
 impl UiTouchZone {
-    /// How far, squared, `(x, y)` lies outside the zone's box, when the box
-    /// grown to [`TOUCH_TARGET`] round its centre holds it.
+    /// [`finger_reach`] of the zone's box.
     pub fn near(&self, x: f32, y: f32) -> Option<f32> {
-        let (cx, cy) = self.rect.center();
-        let past = |at: f32, c: f32, side: f32| {
-            let off = (at - c).abs();
-            (off <= side.max(TOUCH_TARGET) / 2.0).then_some((off - side / 2.0).max(0.0))
-        };
-        let (dx, dy) = (
-            past(x, cx, self.rect.width)?,
-            past(y, cy, self.rect.height)?,
-        );
-        Some(dx * dx + dy * dy)
+        let r = &self.rect;
+        finger_reach([r.x, r.y, r.x + r.width, r.y + r.height], x, y)
     }
 
     /// Whether `(x, y)` (surface CSS px) lies inside the zone's box.
@@ -239,6 +242,10 @@ pub struct UiCaptureRegion {
     pub corner_shape: u8,
     /// Spotlight cutouts pass pointers through to the world underneath.
     pub is_spotlight_hole: bool,
+    /// What shows of it, `[x0, y0, x1, y1]` in surface CSS pixels, for a
+    /// control a finger also takes from beside it ([`finger_reach`]); empty
+    /// for one it does not.
+    pub reach: [f32; 4],
     /// How many of [`UiInputSnapshot::touch_zones`] are painted under it: the
     /// first ones, as they come back to front.
     pub zones_below: usize,
@@ -386,6 +393,7 @@ mod tests {
             radius: [20.0; 4],
             corner_shape: 0,
             is_spotlight_hole: false,
+            reach: [0.0; 4],
             zones_below: 0,
         };
         assert!(region.contains(60.0, 40.0));
@@ -406,6 +414,7 @@ mod tests {
             radius: [0.0; 4],
             corner_shape,
             is_spotlight_hole: false,
+            reach: [0.0; 4],
             zones_below: 0,
         };
         // Diamond (shape 8): center hits, extreme corner misses.
@@ -440,6 +449,7 @@ mod tests {
             radius: [0.0; 4],
             corner_shape: 0,
             is_spotlight_hole: false,
+            reach: [0.0; 4],
             zones_below: 0,
         };
         assert!(proj.contains(200.0, 50.0));

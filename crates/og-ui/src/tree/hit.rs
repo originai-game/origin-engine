@@ -4,7 +4,7 @@
 use super::ops::EventBit;
 use super::{El, NONE, OpEvent, Tree};
 
-pub(crate) use og_ui_model::TOUCH_TARGET;
+pub(crate) use og_ui_model::{TOUCH_TARGET, finger_reach};
 
 impl Tree {
     /// Whether element `e` draws an opaque/painted surface or listens to
@@ -218,6 +218,23 @@ impl Tree {
         og_draw::paint::transform_bounds(m, [x, y, x + w, y + h]).unwrap_or([0.0; 4])
     }
 
+    /// What of `e`'s box is drawn, `[x0, y0, x1, y1]` on the screen: a control
+    /// scrolled out of view shows nothing and takes nothing.
+    pub(super) fn shows_in(&self, e: u32) -> [f32; 4] {
+        let (x, y, _, _) = self.abs.get(e as usize).copied().unwrap_or_default();
+        let el = &self.els[e as usize];
+        let b = self.arena.box_of(el.node);
+        let [x0, y0, x1, y1] = self.screen_bounds(e, x, y, b.w, b.h);
+        // The clip its parent paints it in, as `topmost` reads it.
+        match el.arena_parent {
+            p if p != NONE && el.anchored().is_none() => {
+                let c = self.abs.get(p as usize).map_or([0.0; 4], |a| a.3);
+                [x0.max(c[0]), y0.max(c[1]), x1.min(c[2]), y1.min(c[3])]
+            }
+            _ => [x0, y0, x1, y1],
+        }
+    }
+
     /// Whether a finger reaches element `e` past what it draws.
     pub(super) fn grows(&self, e: usize) -> bool {
         let el = &self.els[e];
@@ -239,38 +256,15 @@ impl Tree {
             if self.shown.get(e).is_some_and(|s| s.out || !s.touch) {
                 continue;
             }
-            let Some(&(bx, by, shown, _)) = self.abs.get(e) else {
+            let Some(&(.., shown, _)) = self.abs.get(e) else {
                 continue;
-            };
-            // The clip its parent paints it in, as `topmost` reads it.
-            let all = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
-            let clip = match el.arena_parent {
-                _ if el.anchored().is_some() => all,
-                NONE => all,
-                p => self.abs.get(p as usize).map_or(all, |a| a.3),
             };
             if !shown || self.in_hole(e as u32, x, y).is_some() || !self.reachable(e as u32) {
                 continue;
             }
-            let b = self.arena.box_of(el.node);
-            let [sx0, sy0, sx1, sy1] = self.screen_bounds(e as u32, bx, by, b.w, b.h);
-            // What of it is drawn: a control scrolled out of view takes nothing.
-            let [x0, y0, x1, y1] = [
-                sx0.max(clip[0]),
-                sy0.max(clip[1]),
-                sx1.min(clip[2]),
-                sy1.min(clip[3]),
-            ];
-            if x1 <= x0 || y1 <= y0 {
+            let Some(d) = finger_reach(self.shows_in(e as u32), x, y) else {
                 continue;
-            }
-            let gx = ((TOUCH_TARGET - (x1 - x0)) / 2.0).max(0.0);
-            let gy = ((TOUCH_TARGET - (y1 - y0)) / 2.0).max(0.0);
-            if x < x0 - gx || x >= x1 + gx || y < y0 - gy || y >= y1 + gy {
-                continue;
-            }
-            let (dx, dy) = ((x0 - x).max(x - x1).max(0.0), (y0 - y).max(y - y1).max(0.0));
-            let d = dx * dx + dy * dy;
+            };
             if d < far {
                 (best, far) = (e as u32, d);
             }
