@@ -58,7 +58,7 @@ function audioMain(rest: string[]): number {
 }
 
 /** What follows the picture of a screen or of a piece: the interface built from it. */
-const INTERFACE = `An interface is one set, made for this game: one idea from its world, a face or two for its words, and pieces of its own: the frame of what runs low, the sockets, the plate of a menu's orders, the keys, the page of the settings. The picture of the whole screen (og brief uiScreen), or the first piece you keep, is the --reference of the rest, so that one hand made them all.
+const INTERFACE = `An interface is one set, made for this game: one idea from its world, a face or two for its words, and pieces of its own: the frame of what runs low, the sockets, the plate of a menu's orders, the keys, the page of the settings. The picture of the whole screen (og brief uiScreen) is drawn before any piece: it decides their places and sizes and what has a plate at all, and as the --reference of the rest it makes them one set. The title, the pause menu, the settings and the result each have one too.
 
   og brief uiPart "<piece>" --reference design/hud.png    a painted piece; og process cut trims it
   og api show file:ui-part                                        a piece built of metal, wood, paper or glass, with no image model
@@ -68,6 +68,7 @@ How they are joined. What stands in <> comes from your design: its names, sizes,
 
   // src/skin.ts: a part for each piece, and for each control the screens use
   export const SKIN: Skin = {
+    designs: { playing: "design/hud.png" },                         // the picture each screen is made from
     theme: { colors: { <role>: "<colour>" } },
     parts: {
       "<piece>": { art: { src: "base/ui/<piece>", size: [<width>, <height>], open: { "<opening>": [<left>, <top>, <right>, <bottom>] } } },   // a picture drawn whole
@@ -86,6 +87,7 @@ How they are joined. What stands in <> comes from your design: its names, sizes,
   }
 
   og play "show:playing;wait:1;screenshot:hud.png"                 look at it over the running game, and change what does not belong
+  og preview ui --screen playing                                  the picture over the game as it is (compare-playing.png): change what differs
   og inspect ui                                                   what still has the engine's plain look
 
 og api show Skin says how each is done; defineScreenStack, defineSettings and Hud do what is not seen.`;
@@ -141,7 +143,7 @@ export function main(argv: string[]): number {
   if (json) console.log(JSON.stringify(brief, null, 2));
   else {
     const params = brief.image ?? brief.model;
-    console.log(`${brief.prompt}\n\n${brief.medium}: ${JSON.stringify(params)}${brief.ui ? `\nui: ${JSON.stringify(brief.ui)}` : ""}\nreferences:${brief.references.map((r) => `\n  ${r.role}: ${r.path}`).join("") || " none"}`);
+    console.log(`${brief.prompt}\n\n${brief.medium}: ${JSON.stringify(params)}${brief.ui ? `\nui: ${JSON.stringify(brief.ui)}` : ""}\nreferences:${brief.references.map((r) => `\n  ${r.role}: ${r.path}`).join("") || (brief.kind === "uiPart" ? " none. The screen this piece belongs to is drawn before it, with og brief uiScreen, and is its --reference." : " none")}`);
     if (brief.kind === "character" && brief.medium === "model") console.log("\nIts import gives it bones and skin weights: file.import({ kind: \"model\", source, skeleton: {} }). A person then plays every humanoid clip; a four-legged animal walks with og.Gait.");
     if (brief.kind === "uiScreen" || brief.kind === "uiPart") console.log(`\n${INTERFACE}`);
     if (brief.scene) console.log(`\nWhat such a picture may hold, and the entries that draw each (og api show <entry>). It is a list to look things up in, not a recipe: the picture says which of it this place has. Go down it with the picture beside you; without an image model, write what each line above says of this place, and go by that:\n\n${sceneText(brief.scene)}`);
