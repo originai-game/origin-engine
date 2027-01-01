@@ -659,6 +659,7 @@ fn style<'a>(
             (1, _) => OverflowWrap::BreakWord,
             _ => OverflowWrap::Normal,
         },
+        keep_all: run.word_break == 2,
         align: match run.align {
             1 => Alignment::Center,
             2 => Alignment::Right,
