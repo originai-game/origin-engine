@@ -320,13 +320,14 @@ impl LeafYear {
     }
 
     /// What lies under a deciduous tree on `day` as the place lives it: how
-    /// much of a year's leaves, and how far they have browned (0..1 each).
+    /// much of a year's leaves, how far they have browned, and how far the
+    /// winter's rain has since leached them to grey (0..1 each).
     /// They come down with [`Leaves::fall`], lose a third of themselves
     /// through the winter and are gone some weeks after the next open.
-    pub fn litter(&self, day: f32) -> [f32; 2] {
+    pub fn litter(&self, day: f32) -> [f32; 3] {
         match *self {
-            LeafYear::Evergreen => [0.0, 0.0],
-            LeafYear::Bare => [0.0, 1.0],
+            LeafYear::Evergreen => [0.0; 3],
+            LeafYear::Bare => [0.0, 1.0, 1.0],
             LeafYear::Seasonal {
                 bud, growing, fall, ..
             } => {
@@ -334,11 +335,15 @@ impl LeafYear {
                 let winter = (YEAR - growing - fall[1]).max(1.0);
                 if x < growing {
                     let rots = smooth(0.0, (0.5 * growing).min(45.0), x);
-                    return [(1.0 - rots) / 1.5, 1.0];
+                    return [(1.0 - rots) / 1.5, 1.0, 1.0];
                 }
                 let since = x - growing - fall[1];
                 let kept = 1.0 - smooth(0.0, winter, since) / 3.0;
-                [self.at(day).fall * kept, smooth(-10.0, 45.0, since)]
+                [
+                    self.at(day).fall * kept,
+                    smooth(-10.0, 45.0, since),
+                    smooth(30.0, winter.max(31.0), since),
+                ]
             }
         }
     }
@@ -407,17 +412,21 @@ mod tests {
         let year = leaf_year(&mild);
         let mut before = year.litter(364.0);
         for day in 0..365 {
-            let [lies, browned] = year.litter(day as f32);
+            let [lies, browned, leached] = year.litter(day as f32);
             assert!((lies - before[0]).abs() < 0.08, "{day}: {before:?} {lies}");
             let hang = year.at(day as f32);
             assert!(hang.turn == 0.0 || lies <= hang.fall, "{day}");
-            assert!((0.0..=1.0).contains(&browned));
-            before = [lies, browned];
+            assert!(
+                (0.0..=browned).contains(&leached) && browned <= 1.0,
+                "{day}"
+            );
+            before = [lies, browned, leached];
         }
         assert_eq!(year.litter(SUMMER)[0], 0.0);
-        let [lies, browned] = year.litter(330.0);
+        let [lies, browned, _] = year.litter(330.0);
         assert!(lies > 0.8 && browned < 0.8, "{lies} {browned}");
         assert!(year.litter(60.0)[0] > 0.5);
+        assert!(year.litter(60.0)[2] > 0.5 && year.litter(330.0)[2] == 0.0);
         let warm = Climate { mean: 24.0, ..mild };
         assert_eq!(leaf_year(&warm).litter(330.0)[0], 0.0);
     }

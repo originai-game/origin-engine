@@ -25,6 +25,8 @@ const COVERED: f32 = 0.62;
 const DRY: f32 = 0.42;
 /// A dead leaf's colour (linear), as foliage_season.wgsl's.
 const DEAD: Vec3 = Vec3::new(0.19, 0.08, 0.026);
+/// A leaf's that has lain out a winter (linear).
+const LEACHED: Vec3 = Vec3::new(0.135, 0.1, 0.07);
 
 /// The pictures of what each of the world's `sheds` dropped.
 #[derive(Default)]
@@ -48,11 +50,11 @@ fn lies(s: &LeafSeason, drawn: Vec3, calendar: Option<LeafCalendar>) -> (f32, Ve
         let turned = ((drawn.x / drawn.y.max(1e-4) - 0.95) / 0.3).clamp(0.0, 1.0);
         return (turned * s.season, dried(drawn));
     };
-    let [share, browned] = LeafYear::litter(&year, og_env::season::wrap(day - s.shift));
+    let [share, browned, leached] = LeafYear::litter(&year, og_env::season::wrap(day - s.shift));
     let fresh = 0.5 * (Vec3::from(s.autumn_color) + Vec3::from(s.autumn_color2));
     // In steps, so that a field is strewn anew some dozen times a year.
     let step = |v: f32| (v * 16.0).round() / 16.0;
-    let brown = 0.65 * dried(DEAD);
+    let brown = (0.65 * dried(DEAD)).lerp(LEACHED, step(leached));
     (
         step(share) * s.season,
         dried(fresh).lerp(brown, step(browned)),
