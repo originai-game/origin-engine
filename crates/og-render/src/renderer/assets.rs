@@ -938,6 +938,10 @@ impl Renderer {
                 && material.alphaTest <= 0.0
                 && material.stochastic <= 0.0
                 && relief.is_none();
+            let solid = !material.is_transparent()
+                && !transmissive
+                && !material.dissolves()
+                && material.alphaTest <= 0.0;
             let gpu = GpuMaterial {
                 revision,
                 cut: self.rw.cache.materials.get(i).map_or(0, |m| m.cut),
@@ -981,12 +985,8 @@ impl Renderer {
                 shader: hooked.map(|h| h.0.index()),
                 // An array-map instance's transform carries its layer: the
                 // occluder depth pass reads transforms as they are.
-                occluder: !material.is_transparent()
-                    && !transmissive
-                    && !material.dissolves()
-                    && material.alphaTest <= 0.0
-                    && hooked.is_none()
-                    && !material.draws_array_maps(),
+                occluder: solid && hooked.is_none() && !material.draws_array_maps(),
+                solid,
                 lean: false,
                 wire_only: material.wireframe == 1,
                 wireframe: (material.wireframe != 0).then(|| crate::lines::Wire {

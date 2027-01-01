@@ -106,7 +106,7 @@ impl Renderer {
                     (cam.view_proj, self.height, scene.objects.lod_bias),
                     prev_view_proj,
                     (self.world.wind_field.lean_cap(), self.world.trample.grid()),
-                    |m| materials.get(m).map(|g| (g.side, g.occluder)),
+                    |m| materials.get(m).map(|g| (g.side, g.solid)),
                     |m| meshes.get(m).filter(|g| g.index_count > 0),
                     |mesh, material| {
                         meshes[mesh.index()].revision != crate::DEFERRED_REVISION

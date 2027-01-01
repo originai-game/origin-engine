@@ -690,4 +690,84 @@ mod tests {
             );
         });
     }
+
+    /// A solid cover's shadow asks its material's shader for no colour; one
+    /// that is cut does, by the alpha test or a `discard` of the shader's own.
+    #[test]
+    #[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+    fn a_shaded_cover_casts_whole_unless_it_is_cut() {
+        use crate::{InstanceSet, MaterialShader, ScatterDraw, ScatterInstances, shapes};
+        use glam::{Mat4, Vec3};
+        let cast = |alpha_test: f32, cut: &str| {
+            let mut scene = crate::RenderScene::new();
+            let ground = scene.add_mesh(shapes::cuboid(Vec3::new(20.0, 0.2, 20.0)));
+            let white = scene.add_standard_material(Default::default());
+            scene.add_instance(ground, white, Mat4::from_translation(Vec3::Y * -0.1));
+            let mesh = scene.add_mesh(shapes::cuboid(Vec3::new(1.0, 3.0, 1.0)));
+            let material = scene.add_standard_material(crate::StandardMaterial {
+                alphaTest: alpha_test,
+                ..Default::default()
+            });
+            let shader = scene.add_shader(MaterialShader {
+                name: "post".into(),
+                code: format!(
+                    "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {{
+                       if (h.local.y > 0.5) {{ {cut} }}
+                       return c;
+                     }}"
+                ),
+                params: Vec::new(),
+                mode: Default::default(),
+            });
+            assert!(scene.set_material_shader(material, Some(shader)));
+            let copy = og_render_data::instances::Instance::new(
+                Vec3::Y * 1.5,
+                glam::Quat::IDENTITY,
+                Vec3::ONE,
+                0,
+                0,
+            );
+            let set = InstanceSet::new([0.0; 3], vec![copy]);
+            scene.world.instance_sets.insert(0, set.into());
+            scene.world.scatters.push(ScatterDraw {
+                id: 1,
+                terrain: 0,
+                mesh,
+                material,
+                scatter: Default::default(),
+                impostor: None,
+                with: None,
+                lods: Default::default(),
+                lod_materials: Default::default(),
+                instances: Some(ScatterInstances {
+                    set: 0,
+                    kind: 0,
+                    transform: Mat4::IDENTITY,
+                }),
+            });
+            scene.frame.camera.position = Vec3::new(2.0, 6.0, 8.0);
+            scene.frame.camera.target = Vec3::ZERO;
+            scene.lighting.light.direction_to_light = Vec3::new(1.0, 1.0, 0.5).normalize();
+            scene.lighting.light.cast_shadows = true;
+            let mut renderer = crate::Renderer::new_blocking(&crate::RenderDesc {
+                width: 128,
+                height: 128,
+                antialias: crate::Antialias::Off,
+                ..Default::default()
+            })
+            .expect("GPU renderer");
+            renderer
+                .render(&scene, &crate::RenderTarget::Offscreen)
+                .expect("renders");
+            let scatter = renderer.world.scatter.get().expect("a scatter");
+            let kinds: Vec<u8> = scatter.shadow_pipelines.keys().map(|k| k.2).collect();
+            let whole = kinds.iter().all(|k| k & OPAQUE_SHADOW_KIND != 0);
+            (whole, renderer.read_offscreen().expect("reads back").pixels)
+        };
+        let (solid, tall) = cast(0.0, "return vec4<f32>(c.rgb, 0.0);");
+        let (tested, by_alpha) = cast(0.5, "return vec4<f32>(c.rgb, 0.0);");
+        let (discards, _) = cast(0.0, "discard;");
+        assert_eq!((solid, tested, discards), (true, false, false));
+        assert!(tall != by_alpha, "nothing is cut");
+    }
 }

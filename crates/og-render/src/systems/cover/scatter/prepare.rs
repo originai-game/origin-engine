@@ -222,8 +222,8 @@ impl ScatterRenderer {
     }
 
     /// Builds the chunks this frame needs and answers what to draw.
-    /// `side_of` answers a material's side and whether it is an opaque occluder
-    /// (`None`: not of this scene);
+    /// `side_of` answers a material's side and whether it is solid
+    /// (`GpuMaterial::solid`; `None`: not of this scene);
     /// `mesh` the uploaded geometry (`None`: no indices); `uploaded` whether a
     /// mesh and its material's textures are on the GPU; `passes` whether
     /// the frame has a prepass and secondary views; `withholds` whether it
@@ -468,7 +468,7 @@ impl ScatterRenderer {
             if d.with.is_some() && scene.absent(d.mesh) {
                 continue;
             }
-            let Some((side, occluder)) = side_of(d.material.index()) else {
+            let Some((side, solid)) = side_of(d.material.index()) else {
                 continue;
             };
             let Some(base_mesh) = mesh(d.mesh.index()) else {
@@ -996,10 +996,6 @@ impl ScatterRenderer {
                     .iter()
                     .map_while(|l| *l)
                     .all(|(m, _)| scene.mesh_foliage(m).is_some());
-            let opaque = std::array::from_fn(|l| {
-                let own = l.checked_sub(1).and_then(|k| d.lod_materials[k]);
-                own.map_or(occluder, |m| side_of(m.index()).is_some_and(|(_, occ)| occ))
-            });
             let shader = shader_of(d.material.index());
             if let Some(sh) = shader
                 && !self.hooked.contains_key(&sh)
@@ -1021,8 +1017,19 @@ impl ScatterRenderer {
                         source: wgpu::ShaderSource::Wgsl(scatter_shadow_source(&hooks).into()),
                     },
                 );
-                self.hooked.insert(sh, (module, declared, shadow));
+                // (In a comment too: its shadow then only costs the more.)
+                let cuts = hooks.contains("discard");
+                self.hooked.insert(sh, (module, declared, shadow, cuts));
             }
+            // Every level draws with the first one's shader.
+            let cuts = shader.is_some_and(|sh| self.hooked[&sh].3);
+            let opaque = std::array::from_fn(|l| {
+                let own = l.checked_sub(1).and_then(|k| d.lod_materials[k]);
+                !cuts
+                    && own.map_or(solid, |m| {
+                        side_of(m.index()).is_some_and(|(_, solid)| solid)
+                    })
+            });
             // Its coarser levels, as far as they follow one another: each
             // one's mesh, index count and error.
             let mut lods = [None; crate::scatter_cull::SCATTER_LEVELS - 1];

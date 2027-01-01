@@ -716,7 +716,8 @@ const EQUAL_KIND: u8 = 9;
 /// crown as the meshlet path's (foliage_canopy.wgsl).
 const FOLIAGE_KIND: u8 = 16;
 /// Past a shadow pipeline's kind, its opaque twin (`fs_shadow_opaque`): skips
-/// `base_color_tex` sampling for opaque trunks, rocks and boulders.
+/// `base_color_tex` sampling, and a material shader's colour, for opaque
+/// trunks, rocks and boulders.
 const OPAQUE_SHADOW_KIND: u8 = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -989,8 +990,8 @@ pub(crate) struct ScatterBatch {
     /// The sun's cascades it casts into, by its size
     /// ([`crate::VegetationBudget::small_cascades`] and `large_cascades`).
     pub cascades: u32,
-    /// Whether each level's material is an opaque occluder (no alpha
-    /// cut-off).
+    /// Whether each level casts whole: its material is solid and the shader
+    /// discards nothing.
     opaque: [bool; crate::scatter_cull::SCATTER_LEVELS],
     pub side: Side,
     offset: u32,
@@ -1123,8 +1124,9 @@ pub(crate) struct ScatterRenderer {
     shadow_module: wgpu::ShaderModule,
     /// The lit module with each material shader's hooks (the scene's
     /// shader index), made when a scatter's material first uses it, with
-    /// the features it declares.
-    hooked: HashMap<usize, (wgpu::ShaderModule, Features, wgpu::ShaderModule)>,
+    /// the features it declares; the shadow module with them, and whether
+    /// they may discard.
+    hooked: HashMap<usize, (wgpu::ShaderModule, Features, wgpu::ShaderModule, bool)>,
     lit_wgsl: Box<dyn Fn(&str) -> String + Send + Sync>,
     samples: u32,
     /// The lit and prepass kinds' pipelines, each as the variant for the

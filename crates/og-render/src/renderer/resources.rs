@@ -88,8 +88,11 @@ pub(crate) struct GpuMaterial {
     pub(crate) features: crate::pipeline_features::Features,
     /// Its material shader (the scene's index).
     pub(crate) shader: Option<usize>,
-    /// Writes exactly the depth of its triangles (opaque, no alpha cut,
-    /// dissolve or shader): GPU culling may draw it as an occluder.
+    /// Cuts none of its triangles and lets no light through (opaque, no
+    /// alpha test or dissolve), a `discard` of its shader's own apart.
+    pub(crate) solid: bool,
+    /// Writes exactly the depth of its triangles (solid, no shader): GPU
+    /// culling may draw it as an occluder.
     pub(crate) occluder: bool,
     /// Plain: an occluder with no texture, no effect (toon, rim, flash,
     /// outline) and not physical. Its unskinned instances draw through the
