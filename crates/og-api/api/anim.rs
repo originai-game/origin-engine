@@ -619,7 +619,7 @@ pub struct IkChain {
     pub error: f32,
     /// Optional target orientation for the tip bone in `space`; zero quaternion leaves tip orientation unchanged.
     pub targetQuaternion: Quaternion,
-    /// How much of `targetQuaternion` is blended onto the tip bone (0 = unused, 1 = full orientation match).
+    /// How much of `targetQuaternion` is blended onto the tip bone, multiplied by `weight` (0 = unused, 1 = full orientation match when `weight` is 1 too, as far as the tip's joint limit lets it turn). At `weight` 0 the tip does not turn. To turn only the wrist of a posed hand, set `solver` fabrik, `space` model, `originBone` to the same bone as `bone`, `target` zero and `rotationWeight` 1, and ease the turn with `weight`: the hand stays where its clip puts it. The default twoBone can move the hand some centimetres there, as it bends the elbow as a plain hinge even when the target is already reached.
     #[og::min(0)]
     #[og::max(1)]
     #[og::tunable]
