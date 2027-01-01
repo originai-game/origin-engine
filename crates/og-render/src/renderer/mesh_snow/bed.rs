@@ -29,7 +29,8 @@ const SHEDS: f32 = 0.82;
 const GROWN: f32 = 1.0 / 30.0;
 
 /// How much settling a frame does (settle.rs), some 3 ms of it; and in how
-/// many frames it is through with all that waits, where that asks for more.
+/// many frames it is through with all that waits where nobody watches them,
+/// which may take more of each.
 const WORK: usize = 300_000;
 const SOON: usize = 240;
 
@@ -40,8 +41,9 @@ pub(super) struct Beds {
     /// What each instance was last frame, and is in this one.
     before: FxHashMap<usize, Key>,
     now: FxHashMap<usize, Key>,
-    /// The one whose snow is settling, and how much of that a frame does.
+    /// The one whose snow is settling.
     settling: Option<Underway>,
+    /// How much settling a frame nobody watches does.
     pace: usize,
     /// The faces this frame has joined.
     joined: usize,
@@ -260,8 +262,10 @@ impl Beds {
     }
 
     /// Goes on settling: what is under way, then what is `wanted`, from the
-    /// nearest out. A frame does a little of it, or more where much waits.
-    pub fn settle(&mut self, mut wanted: Vec<Lying>) {
+    /// nearest out. A frame does a little of it, or more where much waits and
+    /// it is not `watched`: in play what lies far off gets its snow later, and
+    /// no frame is long for it.
+    pub fn settle(&mut self, mut wanted: Vec<Lying>, watched: bool) {
         if let Some(underway) = &self.settling
             && !self.now.values().any(|key| *key == underway.key)
         {
@@ -277,10 +281,13 @@ impl Beds {
         });
         let mut keys = FxHashSet::default();
         wanted.retain(|it| keys.insert(it.key()));
-        let toll = |it: &Lying| Settling::toll(it.span, it.data.indices.len() / 3);
-        let waits: usize = wanted.iter().map(toll).sum();
-        self.pace = self.pace.max(WORK).max(waits / SOON);
-        let mut work = self.pace;
+        let mut work = WORK;
+        if !watched {
+            let toll = |it: &Lying| Settling::toll(it.span, it.data.indices.len() / 3);
+            let waits: usize = wanted.iter().map(toll).sum();
+            self.pace = self.pace.max(WORK).max(waits / SOON);
+            work = self.pace;
+        }
         let mut wanted = wanted.into_iter();
         while work > 0 {
             let Some(mut underway) = self.settling.take() else {
@@ -423,7 +430,7 @@ mod tests {
                     beds.under(stone, &mut wanted)
                 })
                 .collect();
-            beds.settle(wanted);
+            beds.settle(wanted, true);
             (snow, beds.waiting)
         };
         let mut roll = 0.0;
@@ -488,7 +495,7 @@ mod tests {
                     beds.under(stone, &mut wanted)
                 })
                 .collect();
-            beds.settle(wanted);
+            beds.settle(wanted, true);
             snow
         };
         let snow = (0..90).map(|_| frame()).last().unwrap();
