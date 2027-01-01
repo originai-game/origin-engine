@@ -1415,6 +1415,77 @@ fn a_hall_as_deep_as_the_probes_is_dark() {
     assert!(seen < 8, "{seen} of 255");
 }
 
+/// What stands past the probes is lit as the last air they know on the way to
+/// it: the end of a sealed passage is dark, and a wall out in the open takes
+/// the whole sky, seen through a hut's doorway or from the open.
+#[test]
+#[ignore = "requires GPU"]
+fn past_the_probes_a_passage_is_dark_and_the_open_is_not() {
+    // The middle of what an eye at x = 0 sees of the wall 90 m on, past `boxes`.
+    let seen = |sky: f32, boxes: &[(Vec3, Vec3)]| {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        })
+        .expect("renderer");
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 1.6, 0.0),
+            target: Vec3::new(1.0, 1.6, 0.0),
+            exposure: Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.environment.background = Background::Color(Vec3::splat(sky));
+        scene.lighting.light.intensity = 0.0;
+        scene.look.post.tonemap = Tonemap::None;
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        scene.look.post.ao = None;
+        scene.look.post.gi = Some(og_render::GlobalIllumination {
+            spacing: 0.5,
+            ..Default::default()
+        });
+        let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+        let wall = scene.add_material(Material {
+            base_color: [0.5, 0.5, 0.5, 1.0],
+            ..Default::default()
+        });
+        let end = (Vec3::new(90.5, 2.0, 0.0), Vec3::new(1.0, 6.0, 10.0));
+        for &(at, size) in boxes.iter().chain([&end]) {
+            let at = Mat4::from_translation(at) * Mat4::from_scale(size);
+            scene.add_instance(slab, wall, at);
+        }
+        for _ in 0..200 {
+            scene.frame.tick += 1;
+            renderer
+                .render(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        let image = renderer.read_offscreen().expect("frame");
+        image.pixels[(32 * 64 + 32) * 4 + 1]
+    };
+    // A floor, a roof, two sides and a back from x = -5 to `to`.
+    let hollow = |to: f32| {
+        let (middle, long) = (0.5 * (to - 5.0), to + 5.0);
+        [
+            (Vec3::new(middle, -0.5, 0.0), Vec3::new(long, 1.0, 10.0)),
+            (Vec3::new(middle, 4.5, 0.0), Vec3::new(long, 1.0, 10.0)),
+            (Vec3::new(middle, 2.0, 4.5), Vec3::new(long, 6.0, 1.0)),
+            (Vec3::new(middle, 2.0, -4.5), Vec3::new(long, 6.0, 1.0)),
+            (Vec3::new(-4.5, 2.0, 0.0), Vec3::new(1.0, 6.0, 10.0)),
+        ]
+    };
+    let passage = seen(16.0, &hollow(91.0));
+    assert!(passage < 8, "{passage} of 255 at the passage's end");
+    let (open, hut) = (seen(0.4, &[]), seen(0.4, &hollow(20.0)));
+    assert!(open > 30, "{open} of 255 in the open");
+    assert!(
+        open.abs_diff(hut) <= 2,
+        "{hut} through the hut, {open} without"
+    );
+}
+
 /// A ledge high on the far wall of a sealed hall, half a metre under the day:
 /// every probe before its top is out in it, and does not see the ledge.
 #[test]
