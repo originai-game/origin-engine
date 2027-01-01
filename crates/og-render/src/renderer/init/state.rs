@@ -383,6 +383,7 @@ impl WorldRenderers {
         WorldRenderers {
             water,
             dust: Default::default(),
+            leaf_fall: Default::default(),
             fluid3d,
             terrain,
             terrain_fx,

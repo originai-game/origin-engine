@@ -50,6 +50,10 @@ impl Renderer {
         self.world
             .dust
             .raise(scene, prep.camera.position, &mut internal);
+        if scene.world.leaf_falls.iter().any(|f| f.share > 0.0) {
+            let trees = self.world.cover_field.trees(scene);
+            (self.world.leaf_fall).raise(scene, &trees, prep.camera.position, &mut internal);
+        }
         let textures = &self.rw.cache.textures;
         let particle_frame = self.particles.gpu.prepare(
             &self.device,

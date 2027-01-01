@@ -1352,3 +1352,109 @@ fn seeking_particles_burst_out_and_reach_a_moving_target_as_they_die() {
         }
     }
 }
+
+/// A leaf (`ParticleEmitter::blade`) sways or turns over as it comes down, no
+/// faster than a leaf does, goes with the wind, lies flat on what it lands on,
+/// stays there and is gone in its time.
+#[test]
+fn a_blade_falls_as_a_leaf_does_and_lies_where_it_lands() {
+    use og_render_data::particles::{EmitterShape, ParticleState, blade::LIES};
+    let rate = 60.0;
+    let slope = Vec3::new(0.25, 1.0, 0.0).normalize();
+    let ground = [SceneCollider::Plane {
+        normal: slope,
+        offset: 0.0,
+    }];
+    let leaves = ParticleEmitter {
+        max_particles: 64,
+        bursts: vec![Burst::once(0.0, 64)],
+        rate: 0.0,
+        lifetime: [60.0, 60.0],
+        speed: [0.0; 2],
+        size: [0.08, 0.08],
+        shape: EmitterShape::Point,
+        rotation_degrees: [-180.0, 180.0],
+        angular_velocity_degrees: [-120.0, 120.0],
+        gravity: Vec3::Y * -9.81,
+        drag: 1.0,
+        wind: 1.0,
+        blade: 0.1,
+        looping: false,
+        duration: 1.0,
+        collision: Some(ParticleCollision {
+            bounce: 0.0,
+            friction: 1.0,
+            ..ParticleCollision::default()
+        }),
+        ..ParticleEmitter::default()
+    };
+    let run = |wind: Vec3, ticks: u64, each: &mut dyn FnMut(u64, &CpuParticles)| {
+        let mut cpu = CpuParticles::default();
+        for t in 0..ticks {
+            let at = Mat4::from_translation(Vec3::Y * 12.0);
+            let mut s = ParticleSystem::new(5, EmitterHandle(0), at, 3, t);
+            s.air = std::sync::Arc::new(og_env::air::Air {
+                wind,
+                ..Default::default()
+            });
+            let still = Forces::default();
+            cpu.advance(&leaves, &s, rate, &[], &ground, &[], None, None, &still);
+            each(t, &cpu);
+        }
+        cpu
+    };
+    // In still air: 3 s on the way, each its own way down.
+    let (mut swayed, mut turned) = (vec![0u32; 64], vec![0.0f32; 64]);
+    let mut spins = vec![0.0f32; 64];
+    let aloft = run(Vec3::ZERO, 180, &mut |t, cpu| {
+        for (i, p) in cpu.slots.iter().enumerate() {
+            if t > 30 && spins[i] * p.misc[2] < 0.0 {
+                swayed[i] += 1;
+            }
+            spins[i] = p.misc[2];
+            turned[i] = p.misc[1].abs();
+        }
+    });
+    let fell = |p: &ParticleState| 12.0 - p.pos_age[1];
+    let mean = aloft.slots.iter().map(fell).sum::<f32>() / 64.0;
+    assert!((1.5..6.0).contains(&mean), "{mean} m in 3 s");
+    let sways = swayed.iter().filter(|n| **n >= 3).count();
+    let tumbles = turned.iter().filter(|a| **a > 15.0).count();
+    assert!(
+        sways >= 10 && tumbles >= 4,
+        "{sways} sway, {tumbles} tumble"
+    );
+    // The wind takes them along.
+    let blown = run(Vec3::X * 5.0, 120, &mut |_, _| ());
+    let went = blown.slots.iter().map(|p| p.pos_age[0]).sum::<f32>() / 64.0;
+    assert!((6.0..11.0).contains(&went), "{went} m in 2 s at 5 m/s");
+    // At last every one lies on the slope, flat on it, and then is gone.
+    let mut landed = vec![None; 64];
+    let gone = run(Vec3::ZERO, 60 * 60, &mut |t, cpu| {
+        for (i, p) in cpu.slots.iter().enumerate().filter(|(_, p)| p.alive()) {
+            let at = Vec3::from_slice(&p.pos_age[..3]);
+            assert!(at.dot(slope) > -1e-3, "leaf {i} under the ground: {at}");
+            if p.misc[2] != 0.0 {
+                landed[i] = None;
+                continue;
+            }
+            let (since, lay) = *landed[i].get_or_insert((t, at));
+            let lies = (t - since) as f32 / rate;
+            assert!(lay.distance(at) < 0.05 && lies <= LIES[1] + 0.1);
+            if lies > 1.0 {
+                let up = 12.0 - at.y;
+                let a = std::f32::consts::TAU * (p.misc[3] * 43.758).fract() - 0.35 * up;
+                let ahead = Vec3::new(a.cos(), 0.0, a.sin());
+                let face = Vec3::Y * p.misc[1].cos() - ahead * p.misc[1].sin();
+                let level = slope
+                    - Vec3::new(-ahead.z, 0.0, ahead.x).dot(slope)
+                        * Vec3::new(-ahead.z, 0.0, ahead.x);
+                assert!(
+                    face.dot(level.normalize()).abs() > 0.99,
+                    "leaf {i} stands up"
+                );
+            }
+        }
+    });
+    assert!(landed.iter().all(Option::is_some) && gone.slots.iter().all(|p| !p.alive()));
+}
