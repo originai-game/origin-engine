@@ -14,17 +14,6 @@ fn air_ray(uv: vec2<f32>) -> vec3<f32> {
   return pixel_ray(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
 }
 
-// The air round the eye that a roof over it shades (m), at least the volume's first slice, which tells no nearer air
-// apart: a building or a cave is less, and past it a view has left either.
-const AIR_ROUND: f32 = 128.0;
-
-// How open the sky stands over the eye, by the irradiance field; 1 where it does not reach.
-fn air_open() -> f32 {
-  if (probe_data.v[GI_HEADER_AT].x < 0.5) { return 1.0; }
-  let s = gi_gather(frame.view_pos.xyz, vec3<f32>(0.0), vec3<f32>(0.0), 0.0, true);
-  return mix(1.0, gi_open_sky(s), s.w);
-}
-
 @compute @workgroup_size(4, 4, 4)
 fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
   let size = textureDimensions(air_out);
@@ -34,11 +23,8 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
   let t = AIR_RANGE * f * f;
   let d = air_ray(uv);
   var a = air_along(d, t, air_steps(t, AIR_VOLUME_STEPS));
-  let hidden = 1.0 - air_open();
-  if (hidden > 0.0) {
-    let near = min(t, max(AIR_ROUND, AIR_RANGE / f32(size.z * size.z)));
-    a = vec4<f32>(a.rgb - hidden * air_along(d, near, 2u).rgb, a.a);
-  }
+  // The first slice tells no nearer air apart.
+  a = vec4<f32>(a.rgb - air_roofed(d, min(t, max(AIR_ROUND, AIR_RANGE / f32(size.z * size.z)))), a.a);
   textureStore(air_out, id, finite_half(vec4<f32>(exposed(max(a.rgb, vec3<f32>(0.0))), clamp(a.a, 0.0, 1.0))));
 }
 
