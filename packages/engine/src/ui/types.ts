@@ -400,6 +400,8 @@ export interface HostProps {
   anchorConstrainSize?: boolean | undefined;
   /** Safe-area boundary used for floating UI node clamping/flipping (`"safe"` | `"hud"` | `"none"`). */
   anchorSafeArea?: "safe" | "hud" | "none" | undefined;
+  /** Draws it smaller when what it lays out in its flow is larger than its parent's box, down to this share of its size, 0 to 1; it scrolls when even that is too large. It is laid out as much larger as it is drawn smaller. For a box that fills its parent (`size-full`), as `Screen` does its content. */
+  shrinkTo?: number | undefined;
   /** Rotates this element (or an arrow child inside an edge-clamped anchor) smoothly toward the offscreen target's continuous bearing angle (`0°` = up, clockwise). Pass `true` for an upward-pointing icon, or a degree offset (e.g. `-90` for a right-pointing icon). */
   edgeRotate?: boolean | number | undefined;
   /** World distance (in world units) at which the anchored element draws at 1× scale; 0 disables distance scaling. */

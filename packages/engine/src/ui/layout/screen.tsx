@@ -30,7 +30,11 @@ export interface ScreenProps {
 /**
  * One screen of a screen stack, filling the display while it is the top: it
  * owns the focus (a modal group that remembers where the focus was), keeps
- * its content inside the safe area and plays the screen's transition. It gives
+ * its content inside the safe area and plays the screen's transition. What is
+ * laid out larger than the safe area, as a screen drawn for a monitor is on a
+ * phone, is drawn smaller until it fits, down to 0.7, and scrolls past that, from its top and its first piece;
+ * `phone:` and `phone-portrait:` classes give a phone a layout of its own.
+ * What is `absolute` in it takes no part. It gives
  * the screen no look: `og brief uiScreen` starts the game's own and says how to
  * build it.
  *
@@ -64,7 +68,7 @@ export function Screen(props: ScreenProps): UiChild {
           >
             <Show when={props.scrim}><View part="scrim" class="absolute inset-0 pointer-events-none" /></Show>
             {backdrop}
-            <SafeFrame class={`pointer-events-auto ${props.class ?? ""}`}>{props.children}</SafeFrame>
+            <SafeFrame shrinkTo={0.7} class={`pointer-events-auto ${props.class ?? ""}`}>{props.children}</SafeFrame>
           </View>
         );
       }}

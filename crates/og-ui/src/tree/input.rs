@@ -204,6 +204,12 @@ pub(super) struct Per {
     /// `edgeRotate`: optional radian offset added to the enclosing edge-clamped
     /// anchor's continuous offscreen bearing angle at paint time (`None`: off).
     pub edge_rotate: Option<f32>,
+    /// `shrinkTo`: the smallest it may be drawn so that its content fits its
+    /// parent's box (0: it is not), the size it is drawn at now, and
+    /// which way its content runs over even so and it scrolls.
+    pub shrink_to: f32,
+    pub shrunk: f32,
+    pub spills: [bool; 2],
     /// `draggable`: its data (non-empty: a drag source), `dropTarget`:
     /// its id (non-empty: a drop target), `dropAccept`: accepted drag patterns.
     pub drag: Box<str>,

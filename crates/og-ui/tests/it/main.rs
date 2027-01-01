@@ -17,5 +17,7 @@ mod feedback;
 mod frame_allocations;
 #[path = "../paint_tables.rs"]
 mod paint_tables;
+#[path = "../shrink.rs"]
+mod shrink;
 #[path = "../ui_invariants.rs"]
 mod ui_invariants;

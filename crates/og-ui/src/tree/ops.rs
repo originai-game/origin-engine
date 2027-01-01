@@ -396,6 +396,16 @@ impl Tree {
                         "dropAccept" => {
                             self.input.per[e as usize].drop_accept = value.trim().into();
                         }
+                        "shrinkTo" => {
+                            let to = value.trim().parse::<f32>().unwrap_or(0.0);
+                            let p = &mut self.input.per[e as usize];
+                            p.shrink_to = if to > 0.0 && to < 1.0 { to } else { 0.0 };
+                            (p.shrunk, p.spills) = (1.0, [false; 2]);
+                            if p.shrink_to > 0.0 && !self.shrinkers.contains(&e) {
+                                self.shrinkers.push(e);
+                            }
+                            self.inherit(e);
+                        }
                         "edgeRotate" => {
                             let v = value.trim();
                             self.input.per[e as usize].edge_rotate = match v {
