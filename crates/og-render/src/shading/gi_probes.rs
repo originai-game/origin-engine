@@ -142,6 +142,15 @@ fn settle_frames(period: u32) -> u64 {
     (1 + updates) * u64::from(period)
 }
 
+/// The frames after which a room's light has settled, for its last capture: an
+/// entry that shows its light updates a few of its probes a frame from then on
+/// ([`due`]), so [`settle_frames`] alone ends before what bounces between the
+/// walls is in them. As much again as the finest entry takes gives each
+/// entry's probes 56 to 66 updates.
+fn room_frames(period: u32) -> u64 {
+    settle_frames(period) + settle_frames(1)
+}
+
 /// The updates after which a probe shows its light: its short mean holds
 /// less than a tenth of its first sample. The refresh goes on from there.
 const SHOWN: u64 = 32;
@@ -1794,7 +1803,7 @@ impl GiProbes {
     /// How much of `room` the field lights: `None` where no entry holds it,
     /// nor its capture point with the `eye` inside, else what the probes
     /// traced for long enough to show their light hold of it, and whether that
-    /// was long enough to settle ([`settle_frames`]). Counted in frames traced,
+    /// was long enough to settle ([`room_frames`]). Counted in frames traced,
     /// not since the light last changed: a fire that flickers never lets that
     /// settle.
     pub(crate) fn lights(&self, room: &crate::ReflectionProbe, eye: Vec3) -> Option<RoomLight> {
@@ -1832,7 +1841,7 @@ impl GiProbes {
                     self.frame >= window
                         && (s.left.iter()).all(|&(at, was)| self.frame >= at + window || holds(was))
                 };
-                let light = if traced(settle_frames(period)) {
+                let light = if traced(room_frames(period)) {
                     settled
                 } else if traced(SHOWN * u64::from(period)) {
                     shown
@@ -2211,7 +2220,7 @@ impl GiProbes {
             return;
         }
         // The slowest entry's window: what was left before it is forgotten.
-        let window = settle_frames(self.slices.iter().map(|s| s.period).max().unwrap_or(1));
+        let window = room_frames(self.slices.iter().map(|s| s.period).max().unwrap_or(1));
         for e in &mut c.entries {
             e.age += 1;
             e.known += 1;

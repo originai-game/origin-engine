@@ -1099,10 +1099,10 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
             stand(&mut scene, inside, 400);
             scene.lighting.reflection_probes[0].defer_capture = false;
         }
-        let (settled, keeps) = stand(&mut scene, inside, 300);
+        let (settled, keeps) = stand(&mut scene, inside, 400);
         assert!(keeps, "a capture in the room's settled light is not kept");
         assert_eq!(
-            stand(&mut scene, inside, 300).0,
+            stand(&mut scene, inside, 400).0,
             settled,
             "it is drawn again at rest"
         );
@@ -1198,7 +1198,7 @@ fn a_rooms_new_reflections_come_in_without_a_step() {
         scene.frame.display = true;
         let mut last = None;
         let mut frames = Vec::new();
-        for f in 0..360 {
+        for f in 0..480 {
             scene.frame.tick += 1;
             // A fire's flicker.
             scene.lighting.lights[0].intensity = if f % 7 < 3 { 5.0 } else { 4.9 };
@@ -1219,7 +1219,7 @@ fn a_rooms_new_reflections_come_in_without_a_step() {
         frames
     };
     let eased = seen(None);
-    let settled = eased[340..].iter().map(|f| f.0).sum::<f32>() / 20.0;
+    let settled = eased[460..].iter().map(|f| f.0).sum::<f32>() / 20.0;
     let shares: Vec<f32> = eased.iter().map(|f| f.0 / settled).collect();
     let drawn: Vec<usize> = (1..eased.len())
         .filter(|&f| eased[f].1 != eased[f - 1].1)
@@ -1346,7 +1346,7 @@ fn a_passage_past_the_probes_brings_no_sky_into_a_room() {
     scene.frame.camera.position = Vec3::new(0.0, 1.6, 0.0);
     scene.frame.camera.target = Vec3::new(1.0, 1.6, 0.0);
     // (Only the coarsest probes hold the whole room: they settle last.)
-    for _ in 0..500 {
+    for _ in 0..600 {
         scene.frame.tick += 1;
         renderer
             .render(&scene, &RenderTarget::Offscreen)

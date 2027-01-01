@@ -1542,7 +1542,7 @@ pub const MAX_REFLECTION_PROBES: u32 = 16;
 
 /// When a reflection probe's cube is rendered.
 pub enum ReflectionProbeMode {
-    /// Use the map from `og bake probes` for a static room. Without a matching map, capture on the first frame, once more when the light bouncing in the room has settled (two to eight seconds, as the room is large), and again when live sky light changes by two stops. In play a new capture comes in over a second; after a camera cut it is there at once. Stale rooms use the environment until refreshed, nearest first, one per frame.
+    /// Use the map from `og bake probes` for a static room. Without a matching map, capture on the first frame, once more when the light bouncing in the room has settled (four to ten seconds, as the room is large), and again when live sky light changes by two stops. In play a new capture comes in over a second; after a camera cut it is there at once. Stale rooms use the environment until refreshed, nearest first, one per frame.
     baked,
     /// Again every `interval` ticks, so moving things show in it (a cost per update of six faces).
     realtime,
