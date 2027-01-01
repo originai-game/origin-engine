@@ -174,7 +174,11 @@ impl Tree {
                     let mut p = el.parent;
                     let mut found = false;
                     while p != NONE {
-                        if self.input.per(p).is_some_and(|per| per.scroller) {
+                        if self
+                            .input
+                            .per(p)
+                            .is_some_and(|per| per.scroller || per.spills != [false; 2])
+                        {
                             found = true;
                             break;
                         }

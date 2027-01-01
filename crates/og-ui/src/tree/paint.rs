@@ -240,6 +240,11 @@ impl Tree {
         ];
         t.scale = [t.scale[0] * dxf.scale_x, t.scale[1] * dxf.scale_y];
         t.rotate += dxf.rotate;
+        if let Some((k, by)) = self.shrink_of(e) {
+            t.scale = [t.scale[0] * k, t.scale[1] * k];
+            t.translate[0] += by[0];
+            t.translate[1] += by[1];
+        }
         // GPU inverse FLIP (`transition-layout` / `glide-*`).
         if let Some([fdx, fdy, fsx, fsy]) = self.motion.flip_of(el.node) {
             t.translate[0] += fdx;

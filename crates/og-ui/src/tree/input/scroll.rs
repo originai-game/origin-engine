@@ -212,6 +212,9 @@ impl Tree {
         if p.scroller {
             return [true; 2];
         }
+        if p.spills != [false; 2] {
+            return p.spills;
+        }
         if p.input && p.multiline {
             return [false, true];
         }

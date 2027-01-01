@@ -96,8 +96,23 @@ impl Tree {
             .per(e)
             .filter(|p| !p.thumb.is_empty())
             .map(|p| (p.thumb_len, p.thumb_horizontal));
-        if el.hidden > 0 || el.anchored().is_some() || scroller || thumb.is_some() {
+        // Drawn smaller, it is laid out that much larger.
+        let shrunk = self.input.per(e).map_or(1.0, |p| p.shrunk);
+        if el.hidden > 0
+            || el.anchored().is_some()
+            || scroller
+            || thumb.is_some()
+            || (shrunk > 0.0 && shrunk < 1.0)
+        {
             let mut s = taffy::Style::from(&layout);
+            if shrunk > 0.0 && shrunk < 1.0 {
+                let whole = taffy::Dimension::percent(1.0 / shrunk);
+                s.size = taffy::Size {
+                    width: whole,
+                    height: whole,
+                };
+                s.flex_shrink = 0.0;
+            }
             if scroller {
                 s.overflow = taffy::Point {
                     x: taffy::Overflow::Scroll,

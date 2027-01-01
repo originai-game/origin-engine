@@ -259,6 +259,9 @@ pub struct Tree {
     /// The elements with a `spotlight`, in no order (a dead or cleared one
     /// leaves at the next [`Tree::present`]).
     spotlights: Vec<u32>,
+    /// The elements with `shrinkTo`, in no order (a dead or cleared one
+    /// leaves at the next [`Tree::measure`]).
+    shrinkers: Vec<u32>,
     /// Each text leaf's layout and glyph quads ([`crate::text`]).
     texts: crate::text::Texts,
     /// The collection's revision texts were last measured at: when it
@@ -427,6 +430,7 @@ mod input;
 mod ops;
 mod paint;
 mod para;
+mod shrink;
 mod stacking;
 mod thumb;
 mod vcursor;
@@ -616,6 +620,7 @@ impl Tree {
             anchor_placed: Vec::new(),
             names: Vec::new(),
             spotlights: Vec::new(),
+            shrinkers: Vec::new(),
             texts: Default::default(),
             faces: None,
             plots: Vec::new(),
@@ -1080,6 +1085,7 @@ impl Tree {
             laid_out = true;
         }
         if laid_out {
+            self.settle_shrinks(fonts);
             self.clamp_scrolls();
         }
         // A scroll bar's thumb fits its scroller's share shown, and
