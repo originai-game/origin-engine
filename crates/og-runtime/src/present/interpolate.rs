@@ -78,6 +78,17 @@ pub(crate) struct InterpState {
     /// Set while `engine::tick`'s render extracts a display frame (with
     /// or without an alpha): what per-object motion blur moves from.
     pub display: bool,
+    /// Where the last frame saw the world from, and at what tick.
+    shown: Option<(u64, Vec3)>,
+    /// The tick of a cut the display has not shown yet, and whether the frames
+    /// here are still drawn out of its sight ([`InterpState::cut_waits`]).
+    unshown: Option<u64>,
+    pub unseen: bool,
+    /// Since when it waits, in wall ms.
+    waits_since: f64,
+    /// The last cut's tick and the last one whose frame draws whole all that
+    /// has come there ([`InterpState::arriving`]).
+    arrival: Option<(u64, u64)>,
     /// Counts the starts of ticks (re-simulated ones included), restores
     /// and reloads: what the world presented may have changed since a
     /// frame drawn at another count ([`InterpState::generation`]).
@@ -242,6 +253,72 @@ impl InterpState {
     pub(crate) fn camera_snapped(&self, tick: u64) -> bool {
         self.camera_snap
             .is_some_and(|t| t >= tick.saturating_sub(1))
+    }
+
+    /// Whether og.Camera, now at `position`, cut there in the tick that left
+    /// the world at `tick`.
+    pub(crate) fn camera_jumped(&self, tick: u64, position: Vec3) -> bool {
+        !self.stale
+            && self.camera.is_some_and(|(started, from, ..)| {
+                started + 1 == tick
+                    && (self.camera_snap.is_some_and(|t| t >= started)
+                        || self.jumps(position - from))
+            })
+    }
+
+    /// The tick og.Camera, now at `position`, cut at, where no frame has shown
+    /// it there yet.
+    pub(crate) fn cut_to_show(&self, tick: u64, position: Vec3) -> Option<u64> {
+        (self.unshown).or_else(|| self.camera_jumped(tick, position).then_some(tick))
+    }
+
+    /// The last picture stands past the cut of tick `at`: this frame is drawn
+    /// unseen, and a later one shows the cut.
+    pub(crate) fn cut_waits(&mut self, at: u64, now_ms: f64) {
+        if self.unshown.is_none() {
+            self.waits_since = now_ms;
+        }
+        (self.unshown, self.unseen) = (Some(at), true);
+    }
+
+    /// How long the last picture has stood for a cut, in wall ms.
+    pub(crate) fn waited(&self, now_ms: f64) -> f64 {
+        self.unshown.map_or(0.0, |_| now_ms - self.waits_since)
+    }
+
+    /// A frame draws the world from `position` at `tick`: whether it cut
+    /// there since the last one, however many ticks that frame is late. A
+    /// frame on a tick has no two poses to blend, and cuts all the same.
+    pub(crate) fn draws(&mut self, tick: u64, position: Vec3) -> bool {
+        let jumped = self.shown.is_some_and(|(at, from)| {
+            let ticks = tick.saturating_sub(at).max(1) as f32;
+            self.jumps((position - from) / ticks)
+        });
+        self.shown = Some((tick, position));
+        // Each frame till the first on show: none is to adapt from another
+        // that had less of the place.
+        let waited = self.unshown.is_some();
+        if !self.unseen {
+            self.unshown = None;
+        }
+        waited || jumped
+    }
+
+    /// The tick of the cut whose view is still to be whole at `tick`: what
+    /// comes there meanwhile is there at once, as no player saw the place
+    /// without it.
+    pub(crate) fn arriving(&self, tick: u64) -> Option<u64> {
+        (self.arrival)
+            .filter(|&(at, until)| (at..=until).contains(&tick))
+            .map(|(at, _)| at)
+    }
+
+    /// A frame shows the cut of tick `at` at `tick`, with more on its way
+    /// (`more`) or all there; what came in this tick shows by the next.
+    pub(crate) fn arrives(&mut self, at: u64, tick: u64, more: bool) {
+        self.unseen = false;
+        let until = self.arrival.filter(|a| a.0 == at).map_or(tick, |a| a.1);
+        self.arrival = Some((at, if more { tick + 1 } else { until }));
     }
 
     /// og.render.snap of `entity` (bits) at `tick`.

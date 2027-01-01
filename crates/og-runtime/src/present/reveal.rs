@@ -12,7 +12,8 @@
 //! carries an og.CellMember), and a model or proxy that stops being
 //! hidden. og.render.reveal on the entity, else on its cell, gives the
 //! fade's length; 0 draws it whole at once. Nothing fades where an HLOD
-//! proxy was already showing it. A light a cell spawned (og.PointLight,
+//! proxy was already showing it, nor after a cut of og.Camera: no player saw
+//! the place without what its cells spawn there. A light a cell spawned (og.PointLight,
 //! og.SpotLight, og.RectLight) has nothing to dither: its intensity
 //! ramps with the same fade, held and started with the cell's models, as
 //! no proxy shows a light.
@@ -355,6 +356,15 @@ pub(crate) fn step(rs: &mut RenderState, world: &World) {
     let held = (rs.backend.is_some() && rs.display.kind.displayed()).then_some(r.drawn);
     let fade =
         |seconds: f32, model: u64| Fade::new(now as f64, f64::from(seconds) * rate, model, held);
+    // A cell's entities spawn as the tick after the cut starts, before that
+    // tick's own pose is kept (`interpolate::before_tick`).
+    let cut = crate::present::extract::read_resource::<record::Camera>(world, rs.camera.as_ref())
+        .is_some_and(|c| rs.interp.cut_to_show(now, c.position).is_some())
+        || rs.interp.arriving(now).is_some();
+    if cut {
+        appeared.clear();
+        lit.clear();
+    }
     if !appeared.is_empty() {
         // Where a proxy was showing a cell's models, they do not fade.
         let stood = rs
@@ -439,6 +449,8 @@ pub(crate) fn textures(
                 .flat_map(|&m| rs.scene.material_textures(m))
                 .any(|t| awaited.contains(&t))
     };
+    let shows_cut = rs.scene.frame.camera_cut && !rs.scene.frame.unseen;
+    let cut = rs.scene.frame.camera_cut || rs.interp.arriving(rs.scene.frame.tick).is_some();
     let mut released: Vec<u64> = Vec::new();
     for &h in models.keys().filter(|h| !hidden.contains_key(h)) {
         if a.shown.contains_key(&h) {
@@ -447,14 +459,16 @@ pub(crate) fn textures(
         let held = a.held.get(&h).copied();
         // The frames that held it asked for its pipelines: a fade begun
         // before they are made would be over by the time it shows.
-        let late = waits(&h) || (held.is_some() && rs.reveal.compiling);
+        // The first picture of a camera cut uploads all it draws.
+        let late = !shows_cut && (waits(&h) || (held.is_some() && rs.reveal.compiling));
         if late && held.is_none_or(|w| w.seconds < LONGEST_WAIT) {
             a.held.entry(h).or_default();
             continue;
         }
         a.shown.insert(h, ());
-        // One frame late is no arrival to soften.
-        if held.is_some_and(|w| w.frames > 1) {
+        // One frame late is no arrival to soften, nor is what a camera cut
+        // brings in.
+        if !cut && held.is_some_and(|w| w.frames > 1) {
             released.push(h);
         }
     }
@@ -564,6 +578,11 @@ impl Reveal {
     pub(crate) fn drawn(&mut self, compiling: bool) {
         self.drawn = self.drawn.wrapping_add(1);
         self.compiling = compiling;
+    }
+
+    /// Whether a model is held for its textures or its pipelines.
+    pub(crate) fn holding(&self) -> bool {
+        !self.arrivals.held.is_empty()
     }
 
     /// Whether any entity is fading in or waits for its textures: the rows

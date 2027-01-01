@@ -562,10 +562,11 @@ fn a_close_up_skips_the_coarse_mesh_but_a_normal_lod_change_still_fades() {
     };
     // At 180 pixels high and 90 degrees the old level's error projects
     // to 9 / (z - sqrt(0.5)) pixels at the near side of the panel.
-    assert_eq!(frame(20., 1), 1);
+    // Each step is shorter than a camera cut's, which fades nothing.
+    assert_eq!(frame(13.5, 1), 1);
     assert_eq!(frame(4., 1), 1, "the close-up still draws both levels");
-    assert_eq!(frame(20., 1), 2, "the close-up did not promote the mesh");
-    assert_eq!(frame(20., 30), 1);
+    assert_eq!(frame(13.5, 1), 2, "the close-up did not promote the mesh");
+    assert_eq!(frame(13.5, 30), 1);
     assert_eq!(frame(7., 1), 2, "a normal promotion lost its fade");
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();

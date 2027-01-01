@@ -36,6 +36,24 @@ pub(crate) struct Persistent {
 }
 
 impl Persistent {
+    /// A target like the offscreen one, for a frame the display is not to show
+    /// (`SceneFrame::unseen`).
+    pub fn beside(&self, device: &wgpu::Device) -> wgpu::TextureView {
+        let like = &self.offscreen;
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("unseen"),
+            size: like.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: like.format(),
+            usage: like.usage(),
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        target.create_view(&Default::default())
+    }
+
     pub fn new(
         device: &wgpu::Device,
         width: u32,

@@ -29,6 +29,8 @@ fn init_project(root: &std::path::Path) {
 
 #[path = "../bundle_release_ownership.rs"]
 mod bundle_release_ownership;
+#[path = "../camera_cut.rs"]
+mod camera_cut;
 #[path = "../camera_zone_projection.rs"]
 mod camera_zone_projection;
 #[path = "../cell_bound_row.rs"]
