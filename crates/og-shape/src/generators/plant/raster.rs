@@ -22,8 +22,8 @@ pub(super) struct Target {
 }
 
 /// An RGBA8 texture (rows from the top) a triangle's coverage is cut by:
-/// alpha below half is a hole; its sRGB colour (as luminance, near white),
-/// made linear as a material samples it, multiplies the corners'.
+/// alpha below half is a hole; its sRGB colour, made linear as a material
+/// samples it, multiplies the corners'.
 pub(super) struct Cut<'a> {
     pub side: usize,
     pub rgba: &'a [u8],
@@ -75,7 +75,7 @@ impl Target {
                 if depth <= self.depth[i] {
                     continue;
                 }
-                let mut tint = 1.0;
+                let mut tint = [1.0; 3];
                 if let Some(cut) = cut {
                     let u = w0 * a.uv[0] + w1 * b.uv[0] + w2 * c.uv[0];
                     let v = w0 * a.uv[1] + w1 * b.uv[1] + w2 * c.uv[1];
@@ -85,12 +85,14 @@ impl Target {
                     if texel[3] < 128 {
                         continue;
                     }
-                    tint = f64::from(og_core::color::srgb8_to_linear(texel[0]));
+                    tint = std::array::from_fn(|k| {
+                        f64::from(og_core::color::srgb8_to_linear(texel[k]))
+                    });
                 }
                 self.depth[i] = depth;
                 self.covered[i] = true;
                 self.color[i] = std::array::from_fn(|k| {
-                    (w0 * a.color[k] + w1 * b.color[k] + w2 * c.color[k]) * tint
+                    (w0 * a.color[k] + w1 * b.color[k] + w2 * c.color[k]) * tint[k]
                 });
             }
         }
