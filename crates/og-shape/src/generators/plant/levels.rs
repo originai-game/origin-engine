@@ -41,10 +41,8 @@ pub(super) fn wood_of(
     let mut out = PlantMesh::default();
     let wrap = Wrap::new(bark, sk);
     for limb in sk.limbs.iter().filter(|l| keep(l)) {
-        let parent_end = limb
-            .parent
-            .map(|(p, _)| sk.limbs[p].sections.last().expect("a section").origin);
-        wood(&mut out, limb, parent_end, stride, detail, &wrap);
+        let parent = limb.parent.map(|(p, _)| &sk.limbs[p]);
+        wood(&mut out, limb, parent, stride, detail, &wrap);
     }
     out.branches = sk.limbs.iter().filter(|l| keep(l)).count();
     out

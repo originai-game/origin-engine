@@ -1,10 +1,10 @@
 //! A limb's wood as a tube: its rings, a collar where it leaves its parent
-//! (its foot sunk into the parent and flared, so the joint reads as grown
-//! rather than pushed in), the trunk's root flare, bark coordinates that
-//! keep the bark's texels square on every limb.
+//! ([`Joint`]: it widens into the parent's surface and is lit as it there, so
+//! the joint reads as grown rather than pushed in), the trunk's root flare,
+//! bark coordinates that keep the bark's texels square on every limb.
 
 use super::desc::{Bark, Plant};
-use super::grow::{Limb, Skeleton};
+use super::grow::{Limb, Section, Skeleton};
 use super::textures::{LICHEN, bark_size};
 use super::{PlantMesh, wind_of};
 use crate::generators::Mesh;
@@ -49,13 +49,112 @@ impl Wrap {
     }
 }
 
+/// Where a limb leaves its parent, in radii of the limb: how far off the
+/// parent's surface its collar begins to widen, and how much it has widened
+/// at it, along the parent and across it.
+const COLLAR: f64 = 2.0;
+const COLLAR_WIDE: [f64; 2] = [1.0, 0.4];
+
+/// A limb's foot on the limb it leaves.
+struct Joint<'a> {
+    parent: &'a Limb,
+    /// The parent's way, and the limb's radius and the parent's here.
+    along: DVec3,
+    radius: f64,
+    thick: f64,
+}
+
+/// From `limb`'s middle line to `p`, the two sections it lies between and how
+/// far from the first to the second.
+fn beside(limb: &Limb, p: DVec3) -> (DVec3, &[Section], f64) {
+    let spans = limb.sections.windows(2).map(|s| {
+        let way = s[1].origin - s[0].origin;
+        let t = (p - s[0].origin).dot(way) / way.length_squared().max(1e-18);
+        let t = t.clamp(0.0, 1.0);
+        (p - (s[0].origin + way * t), s, t)
+    });
+    spans
+        .min_by(|a, b| a.0.length_squared().total_cmp(&b.0.length_squared()))
+        .expect("a limb's sections")
+}
+
+impl Joint<'_> {
+    /// The parent's surface by `p`: how far off it `p` lies (inside it below
+    /// 0) and its normal there, short of one by the parent's middle line, where
+    /// it has none.
+    fn surface(&self, p: DVec3) -> (f64, DVec3) {
+        let (off, s, t) = beside(self.parent, p);
+        let radius = s[0].radius + (s[1].radius - s[0].radius) * t;
+        // As drawn it is a polygon, hollow in places.
+        (
+            off.length() - 0.93 * radius,
+            off / off.length().max(0.5 * radius),
+        )
+    }
+
+    /// A point of the limb's side and its normal `n`, as the collar has them.
+    fn collar(&self, p: DVec3, n: DVec3) -> (DVec3, DVec3) {
+        let (off, face) = self.surface(p);
+        let near = (1.0 - off / (COLLAR * self.radius)).clamp(0.0, 1.0);
+        let near = near * near;
+        let lengthwise = n.dot(self.along).abs();
+        // Never past the parent's own sides.
+        let across = COLLAR_WIDE[1].min((0.92 * self.thick / self.radius - 1.0).max(0.0));
+        let wide = across + (COLLAR_WIDE[0] - across) * lengthwise;
+        // Along the surface, not off it: its rim stays in the parent.
+        let out = n - face * (n.dot(face).max(0.0) * near);
+        (
+            p + out * (self.radius * wide * near),
+            n.lerp(face, near).normalize_or(n),
+        )
+    }
+
+    /// The limb's rings: some close together over its collar, then its own.
+    fn rings(&self, rings: &[(DVec3, DQuat, f64)], coarse: bool) -> Vec<(DVec3, DQuat, f64)> {
+        let mut at = vec![0.0];
+        for w in rings.windows(2) {
+            at.push(at[at.len() - 1] + w[0].0.distance(w[1].0));
+        }
+        let sides: &[f64] = if coarse {
+            &[-1.0, 0.1, COLLAR]
+        } else {
+            &[-1.2, -0.6, -0.1, 0.4, 1.0, COLLAR]
+        };
+        let sin = (rings[1].0 - rings[0].0)
+            .normalize_or(DVec3::Y)
+            .cross(self.along)
+            .length();
+        let leaves = self.thick / sin.max(0.35);
+        let end = 0.8 * at[at.len() - 1];
+        let mut out: Vec<(DVec3, DQuat, f64)> = Vec::new();
+        let mut last = -1.0;
+        for side in sides {
+            let d = (leaves + side * self.radius).clamp(0.0, end);
+            if d - last < 0.1 * self.radius {
+                continue;
+            }
+            last = d;
+            let k = at.partition_point(|a| *a <= d).clamp(1, at.len() - 1);
+            let t = (d - at[k - 1]) / (at[k] - at[k - 1]).max(1e-12);
+            let (a, b) = (rings[k - 1], rings[k]);
+            out.push((a.0.lerp(b.0, t), a.1.lerp(b.1, t), a.2 + (b.2 - a.2) * t));
+        }
+        let own = rings.iter().zip(&at);
+        out.extend(
+            own.filter(|(_, a)| **a > last + 0.3 * self.radius)
+                .map(|(r, _)| *r),
+        );
+        out
+    }
+}
+
 /// One limb's rings, every `stride`th section (its ends always), at
 /// `detail` of its sides, as a tube: uv u round it, v along it, both in
 /// bark tiles of the same size.
 pub(super) fn wood(
     out: &mut PlantMesh,
     limb: &Limb,
-    parent_end: Option<DVec3>,
+    parent: Option<&Limb>,
     stride: usize,
     detail: f64,
     wrap: &Wrap,
@@ -75,6 +174,7 @@ pub(super) fn wood(
         .collect();
     let (o, q, r) = rings[0];
     let up = q * DVec3::Y;
+    let mut joint = None;
     match limb.parent {
         // The trunk's foot flares into roots, and starts a little below
         // the ground so a slope leaves no gap under it. A thin stem needs
@@ -89,23 +189,64 @@ pub(super) fn wood(
             }
             rings.insert(0, (o - up * (0.25f64.min(4.0 * r) + r), q, r * 1.6));
         }
-        // A branch's foot is sunk into its parent and flared at the
-        // collar, except a continuation from its parent's end ring.
-        // (A twig too thin to show a collar is left as it is.)
-        Some((_, parent_radius))
-            if r > 0.015 && parent_end.is_none_or(|e| e.distance(o) > 1e-9) =>
-        {
-            // The first centre already lies on the parent's axis. Place
-            // the swelling at the exit instead of pushing an open ring
-            // through the opposite side of the parent.
-            let step = rings[1].0 - o;
-            let reach = parent_radius.min(0.5 * step.length());
-            if reach > 0.0 {
-                rings.insert(1, (o + step.normalize() * reach, q, r * 1.25));
+        // A continuation from its parent's end ring has no collar, and a twig
+        // is too thin to show one.
+        Some((_, thick)) if r > 0.015 => {
+            let parent = parent.expect("a branch's parent");
+            let end = parent.sections.last().expect("a section").origin;
+            if end.distance(o) > 1e-9 {
+                let (_, s, t) = beside(parent, o);
+                let along = (s[0].q.lerp(s[1].q, t) * DVec3::Y).normalize();
+                let on = Joint {
+                    parent,
+                    along,
+                    radius: r,
+                    thick,
+                };
+                rings = on.rings(&rings, stride > 1 || r < 0.04);
+                joint = Some(on);
             }
         }
         _ => {}
     }
+    let trunk = (limb.level == 0 && limb.base_radius > 0.12).then(|| limb.sections[last].origin);
+    // A stout stem is no cylinder: it swells and hollows round and up it, most
+    // where its roots draw it out.
+    let swell = |top: DVec3, origin: DVec3, n: DVec3| {
+        let foot = double::exp(-(origin.y - o.y).max(0.0) / (1.6 * limb.base_radius));
+        let at = (n * 1.5 + top).as_vec3();
+        let up = 0.5 * origin.y as f32;
+        1.0 + (0.07 + 0.2 * foot) * f64::from(perlin3(41, at.x, at.y + up, at.z))
+    };
+    // How far that would move the middle of a ring of so many sides, which
+    // stays where the stem was grown or authored.
+    let drift = |origin: DVec3, q: DQuat, radius: f64, sides: usize| {
+        let Some(top) = trunk else {
+            return DVec3::ZERO;
+        };
+        let out = (0..sides).map(|j| {
+            let (sin, cos) = double::sin_cos(double::TAU * j as f64 / sides as f64);
+            let n = q * DVec3::new(cos, 0.0, sin);
+            n * swell(top, origin, n)
+        });
+        out.sum::<DVec3>() * (radius / sides as f64)
+    };
+    let side = |origin: DVec3, n: DVec3, radius: f64| match (&joint, trunk) {
+        (Some(j), _) => j.collar(origin + n * radius, n),
+        (None, Some(top)) => {
+            let swell = |n: DVec3| swell(top, origin, n);
+            const TURN: f64 = 0.05;
+            let round = (up.cross(n)).normalize_or(DVec3::X);
+            let lean = (swell((n + round * TURN).normalize())
+                - swell((n - round * TURN).normalize()))
+                / (2.0 * TURN);
+            (
+                origin + n * (radius * swell(n)),
+                (n - round * lean).normalize(),
+            )
+        }
+        _ => (origin + n * radius, n),
+    };
     let circumference = double::TAU * limb.base_radius;
     let wraps = (circumference / BARK_TILE).round().max(1.0);
     let tile = circumference / wraps;
@@ -143,6 +284,7 @@ pub(super) fn wood(
                 if k > 0 {
                     v += origin.distance(rings[k - 1].0) / tile;
                 }
+                let drift = drift(origin, q, radius, around);
                 for young in [false, true] {
                     if young && k < changes || !young && (k > changes || changes == 0) {
                         continue;
@@ -158,7 +300,8 @@ pub(super) fn wood(
                         let at = (strip * sides + j) % around;
                         let (sin, cos) = double::sin_cos(double::TAU * at as f64 / around as f64);
                         let n = q * DVec3::new(cos, 0.0, sin);
-                        m.positions.push((origin + n * radius).as_vec3().to_array());
+                        let (p, n) = side(origin, n, radius);
+                        m.positions.push((p - drift).as_vec3().to_array());
                         m.normals.push(n.as_vec3().to_array());
                         let u = 0.5 * (j as f64 / sides as f64 + f64::from(u8::from(young)));
                         m.uvs.push([u as f32, (v / wrap.tall) as f32]);
@@ -186,10 +329,13 @@ pub(super) fn wood(
         if k > 0 {
             v += origin.distance(rings[k - 1].0) / tile;
         }
+        let drift = drift(origin, q, radius, segments);
         for j in 0..=segments {
             let (sin, cos) = double::sin_cos(double::TAU * (j % segments) as f64 / segments as f64);
             let n = q * DVec3::new(cos, 0.0, sin);
-            m.positions.push((origin + n * radius).as_vec3().to_array());
+            let (p, n) = side(origin, n, radius);
+            let p = p - drift;
+            m.positions.push(p.as_vec3().to_array());
             m.normals.push(n.as_vec3().to_array());
             m.uvs.push([
                 (j as f64 / segments as f64 * wraps) as f32,

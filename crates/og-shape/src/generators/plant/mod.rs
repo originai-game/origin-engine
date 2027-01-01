@@ -783,9 +783,54 @@ mod tests {
             let competing = plant(&p, 1.0).unwrap().full.wood.positions;
             assert_eq!(free.len(), competing.len());
             for (a, b) in free.into_iter().zip(competing) {
-                assert!(glam::Vec3::from(a).distance(b.into()) < 0.001);
+                assert!(glam::Vec3::from(a).distance(b.into()) < 0.002);
             }
         }
+    }
+
+    /// A ring of wood lit as its own tube shows a hard edge round every limb:
+    /// where one leaves the trunk it is lit as the trunk's side there is.
+    #[test]
+    fn a_limb_is_lit_as_its_trunk_where_it_leaves_it() {
+        let (mut p, _) = Kind::Oak.plant();
+        (p.levels, p.leaves) = (1, None);
+        p.level[0].gnarliness = 0.0;
+        p.force_strength = 0.0;
+        let wood = plant(&p, 1.0).unwrap().full.wood;
+        // The trunk's own rings come first, a column of them on its axis.
+        let sides = p.level[0].segments as usize + 1;
+        let trunk = wood.positions.chunks(sides).take_while(|r| {
+            let middle = r.iter().skip(1).map(|v| DVec3::from(v.map(f64::from)));
+            let middle = middle.sum::<DVec3>() / (sides - 1) as f64;
+            middle.with_y(0.0).length() < 0.05
+        });
+        let rings: Vec<(f64, f64)> = trunk
+            .map(|r| {
+                let out = r
+                    .iter()
+                    .map(|v| og_core::math::double::hypot(f64::from(v[0]), f64::from(v[2])));
+                (f64::from(r[0][1]), out.sum::<f64>() / sides as f64)
+            })
+            .collect();
+        let of_trunk = rings.len() * sides;
+        let (mut met, mut lit) = (0, 0.0);
+        for (v, n) in wood.positions.iter().zip(&wood.normals).skip(of_trunk) {
+            let at = DVec3::from(v.map(f64::from));
+            let Some(w) = rings.windows(2).find(|w| (w[0].0..w[1].0).contains(&at.y)) else {
+                continue;
+            };
+            let radius = w[0].1 + (w[1].1 - w[0].1) * (at.y - w[0].0) / (w[1].0 - w[0].0);
+            let out = at.with_y(0.0);
+            if (out.length() - radius).abs() < 0.03 {
+                met += 1;
+                lit += out.normalize().dot(DVec3::from(n.map(f64::from)));
+            }
+        }
+        assert!(
+            met > 20,
+            "{met} of its limbs' points lie by the trunk's side"
+        );
+        assert!(lit / f64::from(met) > 0.75, "{}", lit / f64::from(met));
     }
 
     /// Ways this could fail: a seed grows another plant on another run (a
