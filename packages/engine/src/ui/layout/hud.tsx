@@ -85,7 +85,8 @@ const FADE = "transition-opacity duration-200 starting:opacity-0 exit:opacity-0"
  * It keeps clear of the notch, holds its corners to a 16:9 middle on an
  * ultrawide monitor, and gives the bottom corners to the thumbs on touch,
  * where what stood in them moves up under the top ones. Under 600 px wide
- * the middle of the top goes under its corners.
+ * the middle of the top goes under its corners, and what moved up under that,
+ * side by side where there is room.
  *
  * What does not fit the glass is drawn smaller, down to half: the places all
  * together, so that they keep their proportions.
@@ -170,7 +171,7 @@ export function Hud(props: HudProps): UiChild {
                     <Show when={!props.hidden}>
                       <View class={`${place} items-start`}>
                         {props.topStart?.()}
-                        <Show when={touch()}>{props.bottomStart?.()}</Show>
+                        <Show when={touch() && !narrow()}>{props.bottomStart?.()}</Show>
                       </View>
                     </Show>
                   </View>
@@ -187,12 +188,18 @@ export function Hud(props: HudProps): UiChild {
                       {(label) => <TouchPause label={label()} />}
                     </Show>
                     <Show when={!props.hidden}>
-                      <View class={`${place} items-end`}>
+                      <View class={`${place} items-end ${narrow() ? "break-keep wrap-break-word" : ""}`}>
                         {props.topEnd?.()}
-                        <Show when={touch()}>{props.bottomEnd?.()}</Show>
+                        <Show when={touch() && !narrow()}>{props.bottomEnd?.()}</Show>
                       </View>
                     </Show>
                   </View>
+                  <Show when={touch() && narrow() && !props.hidden}>
+                    <View class={`order-last col-span-2 flex-row flex-wrap items-start justify-between gap-x-3 gap-y-2 ${FADE}`}>
+                      <View class="flex-none flex-col items-start gap-y-2">{props.bottomStart?.()}</View>
+                      <View class="flex-none flex-col items-end gap-y-2 ms-auto">{props.bottomEnd?.()}</View>
+                    </View>
+                  </Show>
                 </View>
                 <Show when={!touch() && !props.hidden}>
                   <View class={`w-full flex-row items-end gap-x-3 ${FADE}`}>

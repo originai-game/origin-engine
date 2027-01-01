@@ -13,7 +13,7 @@ export const screens = defineScreenStack({
   pause: { from: "playing", open: "paused" },
 });
 
-/** Which HUD is up: `own` has touch controls of the game's, `bare` has none and no screen stack, `chosen` is given its actions and a skin that draws one of them, `dash` has a bar drawn for a monitor. */
+/** Which HUD is up: `own` has touch controls of the game's, `bare` has none and no screen stack, `chosen` is given its actions and a skin that draws one of them, `dash` has a bar drawn for a monitor, `fight` a bar and a row of sockets too wide to stand side by side. */
 export const mode = (world: World) => og.ui.scope(world, "ui-touch", { session: true }).writable("mode", "own");
 
 const Guard = () => <AbilitySlot id="guard" icon="base/ui/shield" name="Guard" action="guard" cooldown={3} cooldownMax={6} />;
@@ -36,6 +36,7 @@ function Play() {
       </Show>
       <Show when={now() === "bare"}><Hud bottomEnd={() => <Text>Distance</Text>} /></Show>
       <Show when={now() === "chosen"}><Hud stack={screens} look={false} bottomEnd={() => <Guard />} pause="Halt" move="rig.move" actions={[{ action: "horn", label: "Horn", icon: "base/ui/shield", button: "horn" }, { action: "tap", label: "Tap", icon: "base/ui/shield" }]} /></Show>
+      <Show when={now() === "fight"}><Hud stack={screens} topEnd={() => <Text agentId="wave">Wave 1</Text>} bottomStart={() => <View agentId="life" class="flex-none w-[430px] h-9" />} bottomEnd={() => <View agentId="skills" class="flex-none w-[400px] h-20" />} /></Show>
       <Show when={now() === "dash"}><Hud stack={screens} topStart={() => <View agentId="fuel" class="flex-none w-[520px] h-10" />} topEnd={() => <Text>Lap 2</Text>} top={() => <View agentId="rival" class="flex-none w-[680px] h-8" />}
         touch={() => <><TouchButton action="gas" label="Gas" class="absolute end-4 bottom-4" /><TouchButton action="steer" value={-1} label="Left" class="absolute left-4 bottom-4" /><TouchButton action="steer" value={1} label="Right" class="absolute left-24 bottom-4" /></>} /></Show>
     </>
