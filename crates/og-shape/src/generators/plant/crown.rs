@@ -35,6 +35,9 @@ fn widest(shape: CrownShape) -> f64 {
     }
 }
 
+/// The most an umbrella crown's height is of its radius.
+const FLAT: f64 = 1.05;
+
 impl Envelope {
     /// The envelope of `shape` over `points` (where unconstrained growth
     /// put its limbs), its foot at `base`: as tall as they reach and as
@@ -72,6 +75,11 @@ impl Envelope {
         }
         reach.sort_by(f64::total_cmp);
         let radius = reach[(reach.len() * 9 / 10).min(reach.len() - 1)].max(0.05);
+        // A flat crown is wider than it is high, however far its leader runs.
+        let (h, top) = match shape {
+            CrownShape::Umbrella => (h.min(FLAT * radius), top.min(base + FLAT * radius)),
+            _ => (h, top),
+        };
         // A weeping crown's sides hang below the limbs' feet.
         let base = match shape {
             CrownShape::Weeping => base - 0.35 * h,
