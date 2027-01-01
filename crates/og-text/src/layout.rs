@@ -92,6 +92,9 @@ pub struct Style<'a> {
     /// `text-wrap-mode: wrap`; `false` is `nowrap`.
     pub wrap: bool,
     pub overflow_wrap: OverflowWrap,
+    /// `word-break: keep-all`: no line ends between two letters, so Chinese,
+    /// Japanese and Korean break at their spaces and punctuation alone.
+    pub keep_all: bool,
     pub hyphens: Hyphens,
     pub align: Alignment,
     /// `text-overflow: ellipsis`.
@@ -163,6 +166,7 @@ impl Default for Style<'_> {
             white_space: WhiteSpaceCollapse::Preserve,
             wrap: true,
             overflow_wrap: OverflowWrap::Normal,
+            keep_all: false,
             hyphens: Hyphens::Manual,
             align: Alignment::Start,
             ellipsis: false,
@@ -766,8 +770,10 @@ fn shape_layout(
 ) {
     let (context, lcx) = fonts.contexts();
     let no_hyphens = style.hyphens == Hyphens::None;
+    let keep_all = style.keep_all;
     let overrides = move |cx: parley_engine::break_overrides::LineBreakContext| {
-        if no_hyphens && cx.before == '\u{ad}' {
+        let whole = keep_all && cx.before.is_alphanumeric() && cx.after.is_alphanumeric();
+        if whole || no_hyphens && cx.before == '\u{ad}' {
             Some(false)
         } else {
             parley::CHROMIUM_LINE_BREAK_OVERRIDE(cx)

@@ -1370,3 +1370,47 @@ fn an_image_whose_texture_came_late_is_settled_to_its_proportions() {
     assert!(tree.settle(true, &mut fonts, &mut atlas, &icons));
     assert_eq!(drawn(&tree), [0.0, 50.0, 400.0, 100.0]);
 }
+
+/// `break-keep`: Chinese breaks at its spaces and not between two letters, so a
+/// label's least width is its longest run.
+#[test]
+fn break_keep_holds_chinese_together_between_its_spaces() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../templates/fonts/latin/assets/fonts/latin/NotoSans-Latin.ttf"
+    );
+    let mut fonts = Collection::new();
+    let face = fonts
+        .add(std::sync::Arc::new(std::fs::read(path).unwrap()))
+        .unwrap();
+    let family = format!("\"{}\"", fonts.family_name(face).unwrap());
+    fonts.set_generic(og_text::fonts::GenericFamily::SansSerif, &family);
+    fonts.set_fallback(None, &[face]);
+    let mut lines = |class: &str, text: &str| {
+        let mut tree = Tree::new();
+        tree.resize(360.0, 240.0);
+        tree.set_resolver(Box::new(ClassesResolver::new(
+            Classes::from_compiled(&Pack::default_pack().compiled_theme(false)),
+            Env {
+                window: [360.0, 240.0],
+                ..Env::default()
+            },
+        )));
+        let mut b = crate::support::Batch::default();
+        b.create(1, UiHostTag::View);
+        b.class(1, "flex-col items-start w-[20px]");
+        b.create(2, UiHostTag::Text);
+        b.class(2, &format!("text-[20px] leading-[30px] {class}"));
+        b.text(3, text);
+        b.insert(2, 3);
+        b.insert(1, 2);
+        b.insert(0, 1);
+        tree.apply(b.ops()).unwrap();
+        tree.frame(&mut fonts, &mut Atlas::default(), &IconAtlas::default());
+        let [_, top, _, bottom] = tree.dump_ops().iter().find(|n| n.id == 2).unwrap().bounds;
+        ((bottom - top) / 30.0).round() as i32
+    };
+    assert_eq!(lines("", "第一波"), 3);
+    assert_eq!(lines("break-keep", "第一波"), 1);
+    assert_eq!(lines("break-keep", "第一波 开始"), 2);
+}
