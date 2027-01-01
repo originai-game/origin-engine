@@ -76,7 +76,8 @@ struct CloudsTemporal {
   size: vec4<f32>,
   // x: 1 when the march takes one texel of each two by two (into the quarter target), 0 every texel; y: the
   // march's dither's turn this frame (0 without a history, which would not average them); z: how many frames in a
-  // row have reprojected the history before this one.
+  // row have reprojected the history before this one; w: minimum correction
+  // for a moving light or a flash.
   mode: vec4<f32>,
   // Each layer's (low, middle, high) frame-space displacement to the previous frame (`origin_delta - wind_delta`);
   // w: 1 when valid.
@@ -322,6 +323,11 @@ fn clouds_resolve_draw(in: SkyOut) -> CloudsOut {
       let marched = all((at & vec2<i32>(1)) == vec2<i32>(clouds_temporal.size.zw));
       let marches = 1.0 + floor(clouds_temporal.mode.z / 4.0);
       let w = max(1.0 / (marches + 1.0), CLOUDS_FRESH);
+      // The bounds come from a single jittered quarter march. At a thin
+      // edge it can miss the cloud entirely. Give its correction the same
+      // weight as a new sample, not four hard clips between samples. Keep
+      // the hard clip where a surface can uncover a different ray segment.
+      if (both_sky) { seen = mix(history, seen, max(w, clouds_temporal.mode.w)); }
       // While the history holds few marches, the new one is taken with its
       // neighbours' mean, less as the history grows: one dithered march is
       // noisy, and taken alone over a young history its grain stood on

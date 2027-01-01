@@ -336,6 +336,15 @@ impl CloudsTemporal {
         self.reproject = previous.is_some();
         let reprojected = previous.map_or(0, |prev| prev.reprojected.saturating_add(1));
         let [x, y] = block_offset(phase);
+        // In an accelerated sunrise the light can cross a solar radius in
+        // one frame. The old cloud colour then belongs to a different sky.
+        let light_change = previous.map_or(0.0, |prev| {
+            if key.flash_on {
+                1.0
+            } else {
+                (key.sun_dir.distance(prev.key.sun_dir) / 0.27_f32.to_radians()).min(1.0)
+            }
+        });
         let shift = std::array::from_fn(|i| match previous {
             Some(prev) => {
                 let gone = drift.since(&prev.drift)[i];
@@ -358,7 +367,7 @@ impl CloudsTemporal {
                     0.0
                 },
                 reprojected as f32,
-                0.0,
+                light_change,
             ],
             shift,
         };
