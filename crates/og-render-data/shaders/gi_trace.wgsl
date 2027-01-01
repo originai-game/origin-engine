@@ -407,6 +407,23 @@ fn gi_glows(o: vec3f, d: vec3f, seed: u32) -> vec3f {
   return light * (sum / weight);
 }
 
+// The field's light at a ray's hit (gi_gather). In a frame that lights its
+// probes from nothing, the finest entry holding `p` answers alone: those around
+// `p` may have no light yet, which is neither the open sky nor what the wide
+// cells over it know from outside, and a room would be lit through its walls.
+fn gi_gather_hit(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, open: f32) -> GiSample {
+  if (gi_params[gi_slice].slice.w == 0u) { return gi_gather(p, n, v, open, true); }
+  let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
+  for (var c = 0u; c < entries; c++) {
+    let e = gi_entry(c, true, p, n, v);
+    if (e.edge <= 0.0) { continue; }
+    var known = 1.0;
+    let s = gi_cascade(e, p, n, true, &known);
+    return GiSample(s.r, s.g, s.b, 1.0);
+  }
+  return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
+}
+
 // The light leaving the surface hit at `p` (unit world normal `n`), `t`
 // along `d`, back along it: its albedo times what reaches it, plus its emission.
 fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color: vec3f, seed: u32) -> vec3<f32> {
@@ -437,7 +454,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color
   // The bounces before: the probes' light where the hit is, slightly less
   // than all of it so the feedback converges (Wicked's 0.95); past the
   // probes, the environment's.
-  let bounce = gi_gather(p, n, -d, t, true);
+  let bounce = gi_gather_hit(p, n, -d, t);
   let env = sky_irradiance(n) * frame.params.x;
   // Artistic gain can brighten the first bounce but must not amplify
   // the previous frame recursively in a white enclosure.
@@ -511,7 +528,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color
   }
   var diffuse = direct / PI + albedo * indirect;
   if (pigment.w > 0.0) {
-    let back = gi_gather(p, -n, d, 0.0, true);
+    let back = gi_gather_hit(p, -n, d, 0.0);
     diffuse += through * mix(sky_irradiance(-n) * frame.params.x, gi_eval(back, -n) * feedback, back.w);
   }
   return diffuse * gi_params[gi_slice].trace.z + emissive;

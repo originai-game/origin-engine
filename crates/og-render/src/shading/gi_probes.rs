@@ -95,6 +95,12 @@ const LEAP_PROBES: u64 = 16384;
 /// How often such a frame updates them: what comes in at a window lights the
 /// depth of a room off its floor and walls.
 const LEAP_BOUNCES: u32 = 2;
+/// How often a frame updates the probes a jump of the view brought in, which
+/// start from no light at all: a room lit by its windows alone has most of its
+/// light from its third bounce and on.
+const JUMP_BOUNCES: u32 = 4;
+/// The rays each of them casts a bounce, others every time.
+const JUMP_RAYS: u32 = 32;
 /// How far ahead of the camera a cascade's centre lies, as a share of its
 /// extent along each axis ([`plan`]): looking along an axis, five of its
 /// sixteen cells, so the camera sits three to four cells in from the face
@@ -230,6 +236,31 @@ fn leap_rays(rays: u32, probes: usize) -> u32 {
     share.clamp(u64::from(rays.min(32)), u64::from(rays)) as u32
 }
 
+/// What the frame of a jump of the view (a camera cut, a teleport) traces of
+/// `slices`: of every entry the cells its grid took in this frame, all of them.
+/// The probes it held stay as they are.
+fn entered(entries: &[Entry], slices: &[Slice], settling: &[Settling], frame: u64) -> Vec<Slice> {
+    let of = |s: &Slice| {
+        let whole = Slice {
+            period: 1,
+            phase: 0,
+            held: None,
+            ..*s
+        };
+        if frame == 0 {
+            return Some(whole);
+        }
+        let &(_, was) = (settling[s.entry].left.last()).filter(|(at, _)| *at == frame)?;
+        let Grid { start, counts, .. } = entries[s.entry].grid;
+        let (lo, hi) = (start.max(was), start.min(was) + counts);
+        Some(Slice {
+            held: lo.cmplt(hi).all().then_some((lo, hi)),
+            ..whole
+        })
+    };
+    slices.iter().filter_map(of).collect()
+}
+
 /// Keeps of `slices` what a frame has to trace: what each entry's probes
 /// need to settle and, while any settles or the light stirs, a share of one
 /// settled entry's, which take turns. Nothing once every entry has settled
@@ -297,6 +328,9 @@ fn region_period(regions: &[IrradianceRegion]) -> u32 {
 /// The slices a frame can hold: one per region and per cascade,
 /// and the settled probes' refresh (gi_common.wgsl `GI_SLICES`).
 const MAX_SLICES: usize = crate::field::REGIONS + CASCADES + 1;
+/// The slices' parameters for one bounce, and from one bounce's to the next's.
+const PARAMS_BYTES: u64 = (MAX_SLICES * std::mem::size_of::<GiParams>()) as u64;
+const PARAMS_STRIDE: u64 = PARAMS_BYTES.next_multiple_of(256);
 
 /// The probes of one cascade.
 const fn probes_per_cascade() -> usize {
@@ -1379,6 +1413,11 @@ pub(crate) struct GiProbes {
     /// This frame's live entries and slices.
     entries: Vec<Entry>,
     slices: Vec<Slice>,
+    /// Whether the view jumped clear of the finest cascade's last place, and
+    /// whether this frame lights the probes that brought in from nothing
+    /// ([`entered`]).
+    jumped: bool,
+    anew: bool,
     convergence: Convergence,
     /// The checkpoint restores irradiance, not the scratch BVH. Compare
     /// the first frame after restore to the saved scene, not the scratch.
@@ -1519,7 +1558,7 @@ impl GiProbes {
         };
         let params = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
+            has_dynamic_offset: true,
             min_binding_size: None,
         };
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1590,7 +1629,7 @@ impl GiProbes {
             device,
             &wgpu::BufferDescriptor {
                 label: Some("gi probes params"),
-                size: (MAX_SLICES * std::mem::size_of::<GiParams>()) as u64,
+                size: PARAMS_STRIDE * u64::from(JUMP_BOUNCES),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
@@ -1628,6 +1667,8 @@ impl GiProbes {
             frame: 0,
             entries: Vec::new(),
             slices: Vec::new(),
+            jumped: false,
+            anew: false,
             convergence: Convergence::default(),
             restored: None,
             standing: Standing::default(),
@@ -1899,6 +1940,14 @@ impl GiProbes {
         };
         let painted = (self.colors).bake(device, queue, &self.scene.levels, textures);
         let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame);
+        // From where the last frame's was, whatever became of its light since.
+        self.jumped = !trace.capture
+            && (self.entries.iter().zip(&entries))
+                .find(|(_, now)| !now.region)
+                .is_some_and(|(was, now)| {
+                    let went = (now.grid.start - was.grid.start).abs();
+                    was.grid.counts == now.grid.counts && went.cmpge(now.grid.counts).any()
+                });
         let settling = &mut self.convergence.entries;
         if !kept || settling.len() != entries.len() {
             settling.clear();
@@ -1938,7 +1987,7 @@ impl GiProbes {
         let usual = slices.iter().map(most).sum::<usize>() + refresh;
         // Or, where the light leaps, every probe.
         let whole = probes * leap_rays(rays, probes) as usize;
-        (self.cast, self.bounces) = (rays, 1);
+        (self.cast, self.bounces, self.anew) = (rays, 1, false);
         self.rays
             .fit(device, (whole.max(usual * rays as usize) * 16) as u64);
         self.slots.fit(device, (probes.max(usual) * 4) as u64);
@@ -1971,6 +2020,7 @@ impl GiProbes {
         stirred: bool,
     ) {
         let Some(trace) = self.trace_desc else { return };
+        let trace_rays = rays(&trace);
         let eye = near_cell(Vec3::from_slice(&frame.view_pos));
         let near = reaching(lights, &self.entries, eye);
         self.lit = crate::frame::unshadowed(&near);
@@ -2035,13 +2085,26 @@ impl GiProbes {
             c.locals.extend_from_slice(lights);
         }
         c.now = Some(light);
-        due(
-            &self.entries,
-            &mut self.slices,
-            &c.entries,
-            moved || stirred,
-            self.frame,
-        );
+        let new = if self.jumped {
+            entered(&self.entries, &self.slices, &c.entries, self.frame)
+        } else {
+            Vec::new()
+        };
+        if new.is_empty() {
+            due(
+                &self.entries,
+                &mut self.slices,
+                &c.entries,
+                moved || stirred,
+                self.frame,
+            );
+        } else {
+            // The view has nothing else to show by: a probe a frame late
+            // leaves its walls in the open sky's light.
+            self.cast = leap_rays(trace_rays.min(JUMP_RAYS), list(&self.entries, &new).len());
+            (self.bounces, self.anew) = (JUMP_BOUNCES, true);
+            self.slices = new;
+        }
         if self.slices.is_empty() {
             return;
         }
@@ -2066,59 +2129,72 @@ impl GiProbes {
         self.traced = slots.len() as u32;
         crate::traffic::write_buffer(queue, self.slots.get(), 0, bytemuck::cast_slice(&slots));
         crate::clusters::write_records(queue, &self.lights, &self.lit);
-        let r = rotation(self.frame);
         let reach = entries
             .iter()
             .map(|e| e.grid.spacing * e.grid.counts.max_element() as f32)
             .fold(0.0, f32::max);
-        let params = self.slices.iter().map(|s| {
-            let e = &entries[s.entry];
-            let tile = e.tile.expect("a live entry has tiles");
-            GiParams {
-                rotation: [
-                    r.x_axis.extend(0.0).to_array(),
-                    r.y_axis.extend(0.0).to_array(),
-                    r.z_axis.extend(0.0).to_array(),
-                ],
-                grid0: e.grid.start.as_vec3().extend(e.grid.spacing).to_array(),
-                grid1: e.grid.counts.as_vec3().extend(e.first as f32).to_array(),
-                slice: [
-                    self.traced,
-                    rays,
-                    (self.convergence.entries.get(s.entry))
-                        .filter(|_| !trace.capture)
-                        .map_or(0.0, |e| e.share)
-                        .to_bits(),
-                    0,
-                ],
-                trace: [
-                    f32::from_bits(self.scene.root as u32),
-                    self.scene.instances as f32,
-                    e.bounce,
-                    // Far enough to leave the largest entry.
-                    2.0 * reach,
-                ],
-                blend: [
-                    1.5 * e.grid.spacing,
-                    SHORT_BLEND,
-                    DEPTH_BLEND,
-                    if trace.capture {
-                        2.0 / ((self.frame / u64::from(s.period)) as f32 + 2.0)
-                    } else {
-                        0.0
-                    },
-                ],
-                misc: [
-                    (self.frame % (1 << 24)) as u32,
-                    self.scene.glows as u32,
-                    (tile * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
-                    self.lit.len() as u32,
-                ],
-                tiles: [tile as u32, 0, 0, 0],
-            }
-        });
-        let params: Vec<GiParams> = params.collect();
-        crate::traffic::write_buffer(queue, &self.params, 0, bytemuck::cast_slice(&params));
+        // A frame that lights probes from nothing casts other rays each bounce:
+        // a probe has to know how far it sees before its light is worth anything,
+        // or the walls let the day through.
+        for turn in 0..if self.anew { self.bounces } else { 1 } {
+            let seed = self.frame + (u64::from(turn) << 32);
+            let r = rotation(seed);
+            let params = self.slices.iter().map(|s| {
+                let e = &entries[s.entry];
+                let tile = e.tile.expect("a live entry has tiles");
+                GiParams {
+                    rotation: [
+                        r.x_axis.extend(0.0).to_array(),
+                        r.y_axis.extend(0.0).to_array(),
+                        r.z_axis.extend(0.0).to_array(),
+                    ],
+                    grid0: e.grid.start.as_vec3().extend(e.grid.spacing).to_array(),
+                    grid1: e.grid.counts.as_vec3().extend(e.first as f32).to_array(),
+                    slice: [
+                        self.traced,
+                        rays,
+                        (self.convergence.entries.get(s.entry))
+                            .filter(|_| !trace.capture)
+                            .map_or(0.0, |e| e.share)
+                            .to_bits(),
+                        u32::from(self.anew),
+                    ],
+                    trace: [
+                        f32::from_bits(self.scene.root as u32),
+                        self.scene.instances as f32,
+                        e.bounce,
+                        // Far enough to leave the largest entry.
+                        2.0 * reach,
+                    ],
+                    blend: [
+                        1.5 * e.grid.spacing,
+                        SHORT_BLEND,
+                        DEPTH_BLEND,
+                        if self.anew {
+                            1.0 / (turn + 1) as f32
+                        } else if trace.capture {
+                            2.0 / ((self.frame / u64::from(s.period)) as f32 + 2.0)
+                        } else {
+                            0.0
+                        },
+                    ],
+                    misc: [
+                        ((self.frame + u64::from(turn) * 7919) % (1 << 24)) as u32,
+                        self.scene.glows as u32,
+                        (tile * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
+                        self.lit.len() as u32,
+                    ],
+                    tiles: [tile as u32, 0, 0, 0],
+                }
+            });
+            let params: Vec<GiParams> = params.collect();
+            crate::traffic::write_buffer(
+                queue,
+                &self.params,
+                u64::from(turn) * PARAMS_STRIDE,
+                bytemuck::cast_slice(&params),
+            );
+        }
         self.frame += 1;
     }
 
@@ -2179,7 +2255,11 @@ impl GiProbes {
                 )
             },
         );
-        let params = self.params.as_entire_binding();
+        let params = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer: &self.params,
+            offset: 0,
+            size: std::num::NonZeroU64::new(PARAMS_BYTES),
+        });
         let bvh_buf = self.bvh.get();
         let rays_buf = self.rays.get();
         let slots = self.slots.get();
@@ -2246,13 +2326,16 @@ impl GiProbes {
             label: Some("gi probes"),
             timestamp_writes: None,
         });
-        for _ in 0..self.bounces {
+        for bounce in 0..self.bounces {
+            // The same rays again where no probe starts from nothing.
+            let turn = if self.anew { bounce } else { 0 };
+            let params = [turn * PARAMS_STRIDE as u32];
             pass.set_pipeline(self.trace.wait());
             pass.set_bind_group(0, frame, &[]);
-            pass.set_bind_group(1, trace, &[]);
+            pass.set_bind_group(1, trace, &params);
             pass.dispatch_workgroups(self.traced.div_ceil(64), self.cast, 1);
             pass.set_pipeline(self.blend.wait());
-            pass.set_bind_group(0, blend, &[]);
+            pass.set_bind_group(0, blend, &params);
             pass.dispatch_workgroups(self.traced, 1, 1);
         }
     }
