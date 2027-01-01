@@ -786,7 +786,7 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
             c.name, c.import, c.kit, c.file
         );
         if !c.props.is_empty() {
-            out.push_str("\n| Prop | Type | What |\n|---|---|---|\n");
+            out.push_str("\n| Field | Type | What |\n|---|---|---|\n");
             for f in &c.props {
                 let _ = writeln!(
                     out,
@@ -801,7 +801,7 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
         for (row, fs) in &c.rows {
             let _ = write!(
                 out,
-                "\nEach `{row}`:\n\n| Field | Type | What |\n|---|---|---|\n"
+                "\n`{row}`:\n\n| Field | Type | What |\n|---|---|---|\n"
             );
             for f in fs {
                 let _ = writeln!(
