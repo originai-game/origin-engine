@@ -3,9 +3,9 @@
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
-    Antialias, Background, Camera, DebrisPiece, Exposure, InstanceFx, LakeForm, LakeOutline,
-    LensRain, LightDesc, Material, ParticleEmitter, ParticleSystem, QualityPreset, RenderDesc,
-    RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance, StandardMaterial,
+    AlphaMode, Antialias, Background, Camera, DebrisPiece, Exposure, InstanceFx, LakeForm,
+    LakeOutline, LensRain, LightDesc, Material, ParticleEmitter, ParticleSystem, QualityPreset,
+    RenderDesc, RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance, StandardMaterial,
     SurfaceWeather, WaterBody, WaterForm, WaterReflection, frame_skipped, pipeline_counts, shapes,
 };
 
@@ -824,6 +824,56 @@ fn weather_and_a_mirror_never_hold_a_display_frame_for_their_pipelines() {
     played(&mut scene, "particles");
     scene.world.water[0].reflection = WaterReflection::Planar;
     played(&mut scene, "a mirror");
+}
+
+/// What is new to the picture waits for the pipelines that will draw it, and
+/// asks for no others: as many where the screen's occlusion darkens it.
+#[test]
+#[ignore = "requires GPU"]
+fn a_newcomer_asks_only_for_what_draws_it() {
+    let asked = [None, Some(Default::default())].map(|ao| {
+        let mut scene = RenderScene::new();
+        let cube = scene.add_mesh(shapes::cuboid(Vec3::splat(2.0)));
+        let grey = scene.add_material(Material::default());
+        scene.add_instance(cube, grey, Mat4::IDENTITY);
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 1.5, 8.0),
+            ..Default::default()
+        };
+        scene.look.post.ao = ao;
+        scene.look.post.gi = None;
+        scene.frame.quality.global_illumination = false;
+        scene.frame.quality.contact_shadows = false;
+        scene.frame.display = true;
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIZE,
+            height: SIZE,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        for _ in 0..4 {
+            for _ in 0..4 {
+                draw(&mut renderer, &mut scene);
+            }
+            settle();
+        }
+        let before = pipeline_counts().0;
+        let holed = scene.add_material(Material {
+            alpha_mode: AlphaMode::Mask { cutoff: 0.5 },
+            ..Default::default()
+        });
+        scene.add_instance(cube, holed, Mat4::from_translation(Vec3::X * 2.5));
+        // (None read back: its own are still being made as the next is drawn.)
+        for _ in 0..4 {
+            scene.frame.tick += 1;
+            renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        }
+        let asked = pipeline_counts().0 - before;
+        settle();
+        asked
+    });
+    assert!(asked[0] > 0, "its pipelines were made before");
+    assert_eq!(asked[1], asked[0]);
 }
 
 /// The first rain, drawn without its drops on the lens while their pipelines

@@ -143,7 +143,12 @@ impl Renderer {
                 .visibility
                 .clusters(&self.device, &self.world.wind_field.lean_view);
         }
-        self.frame_features = features;
+        // (The effects as the last frame had them: what is new to the picture
+        // waits for what will draw it before this one's passes are planned.)
+        self.frame_features = features.with(
+            crate::pipeline_features::Features::EFFECTS,
+            self.lit.plain_effects || self.rw.cache.any_effects,
+        );
         if let Some(t) = self.world.terrain.get_mut() {
             t.features = self.frame_features;
         }
