@@ -949,6 +949,7 @@ impl Renderer {
             output_format,
             offscreen_linear,
             offscreen_encoded,
+            pending_surface: None,
             surface,
             surface_suboptimal: false,
             gpu_pass_timing: true,

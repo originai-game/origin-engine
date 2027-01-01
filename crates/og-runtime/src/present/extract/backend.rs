@@ -18,6 +18,10 @@ pub trait RenderBackend {
     fn tier(&self) -> String;
     /// The render target in device pixels.
     fn size(&self) -> (u32, u32);
+    /// A window known to be hidden can skip extraction as well as drawing.
+    fn skip_display(&mut self) -> bool {
+        false
+    }
     /// A previously visible UI uncovered a scene that cannot yet be shown.
     /// Redraw it without running simulation ahead of the player.
     fn waiting_for_scene(&self) -> bool {

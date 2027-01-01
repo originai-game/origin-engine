@@ -473,8 +473,12 @@ impl Renderer {
             .unwrap_or(&self.post.far_depth);
         self.paint.set_scene_depth(&self.device, Some(depth));
         stages.end("graph targets");
+        // Browsers can display a canvas even if its frame is never submitted.
+        // Only acquire it once we know this isn't an upload or planning turn.
         let surface_frame = self.acquire_surface_frame(target, cw.cull.gpu_cull)?;
-        stages.end("acquire surface");
+        if cfg!(target_arch = "wasm32") {
+            stages.end("acquire surface");
+        }
         self.update_fx_groups(scene, fx.effects.ao_array, !prep.reflections.is_empty());
         let water_fluids = self.prepare_water_and_fluids(PrepareWaterAndFluidsInputs {
             scene,
@@ -513,17 +517,13 @@ impl Renderer {
         &mut self,
         target: &RenderTarget<'_>,
         gpu_cull: bool,
-    ) -> Result<
-        Option<(
-            wgpu::SurfaceTexture,
-            wgpu::TextureView,
-            Option<wgpu::TextureView>,
-        )>,
-        RenderError,
-    > {
+    ) -> Result<Option<SurfaceFrame>, RenderError> {
         let RenderTarget::Surface = target else {
             return Ok(None);
         };
+        if let Some(frame) = self.pending_surface.take() {
+            return Ok(Some(frame));
+        }
         let (surface, config) = self.surface.as_ref().ok_or_else(|| {
             RenderError::Unsupported(
                 "RenderTarget::Surface on a renderer created without one".into(),

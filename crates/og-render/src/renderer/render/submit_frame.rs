@@ -12,11 +12,7 @@ pub(super) struct SubmitFrameInputs<'a> {
     pub target: &'a RenderTarget<'a>,
     pub cam: &'a frame::CameraFrame,
     pub encoder: Encoder,
-    pub surface_frame: Option<(
-        wgpu::SurfaceTexture,
-        wgpu::TextureView,
-        Option<wgpu::TextureView>,
-    )>,
+    pub surface_frame: Option<SurfaceFrame>,
     pub debris_commands: Option<wgpu::CommandBuffer>,
     pub cull_commands: Vec<wgpu::CommandBuffer>,
     pub pass_ms: Vec<PassTiming>,

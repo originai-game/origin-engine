@@ -113,10 +113,6 @@ pub(super) struct UploadGraphBoard {
     pub written_2d: crate::light2d::Written2d,
     pub lights_2d: u32,
     pub fsr: bool,
-    pub surface_frame: Option<(
-        wgpu::SurfaceTexture,
-        wgpu::TextureView,
-        Option<wgpu::TextureView>,
-    )>,
+    pub surface_frame: Option<SurfaceFrame>,
     pub water_fluids: water_fluids::PrepareWaterAndFluidsOutputs,
 }
