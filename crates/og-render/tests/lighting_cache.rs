@@ -2264,3 +2264,102 @@ fn a_mirror_opposite_a_bright_sun_takes_the_colour_of_sky_or_shelter() {
         "brown room under blue sky {sky:?} reflected [{red}, {green}, {blue}]"
     );
 }
+
+/// Copies whose material's shader may move them cast anew each frame, one by
+/// one: a cascade leaves out those whose shadow falls on nothing in view, and
+/// the picture is as if it drew them all.
+#[test]
+#[ignore = "requires GPU"]
+fn a_shaded_covers_cascades_leave_out_the_copies_that_shade_nothing_in_view() {
+    use og_render::{Antialias, InstanceSet, ScatterDraw, ScatterInstances, StandardMaterial};
+    use og_render_data::instances::Instance;
+
+    // One post in view and another.
+    let posts = |other: Option<Vec3>, sun: Vec3, all: bool| {
+        let mut scene = RenderScene::new();
+        let ground = scene.add_mesh(shapes::cuboid(Vec3::new(80.0, 0.2, 80.0)));
+        let white = scene.add_standard_material(StandardMaterial::default());
+        scene.add_instance(ground, white, Mat4::from_translation(Vec3::Y * -0.1));
+        let mut post = shapes::cuboid(Vec3::new(0.5, 4.0, 0.5));
+        for v in &mut post.vertices {
+            v.position[1] += 2.0;
+        }
+        let mesh = scene.add_mesh(post);
+        let material = scene.add_standard_material(StandardMaterial::default());
+        let shader = scene.add_shader(og_render::MaterialShader {
+            name: "leans".into(),
+            code: "fn vertex_offset(h: Hook, p: Params) -> vec3<f32> {
+                     return vec3<f32>(0.05 * h.local.y * sin(h.time), 0.0, 0.0);
+                   }"
+            .into(),
+            params: Vec::new(),
+            mode: Default::default(),
+        });
+        assert!(scene.set_material_shader(material, Some(shader)));
+        let at = std::iter::once(Vec3::Z * -8.0).chain(other);
+        let copies = at.map(|at| Instance::new(at, glam::Quat::IDENTITY, Vec3::ONE, 0, 0));
+        let set = InstanceSet::new([0.0; 3], copies.collect());
+        scene.world.instance_sets.insert(0, set.into());
+        scene.world.scatters.push(ScatterDraw {
+            id: 1,
+            terrain: 0,
+            mesh,
+            material,
+            scatter: Default::default(),
+            impostor: None,
+            with: None,
+            lods: Default::default(),
+            lod_materials: Default::default(),
+            instances: Some(ScatterInstances {
+                set: 0,
+                kind: 0,
+                transform: Mat4::IDENTITY,
+            }),
+        });
+        scene.frame.camera.position = Vec3::Y * 2.0;
+        scene.frame.camera.target = Vec3::new(0.0, 0.0, -8.0);
+        scene.lighting.light.direction_to_light = sun.normalize();
+        scene.lighting.light.cast_shadows = true;
+        scene.frame.quality.shadow_cascades = 2;
+        // (What is kept between frames is not clipped to the view.)
+        scene.frame.quality.shadow_cascades_sliced = all;
+        scene
+    };
+    let desc = RenderDesc {
+        width: 128,
+        height: 96,
+        antialias: Antialias::Off,
+        ..Default::default()
+    };
+    let draw = |scene: RenderScene| {
+        let mut renderer = Renderer::new_blocking(&desc).expect("a GPU adapter");
+        let mut stats = renderer
+            .render(&scene, &RenderTarget::Offscreen)
+            .expect("renders");
+        renderer.finish_stats(&mut stats);
+        let lists = renderer.scatter_counts().expect("counts").scatters[0].1;
+        let cast = lists.cascades.map(|c| c.map(|c| c.kept));
+        (renderer.read_offscreen().expect("reads back").pixels, cast)
+    };
+    // Behind the camera, its shadow falling into view and away from it; and
+    // far aside, its shadow crossing each side of the view behind the camera.
+    let behind = Vec3::Z * 9.0;
+    for (other, sun, casts) in [
+        (behind, Vec3::new(0.0, 0.3, 1.0), 2),
+        (behind, Vec3::new(0.0, 0.3, -1.0), 1),
+        (Vec3::new(-24.0, 0.0, 26.0), Vec3::new(-1.0, 0.2, 0.3), 1),
+    ] {
+        let (picture, cast) = draw(posts(Some(other), sun, false));
+        assert_eq!(cast[1], Some(casts), "sun {sun}: {cast:?}");
+        let (whole, cast) = draw(posts(Some(other), sun, true));
+        assert_eq!(cast[1], Some(2), "sun {sun}: {cast:?}");
+        assert!(picture == whole, "sun {sun}: a shadow is missing");
+        // The second post's shadow: what it darkens in view.
+        let (alone, _) = draw(posts(None, sun, false));
+        let darker = (alone.chunks(4).zip(picture.chunks(4)))
+            .filter(|(a, b)| a[1] > b[1].saturating_add(20))
+            .count();
+        println!("sun {sun}: {darker} pixels darker for the second post");
+        assert_eq!(darker > 100, casts == 2, "sun {sun}: {darker} pixels");
+    }
+}

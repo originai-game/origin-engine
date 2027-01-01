@@ -255,6 +255,9 @@ pub(crate) struct CullItem {
     /// Whether it lists the second set, for the passes off the camera.
     pub off_camera: bool,
     pub cascades: u32,
+    /// Whether its shadow is drawn anew each frame (`ScatterBatch::still_shadow`
+    /// is false): the cascades then list only what may shade something in view.
+    pub redrawn: bool,
     /// The nearest and the farthest one of its copies stands from the
     /// camera along x and z (m), and the least and the greatest scale of
     /// one: the levels it has places for ([`CullItem::band`]).
@@ -1373,6 +1376,7 @@ impl ScatterCull {
                     i.levels(),
                     u32::from(bands[k][0].card)
                         | (u32::from(i.card) << 1)
+                        | (u32::from(i.redrawn) << 2)
                         | (bands[k][0].bits() << 8)
                         | (bands[k][1].bits() << 16),
                     i.sets(),

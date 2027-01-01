@@ -1055,9 +1055,10 @@ impl ScatterRenderer {
             } else {
                 [[0.; 4]; 2]
             };
-            // A scatter of several levels, of a card or thinned by a map
-            // lists its copies for the passes off the camera too — only when
-            // shadows, reflections, probes or secondary views can draw it.
+            // A scatter of several levels, of a card, thinned by a map or of a
+            // material shader lists its copies for the passes off the camera
+            // too — only when shadows, reflections, probes or secondary views
+            // can draw it.
             // The cascades it casts into, by its size: a small copy's
             // shadow is lost in the far cascades' texels.
             let tall = mesh_top * scale.1;
@@ -1068,8 +1069,13 @@ impl ScatterRenderer {
             };
             let cast_shadows = cascades > 0;
             let needs_off_camera = cast_shadows || has_other_views;
+            let split = self.cull.as_ref().is_some_and(|c| c.splits_cascades());
+            // A shader may move its copies by the clock, so their shadows are
+            // drawn anew each frame: listed, a cascade draws those alone that
+            // shade something in view, and not the chunk.
+            let shaded = shader.is_some() && cast_shadows && sun.cast_shadows && split;
             let off_camera = needs_off_camera
-                && (lods[0].is_some() || impostor.is_some() || s.density_map.is_some());
+                && (lods[0].is_some() || impostor.is_some() || s.density_map.is_some() || shaded);
             // Each sun cascade lists its copies and picks their levels by
             // its own texels; a copy's bounds cull it there, the foliage
             // box (`rest`) only tightening them.
@@ -1080,7 +1086,13 @@ impl ScatterRenderer {
             } else {
                 0
             };
-            let split = self.cull.as_ref().is_some_and(|c| c.splits_cascades());
+            // Even a windless tree changes silhouette with the camera,
+            // including parts whose card is drawn by the first part.
+            // Levels a cascade picks by its own texels do not.
+            let still_shadow = sway == 0.0
+                && shader.is_none()
+                && card.is_none()
+                && (lods[0].is_none() || (split && listed > 0));
             // A batch drawing whole chunks in any pass needs the original
             // 64-byte stream. Only fully listed trees can use the root cache.
             let stream = if !foliage {
@@ -1179,6 +1191,7 @@ impl ScatterRenderer {
                     card: impostor.is_some() && d.with.is_none(),
                     off_camera,
                     cascades: listed,
+                    redrawn: !still_shadow,
                     reach: if few {
                         span(&mut c.roots.iter())
                     } else {
@@ -1205,13 +1218,7 @@ impl ScatterRenderer {
                 cast_shadows,
                 shelters: tall >= crate::systems::cover::canopy::CANOPY_HEIGHT
                     && scene.mesh_foliage(d.mesh).is_some_and(|f| f.leaves),
-                // Even a windless tree changes silhouette with the camera,
-                // including parts whose card is drawn by the first part.
-                // Levels a cascade picks by its own texels do not.
-                still_shadow: sway == 0.0
-                    && shader.is_none()
-                    && card.is_none()
-                    && (lods[0].is_none() || (split && listed > 0)),
+                still_shadow,
                 cascades,
                 opaque,
                 side,

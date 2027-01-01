@@ -54,7 +54,7 @@ struct CullItem {
   shape: vec4<f32>,         // x: the mesh's radius about its origin, y: how far a copy moves at most (m), z: the scatter's distance (m), w: the distance past which a copy draws as the card (0: never)
   counts: vec4<u32>,        // the coarser levels' index counts, finest first
   errors: vec4<f32>,        // their errors (m, at a copy's scale of 1)
-  bins: vec4<u32>,          // x: places per region, y: mesh levels, z: card bits (general, cascade), then a byte a general set: its first level with a region and, four bits up, how many it has (0: no copy draws its mesh), w: general sets
+  bins: vec4<u32>,          // x: places per region, y: mesh levels, z: card bits (general, cascade), 4 when its shadow is drawn anew each frame, then a byte a general set: its first level with a region and, four bits up, how many it has (0: no copy draws its mesh), w: general sets
   source: vec4<u32>,        // x: first vector in `copies`; y: mesh history (0 none, 1 initialise, 2 retain); z: split cascades; w: mesh stride in transforms
   offset: vec4<f32>,        // xyz: terrain offset, w: cube/camera focal ratio (0 for camera)
   root: vec4f,              // fade start, top, sway, recovery
@@ -204,6 +204,12 @@ fn cull_shades(i: u32, c: vec3f, r: f32) -> bool {
   return length(off) <= view.across[i] + r + SUN_ASIDE;
 }
 
+// Whether the chunk's shadow is drawn anew each frame, so that what shades
+// nothing in view may be left out: a kept one must survive a camera turn.
+fn cull_redrawn() -> bool {
+  return (item.bins.z & 4u) != 0u;
+}
+
 // The same ray must reach the cascade's ball and all six view half-spaces
 // at once. Expand both by the caster radius and the sun filter's reach.
 // Plane 4 of the orthographic light box points away from the sun.
@@ -299,7 +305,7 @@ fn cull_regions(k: u32) -> CullRegions {
       let error = view.shadow_error[s - 2u];
       if (!cull_shades(s - 2u, centre, r + item.shape.y)) { continue; }
       // Without a foliage box the whole sphere covers meshes and cards.
-      if (item.rest[0].w <= 0.0 && (item.shape.y > 0.0 || band.z != 0u) && view.receivers[s - 2u] > 0.0
+      if (item.rest[0].w <= 0.0 && cull_redrawn() && view.receivers[s - 2u] > 0.0
           && !reaches_receiver(s - 2u, centre, r + item.shape.y)) { continue; }
       distance = error * view.lod.w;
       let atlas = item.shape.w * scale / view.lod.x;
@@ -377,8 +383,7 @@ fn cull_regions(k: u32) -> CullRegions {
       if (select(sets.y & bits, sets.x & meshes, v == 0u) == 0u) { continue; }
       var keep = true;
       if (size >= 1e-4) {
-        // Only moving foliage: the static layer must survive a camera turn.
-        if (v > 0u && item.shape.y > 0.0 && view.receivers[v - 1u] > 0.0) {
+        if (v > 0u && cull_redrawn() && view.receivers[v - 1u] > 0.0) {
           let radius = stretch * size * (length(item.rest[1].xyz) + margin);
           if (!reaches_receiver(v - 1u, c, radius)) { sets.y &= ~bits; continue; }
         }

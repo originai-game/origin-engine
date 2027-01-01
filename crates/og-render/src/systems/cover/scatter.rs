@@ -985,7 +985,8 @@ pub(crate) struct ScatterBatch {
     pub cast_shadows: bool,
     /// A tree crown above the ground, not grass or debris.
     shelters: bool,
-    /// A caster whose shape cannot change with the camera or the wind.
+    /// A caster whose shape cannot change with the camera, the wind or its
+    /// shader's clock: its shadow is kept (`CullItem::redrawn`).
     still_shadow: bool,
     /// The sun's cascades it casts into, by its size
     /// ([`crate::VegetationBudget::small_cascades`] and `large_cascades`).
