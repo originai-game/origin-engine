@@ -1312,6 +1312,76 @@ fn world_anchor_honours_max_distance_scale_at_and_lod() {
 }
 
 #[test]
+fn a_marker_kept_on_the_screen_stays_off_the_touch_controls_and_others_pass_under_them() {
+    let (mut fonts, mut atlas, icons) = (
+        og_text::fonts::Collection::new(),
+        Atlas::default(),
+        IconAtlas::default(),
+    );
+    // A HUD drawn at 0.5 in the whole 800 by 600: its button, 200 square with
+    // its far corner at (1500, 1100) of 1600 by 1200, is at (650, 450), 100
+    // square. A stick's zone takes the left half and draws only its ring.
+    let mut tree = pack_tree();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "absolute inset-0");
+    b.create(2, UiHostTag::View);
+    b.class(2, "relative size-full flex-col");
+    b.prop(2, "shrinkTo", "0.5");
+    for (id, class) in [
+        (3, "h-[1200px] w-[20px] flex-none"),
+        (4, "absolute end-[100px] bottom-[100px] size-[200px]"),
+        (5, "absolute inset-0 bg-layer-1"),
+        (6, "absolute start-0 top-0 h-full w-1/2"),
+        (
+            7,
+            "absolute start-[100px] bottom-[100px] size-[200px] bg-layer-1",
+        ),
+    ] {
+        b.create(id, UiHostTag::View);
+        b.class(id, class);
+    }
+    b.prop(4, "touchButton", "spray");
+    b.prop(6, "touchStick", "move");
+    for (parent, child) in [(4, 5), (6, 7), (2, 3), (2, 4), (2, 6), (1, 2), (0, 1)] {
+        b.insert(parent, child);
+    }
+    b.create(8, UiHostTag::View);
+    b.class(8, "w-[40px] h-[20px] bg-layer-1");
+    b.prop(8, "anchor", "1 2 3");
+    b.insert(0, 8);
+    tree.apply(b.ops()).unwrap();
+    let mut marker = |clamp: &str, at: [f32; 2]| {
+        let mut b = Batch::default();
+        b.prop(8, "clamp", clamp);
+        tree.apply(b.ops()).unwrap();
+        for _ in 0..2 {
+            tree.place_anchors(|_, _, _| {
+                Some(Sighting {
+                    at,
+                    ..Default::default()
+                })
+            });
+            tree.present(&mut fonts, &mut atlas, &icons);
+        }
+        let ops = tree.dump_ops();
+        let button = ops.iter().find(|n| n.id == 5).unwrap().bounds;
+        for (drawn, want) in button.into_iter().zip([650.0, 450.0, 750.0, 550.0]) {
+            assert!((drawn - want).abs() < 1.0, "the button is at {button:?}");
+        }
+        let [x, y, ..] = ops.iter().find(|n| n.id == 8).unwrap().bounds;
+        [x, y].map(f32::round)
+    };
+    // Near the button's left edge it goes out to the left of it, 2 px clear.
+    assert_eq!(marker("edge", [655.0, 490.0]), [608.0, 490.0]);
+    // What does not ask to be kept in sight is where its point is.
+    assert_eq!(marker("none", [655.0, 490.0]), [655.0, 490.0]);
+    // In the stick's zone it stays, and off the ring.
+    assert_eq!(marker("edge", [200.0, 200.0]), [200.0, 200.0]);
+    assert_eq!(marker("edge", [145.0, 490.0]), [152.0, 490.0]);
+}
+
+#[test]
 fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
     use og_api::wire::{OneOf, UiMaterialBinding, UiMaterialOp, UiOp};
     use og_draw::paint::{PaintEffect, PaintMaterial};

@@ -293,14 +293,7 @@ impl Tree {
                         b.w,
                         b.h,
                     ),
-                    draws: self.has_ground(e)
-                        || match self.sem.get(el.node).kind {
-                            a11y::Kind::View | a11y::Kind::Scroll | a11y::Kind::Placeholder => {
-                                false
-                            }
-                            a11y::Kind::Text => !el.text.is_empty(),
-                            _ => true,
-                        },
+                    draws: self.draws(e),
                     rank: ranks[e],
                 })
             })

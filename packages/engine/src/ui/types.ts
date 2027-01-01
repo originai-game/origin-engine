@@ -334,7 +334,8 @@ export interface HostProps {
    * `clamp`): it paints nothing, takes no press and leaves the
    * accessibility tree. Never seen by the simulation.
    * World anchors move to the nearest free position around visible HUD
-   * bands and docks (`data-anchor-obstacle`), within the safe area. They
+   * bands and docks (`data-anchor-obstacle`), within the safe area; with
+   * `clamp` around what the touch controls draw too. They
    * hide only when no free position fits; UI-node popups keep their own placement.
    *
    * A string anchors it to the UI node of that `name` instead: its top

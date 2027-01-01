@@ -31,6 +31,18 @@ impl Tree {
                 && (s.border_color[3] > 0.0 || s.border_side[3] > 0.0))
     }
 
+    /// Whether element `e` draws something itself: a ground, a text, a
+    /// picture, a line.
+    pub(super) fn draws(&self, e: usize) -> bool {
+        use crate::a11y::Kind;
+        self.has_ground(e)
+            || match self.sem.get(self.els[e].node).kind {
+                Kind::View | Kind::Scroll | Kind::Placeholder => false,
+                Kind::Text => !self.els[e].text.is_empty(),
+                _ => true,
+            }
+    }
+
     /// The element a press at (x, y) reaches: of the shown, enabled
     /// elements that answer a press and whose box, inside the clip their
     /// parent paints them in, holds the point, the last painted in its

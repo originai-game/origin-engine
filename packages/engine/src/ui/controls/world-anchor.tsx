@@ -8,7 +8,7 @@ export interface WorldAnchorProps extends Omit<HostProps, "anchor" | "lift"> {
   offset?: readonly [number, number, number] | undefined;
   /** Keeps the world point `target` had when the node was first seen instead of following it: a damage number stays where the hit landed, and still shows when the hit killed its entity. */
   anchorPin?: boolean | undefined;
-  /** `edge` keeps it on screen when its point is off screen or behind the camera, 24 px inside the edge toward the point (a waypoint marker), with `data-clamped` and `data-edge-*` set for styling. */
+  /** `edge` keeps it on screen when its point is off screen or behind the camera, 24 px inside the edge toward the point (a waypoint marker), with `data-clamped` and `data-edge-*` set for styling. It also keeps off what the touch controls draw. */
   clamp?: "none" | "edge" | undefined;
   /** Turns it (or an arrow child of an edge-clamped anchor) toward the off-screen point: `true` for an icon drawn pointing up, or the icon's own angle in degrees. */
   edgeRotate?: boolean | number | undefined;
@@ -32,6 +32,11 @@ export interface WorldAnchorProps extends Omit<HostProps, "anchor" | "lift"> {
  * `View` besides; the ones for a world anchor are listed here.
  * For clickable unit markers, put a `Pressable` inside a sized anchor with
  * `declutter="stack"`. The engine projects the hit target along with the art.
+ *
+ * It moves to the nearest free place beside a HUD piece marked
+ * `data-anchor-obstacle` (`<Plate part="boss" data-anchor-obstacle>`), and is
+ * hidden only where there is none. With `clamp="edge"` a phone's sticks and
+ * buttons are kept clear of in the same way, unmarked.
  *
  * ```tsx
  * <WorldAnchor target={enemy} offset={[0, 2.2, 0]} occlusion="fade" declutter="stack">

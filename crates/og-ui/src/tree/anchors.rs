@@ -566,6 +566,18 @@ impl Tree {
         let mut placed = std::mem::take(&mut self.anchor_placed);
         order.clear();
         placed.clear();
+        // A marker kept on the screen stays clear of the controls a thumb is
+        // on. What only passes them is where its point is, under them.
+        if self.anchored.iter().any(|&e| {
+            let el = &self.els[e as usize];
+            !el.dead
+                && el
+                    .anchored()
+                    .is_some_and(|a| a.clamp && !matches!(a.target, Some(AnchorTarget::Node(_))))
+        }) {
+            placed.extend((self.input.zone_els.iter()).filter_map(|&z| self.touch_control_box(z)));
+        }
+        let controls = placed.len();
         // HUD bands and docks opt their occupied, visible boxes into the
         // same placement pass. Hidden descendants and empty bands reserve
         // nothing; no geometry is inferred from their decorative paint.
@@ -869,8 +881,9 @@ impl Tree {
                 } else {
                     placed.len()
                 };
+                let from = if a.clamp { 0 } else { controls };
                 let r = [at[0] + ox, at[1] + oy, bw, bh];
-                if placed[..keepouts]
+                if placed[from..keepouts]
                     .iter()
                     .any(|p| overlaps(p, &r, DECLUTTER_GAP))
                 {
@@ -880,7 +893,7 @@ impl Tree {
                         self.safe_insets
                     };
                     let bounds = [sl, st, w - sr, h - sb];
-                    if let Some(r) = nearest_free(r, bounds, &placed[..count]) {
+                    if let Some(r) = nearest_free(r, bounds, &placed[from..count]) {
                         at = [r[0] - ox, r[1] - oy];
                     } else {
                         shown = false;
@@ -1100,6 +1113,41 @@ impl Tree {
             .find(|&e| self.els.get(e as usize).is_some_and(|el| !el.dead))
     }
 
+    /// What on-screen control `z` draws, as a box on the screen: a zone wider
+    /// than its stick, or one that draws nothing, is no more than its ink.
+    /// None for a control that itself stands on a point of the world.
+    fn touch_control_box(&self, z: u32) -> Option<[f32; 4]> {
+        use og_ui_model::UiZoneKind::{Button, Pad, Stick};
+        let (kind, _) = self.input.per(z)?.zone.as_ref()?;
+        let mut up = z;
+        while up != NONE {
+            if self.els[up as usize].anchored().is_some() {
+                return None;
+            }
+            up = self.els[up as usize].arena_parent;
+        }
+        matches!(kind, Stick | Pad | Button)
+            .then(|| self.ink_box(z))
+            .flatten()
+    }
+
+    /// The box round what `e` and everything in it draw.
+    fn ink_box(&self, e: u32) -> Option<[f32; 4]> {
+        let own = self.draws(e as usize).then(|| self.drawn_box(e)).flatten();
+        let inner = self.els[e as usize].children.iter();
+        own.into_iter()
+            .chain(inner.filter_map(|&c| self.ink_box(c)))
+            .filter(|r| r[2] > 0.0 && r[3] > 0.0)
+            .reduce(|a, b| {
+                let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
+                let (x1, y1) = (
+                    (a[0] + a[2]).max(b[0] + b[2]),
+                    (a[1] + a[3]).max(b[1] + b[3]),
+                );
+                [x, y, x1 - x, y1 - y]
+            })
+    }
+
     /// `e`'s transformed screen-space bounding box `[x, y, w, h]`, composing
     /// its own and every ancestor's live `transform` (including motion) on
     /// top of its laid-out position BEFORE paint (zero 1-frame lag).
@@ -1154,6 +1202,10 @@ impl Tree {
             if let Some(a) = el.anchored() {
                 let ds = a.dist_scale();
                 t.scale = [t.scale[0] * ds, t.scale[1] * ds];
+            }
+            if let Some((k, by)) = self.shrink_of(node_e) {
+                t.scale = [t.scale[0] * k, t.scale[1] * k];
+                t.translate = [t.translate[0] + by[0], t.translate[1] + by[1]];
             }
             if !t.is_identity() {
                 let local = affine(&t, [x, y, b.w, b.h]);
