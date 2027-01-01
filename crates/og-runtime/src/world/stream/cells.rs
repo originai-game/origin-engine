@@ -442,6 +442,42 @@ pub(crate) fn waiting(eng: &Engine, world: &World) -> Option<(Entity, String)> {
     None
 }
 
+/// Whether the next tick spawns a cell: the anchors want one that is not
+/// loaded, and its group has neither failed nor found no room. (The tick
+/// itself waits for a group on its way: [`waiting`].)
+pub(crate) fn spawning(eng: &Engine, world: &World) -> bool {
+    wanted_any(eng, world, |cell, group| {
+        !cell.v.loaded
+            && group.is_none_or(|g| !matches!(g.state, super::State::Queued | super::State::Failed))
+    })
+}
+
+/// Whether the models of a cell the anchors want are still being decoded,
+/// hidden meanwhile: how long that takes is the machine's.
+pub(crate) fn decoding(eng: &Engine, world: &World) -> bool {
+    wanted_any(eng, world, |_, group| {
+        group.is_some_and(|g| g.state == super::State::Resident && !g.ready)
+    })
+}
+
+/// Whether `is` holds for a cell the anchors want, given its group.
+fn wanted_any(
+    eng: &Engine,
+    world: &World,
+    is: impl Fn(&Seen, Option<&super::Group>) -> bool,
+) -> bool {
+    let Some(Ok(list)) = store(eng).and_then(|store| seen(eng, world, &store, 0.0)) else {
+        return false;
+    };
+    let a = eng.assets.borrow();
+    list.iter().filter(|c| c.want).any(|c| {
+        let group = (assets::index_of(c.v.scene as f64).and_then(|i| a.stream.group_of_scene(i)))
+            .and_then(|name| a.stream.find(&name))
+            .map(|i| &a.stream.groups[i]);
+        is(c, group)
+    })
+}
+
 /// The cell groups to fetch now: each one a cell whose sub-scene it holds
 /// is loaded or loading, pinned, or wanted by an anchor `ahead` seconds
 /// further along at its maxSpeed. Presentation only: what this answers

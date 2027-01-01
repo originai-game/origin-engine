@@ -938,8 +938,10 @@ pub(crate) fn draw(
             // place (`crate::present::reveal`).
             let reveal = rs.reveal.proxy(tree.proxies[n]);
             // The cross-fade: started where the choice turned, reversed
-            // from where it was when it turns back during one.
+            // from where it was when it turns back during one. None after a
+            // camera cut: no frame showed the place as it was.
             let fades = crossing.is_none()
+                && !rs.scene.frame.camera_cut
                 && over.is_empty()
                 && loaded
                 && parts.is_some()

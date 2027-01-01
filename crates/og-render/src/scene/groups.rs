@@ -567,6 +567,9 @@ pub struct SceneFrame {
     /// motion blur takes no camera motion from the frame before, and TAA
     /// starts from this frame's samples ([`crate::Renderer::reset_history`]).
     pub camera_cut: bool,
+    /// The camera just cut here, and some of what stands here is still on its
+    /// way: this frame waits for no upload or fade of what has come.
+    pub whole: bool,
     /// The scene is still arriving (models fading in, textures and
     /// pipelines on their way): auto exposure meters this frame at once
     /// instead of adapting from one that drew less of it, so the first

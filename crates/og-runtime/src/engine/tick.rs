@@ -282,7 +282,9 @@ fn frame_here(
     let after = eng.state.borrow().accumulator_ms;
     let prev_interp = eng.render.borrow_detached().interp.drawn.is_some();
     let alpha = super::interpolate::frame_alpha(before, after, tick_ms, ticks < due, prev_interp);
-    let drawn = if crate::present::display::needs_frame(eng, ticks) {
+    let needed = crate::present::display::needs_frame(eng, ticks);
+    let stands = needed && !paused && cut_waits(eng);
+    let drawn = if needed && !stands {
         render(eng, alpha, interval_ms, t0)
     } else {
         Ok(false)
@@ -410,7 +412,8 @@ fn frame_here(
         ok: true,
         ticks: Some(ticks),
         tick: Some(tick as f64),
-        rendered: Some(rendered),
+        // The picture of this tick is there, drawn now or standing.
+        rendered: Some(rendered || stands),
         paused: Some(held || probe.paused()),
         quit: Some(probe.quit_requested()),
         behind: Some(behind),
@@ -704,6 +707,49 @@ fn drain_completed_frame(eng: &Engine) -> Result<(), String> {
         Some(e) => Err(e),
         None => Ok(()),
     }
+}
+
+/// The most ticks a cut waits for what it shows.
+const CUT_TICKS: u64 = 3;
+/// The ticks after a cut in which what comes late is drawn whole as it comes.
+const ARRIVAL_TICKS: u64 = 60;
+
+/// Whether the last picture stands for this tick too: the camera cut to where
+/// a cell is still to spawn, as the next tick starts, or, on the display, whose
+/// models and textures are being prepared. Shown now, a room would stand empty
+/// for a frame.
+fn cut_waits(eng: &Engine) -> bool {
+    let Ok(world) = eng.world_ref() else {
+        return false;
+    };
+    let tick = world.time().tick;
+    let (cut, arriving, preparing) = {
+        let rs = eng.render.borrow_detached();
+        let camera = crate::present::extract::read_resource::<crate::host::wire::record::Camera>(
+            &world,
+            rs.camera.as_ref(),
+        );
+        let cut = (camera.filter(|_| rs.backend.is_some()))
+            .and_then(|c| rs.interp.cut_to_show(tick, c.position));
+        // How long they take is the machine's, which no script's frame shows.
+        let displayed = rs.display.kind.displayed();
+        let preparing = displayed.then(|| rs.decoded.preparing());
+        (cut, rs.interp.arriving(tick), preparing)
+    };
+    let Some(at) = cut.or(arriving) else {
+        return false;
+    };
+    let more = crate::world::stream::cells::spawning(eng, &world)
+        || preparing
+            .is_some_and(|textures| textures || crate::world::stream::cells::decoding(eng, &world));
+    let interp = &mut eng.render.borrow_mut().interp;
+    let waits = more && cut.is_some() && (at..at + CUT_TICKS).contains(&tick);
+    if waits {
+        interp.cut_waits(at);
+    } else {
+        interp.arrives(at, tick, more && tick < at + ARRIVAL_TICKS);
+    }
+    waits
 }
 
 /// Draws the frame, between the last two ticks at `alpha`

@@ -313,7 +313,7 @@ impl Renderer {
             && !restoring
             && !self.awaiting_display;
         let whole = self.uploads_whole || self.capturing || first;
-        let upload_budget = if whole || !scene.frame.display {
+        let upload_budget = if whole || !scene.frame.display || scene.frame.whole {
             0
         } else {
             UPLOAD_BUDGET.load(std::sync::atomic::Ordering::Relaxed)
