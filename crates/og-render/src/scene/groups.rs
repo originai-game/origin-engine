@@ -127,6 +127,9 @@ pub struct SceneLighting {
     pub light: DirectionalLight,
     /// Point and spot lights; the first [`MAX_LIGHTS`] are drawn.
     pub lights: Vec<LightDesc>,
+    /// The least a point or spot light may add to a pixel, as the frame shows
+    /// it, and be drawn there (area.wgsl `lamp_seen`); 0 draws them all.
+    pub light_cutoff: f32,
     /// Light cookies of point and spot lights, by index into
     /// [`RenderScene::lights`] (`area.rs`).
     pub light_cookies: Vec<crate::LightCookie>,

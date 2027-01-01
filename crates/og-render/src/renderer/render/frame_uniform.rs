@@ -415,6 +415,10 @@ impl Renderer {
                 uniform.aerial[2],
                 volume_reach,
             ],
+            // Only here is the exposure a lamp is judged by known.
+            window_light: (scene.atmosphere.window_light)
+                .extend(scene.lighting.light_cutoff)
+                .to_array(),
             ..uniform
         };
         crate::traffic::write_buffer(

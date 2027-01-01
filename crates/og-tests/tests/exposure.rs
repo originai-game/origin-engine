@@ -207,6 +207,35 @@ fn an_effects_light_shows_in_the_dark_and_does_not_burn() {
     assert!((darker - night[1]).abs() < 12.0, "{seen}");
 }
 
+/// A lamp that adds less to a pixel than the scene's cutoff is not drawn there,
+/// one that adds more is, and a cutoff of 0 draws every lamp.
+#[test]
+#[ignore = "requires GPU"]
+fn a_lamp_fainter_than_the_cutoff_is_not_drawn() {
+    let mut r = renderer();
+    let mut ground = |lamp: f32, cutoff: f32| {
+        let mut s = scene(4.0);
+        s.frame.camera.exposure = Exposure::linear(1.0);
+        s.frame.camera.target = Vec3::new(0.0, 0.0, 4.0);
+        s.lighting.light_cutoff = cutoff;
+        s.lighting.lights.push(LightDesc {
+            position: Vec3::new(0.0, 1.0, 4.0),
+            intensity: lamp,
+            range: 6.0,
+            ..Default::default()
+        });
+        let img = run_as_is(&mut r, &mut s, 1, 4);
+        f32::from(img.pixels[(45 * 160 + 80) * 4 + 1])
+    };
+    let none = ground(0.0, 0.0);
+    let (all, cut, bright) = (ground(0.1, 0.0), ground(0.1, 0.1), ground(4.0, 0.1));
+    let seen =
+        format!("without a lamp {none}, a faint one {all}, cut {cut}, a bright one {bright}");
+    assert!(all > none + 3.0, "{seen}");
+    assert_eq!(cut, none, "{seen}");
+    assert!(bright > all + 10.0, "{seen}");
+}
+
 /// The same place is drawn brighter by a clear noon than by a room's lamps,
 /// each once the eye has adapted to it, and no brighter still by more light
 /// than the sun gives.
