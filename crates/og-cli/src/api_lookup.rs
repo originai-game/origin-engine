@@ -210,7 +210,6 @@ fn match_docs<'a>(ix: &'a SearchIndex, name: &str, kind: Option<&str>) -> Vec<&'
     // a component's props are its entry.
     let tables = [
         format!("\n`{trimmed}`:\n"),
-        format!("\nEach `{trimmed}`:\n"),
         format!("\n{trimmed} — "),
         format!("\n{trimmed} = "),
         format!("\n{trimmed}: one of these"),

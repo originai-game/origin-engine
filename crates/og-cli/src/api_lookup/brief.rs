@@ -594,8 +594,10 @@ fn row_field(columns: &[String], row: &[String]) -> Option<Field> {
         (!matches!(text, "" | "—")).then_some(text)
     };
     let cell = |column: &str| said(column).map(|text| text.trim_matches('`'));
-    let name = cell("Field").or_else(|| cell("Name"))?.to_owned();
-    let mut line = format!("  {name}");
+    let written = cell("Field").or_else(|| cell("Name"))?;
+    // `actions?` is asked for as `actions`.
+    let name = written.trim_end_matches('?').to_owned();
+    let mut line = format!("  {written}");
     if let Some(kind) = cell("Type").or_else(|| cell("Value")) {
         let _ = write!(line, ": {kind}");
     }

@@ -460,7 +460,10 @@ fn a_short_api_page_names_every_field_it_leaves_out() {
     };
     let field = |line: &str| {
         // `| `name` | ...` of a table, `  name?: type` of an outline.
-        let name = (line.strip_prefix("| `").and_then(|l| l.split('`').next())).or_else(|| {
+        let name = (line
+            .strip_prefix("| `")
+            .and_then(|l| l.split(['`', '?']).next()))
+        .or_else(|| {
             line.strip_prefix("  ")
                 .and_then(|l| l.split([':', '?']).next())
         })?;
@@ -473,6 +476,7 @@ fn a_short_api_page_names_every_field_it_leaves_out() {
         "file:model",
         "file:project",
         "og.RenderSettings",
+        "Hud",
     ] {
         let whole = show(&[name, "--all"]);
         let short = show(&[name]);
