@@ -52,6 +52,18 @@ fn oit_leave_out(position: vec4<f32>) {
   oit_left_out = !oit_shown(position);
 }
 
+// Before a surface's fragment is shaded: whether the pass leaves out its whole
+// quad, which the fragment's own discard then ends ahead of its light. With
+// glass in view every blended surface is drawn twice, and in each of its
+// pixels one of the two passes shows nothing of it. Not a lone pixel: a
+// discard may stop the invocation, and a neighbour still shading takes its
+// derivatives from it. Mixed quads are left out where they are stored.
+fn oit_leave_quad_out(position: vec4<f32>) {
+  let shown = select(0.0, 1.0, oit_shown(position));
+  let along = dpdxFine(shown);
+  oit_quad_out = shown + abs(along) + abs(dpdyFine(shown)) + abs(dpdyFine(along)) == 0.0;
+}
+
 // A shared triangle edge can contribute two disjoint masks for just
 // one layer. Count the fragments (low seven bits, at most 64 nodes) and
 // each sample's layers (four six-bit fields, budget <= 32) together.

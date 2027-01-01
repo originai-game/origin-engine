@@ -400,6 +400,7 @@ fn fs_oit(in: SpriteOut) -> OitOutput {
 
 @fragment
 fn fs_oit_list(in: SpriteOut, @builtin(sample_mask) mask: u32) -> OitOutput {
+  oit_leave_quad_out(in.clip);
   let c = sprite_fragment(in);
   oit_store(in.clip, c, mask, in.oit_key);
   return oit_weighted(c, in.clip.z);
@@ -407,6 +408,7 @@ fn fs_oit_list(in: SpriteOut, @builtin(sample_mask) mask: u32) -> OitOutput {
 
 @fragment
 fn fs_oit_front(in: SpriteOut) -> OitOutput {
+  oit_leave_quad_out(in.clip);
   let c = sprite_fragment(in);
   return oit_hybrid(c, in.clip);
 }
@@ -426,7 +428,7 @@ fn sprite_fragment(in: SpriteOut) -> vec4<f32> {
   if (in.shadow > 0.5) {
     c.a *= drop_shadow_visible(in.world);
   }
-  if (c.a <= 0.0) { discard; }
+  if (c.a <= 0.0 || oit_quad_out) { discard; }
   if (in.fx.y > 0.5) {
     let light = light_at(in.clip.xy, in.fx.y);
     c = vec4<f32>(c.rgb * light, c.a);
@@ -517,6 +519,7 @@ fn fs_msdf_oit(in: SpriteOut) -> OitOutput {
 
 @fragment
 fn fs_msdf_oit_list(in: SpriteOut, @builtin(sample_mask) mask: u32) -> OitOutput {
+  oit_leave_quad_out(in.clip);
   let c = msdf_fragment(in);
   oit_store(in.clip, c, mask, in.oit_key);
   return oit_weighted(c, in.clip.z);
@@ -524,6 +527,7 @@ fn fs_msdf_oit_list(in: SpriteOut, @builtin(sample_mask) mask: u32) -> OitOutput
 
 @fragment
 fn fs_msdf_oit_front(in: SpriteOut) -> OitOutput {
+  oit_leave_quad_out(in.clip);
   let c = msdf_fragment(in);
   return oit_hybrid(c, in.clip);
 }
@@ -548,7 +552,7 @@ fn msdf_fragment(in: SpriteOut) -> vec4<f32> {
   let w = clamp(in.fx.x, 0.0, 1.0) * 0.5;
   let outer = clamp(screen_px_range * (sd + w) + 0.5, 0.0, 1.0);
   let opacity = select(fill, outer, w > 0.0) * in.color.a;
-  if (opacity <= 0.0) { discard; }
+  if (opacity <= 0.0 || oit_quad_out) { discard; }
   let rgb = select(in.color.rgb, mix(in.flash.rgb, in.color.rgb, fill / max(outer, 1e-4)), w > 0.0);
   return vec4<f32>(apply_fog_over(rgb, in.world), opacity);
 }

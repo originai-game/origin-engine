@@ -3,8 +3,9 @@
 
 use glam::{Mat4, Vec3};
 use og_render::{
-    Antialias, Camera, Fluid3d, Fog, MainSplitInputs, MainSplitPlan, Material, RenderDesc,
-    RenderScene, RenderTarget, Renderer, StandardMaterial, WaterBody, WaterOptics, shapes,
+    Antialias, Camera, Fluid3d, Fog, MainSplitInputs, MainSplitPlan, Material, MaterialShader,
+    RenderDesc, RenderScene, RenderTarget, Renderer, ShaderMode, StandardMaterial, Transparency,
+    WaterBody, WaterOptics, shapes,
 };
 
 const SIZE: u32 = 128;
@@ -91,10 +92,19 @@ fn add_pane(scene: &mut RenderScene, ior: f32) {
 
 /// The image after a few frames, and how many times the main pass was opened.
 fn draw(antialias: Antialias, scene: &mut RenderScene) -> (Vec<u8>, u16) {
+    draw_as(antialias, Transparency::default(), scene)
+}
+
+fn draw_as(
+    antialias: Antialias,
+    transparency: Transparency,
+    scene: &mut RenderScene,
+) -> (Vec<u8>, u16) {
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: SIZE,
         height: SIZE,
         antialias,
+        transparency,
         ..Default::default()
     })
     .expect("a GPU adapter");
@@ -204,5 +214,74 @@ fn glass_that_bends_nothing_changes_nothing_in_fog() {
             seen.iter().zip(through).all(|(a, b)| (a - b).abs() <= 6),
             "water {water}: {seen:?}, through glass {through:?}"
         );
+    }
+}
+
+/// A blended sheet that runs through a pane is drawn once behind it and once
+/// before it, each pixel in one of the two: through a pane that bends nothing
+/// it looks as it does with none.
+#[test]
+#[ignore = "requires GPU"]
+fn a_blended_sheet_through_glass_is_whole() {
+    let sheet = |kind: &str, glazed: bool| {
+        let mut scene = bed();
+        let slab = scene.add_mesh(shapes::cuboid(Vec3::new(3.0, 0.01, 3.0)));
+        let blue = scene.add_standard_material(StandardMaterial {
+            color: Vec3::new(0.05, 0.1, 0.9),
+            opacity: 0.6,
+            transparent: 1,
+            clearcoat: f32::from(u8::from(kind == "physical")),
+            ..Default::default()
+        });
+        let mode = match kind {
+            "hooks" => Some((
+                ShaderMode::Hooks,
+                "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { return c; }",
+            )),
+            "full" => Some((
+                ShaderMode::Full { lit: true },
+                "fn fragment(f: FragmentInput, p: Params) -> SurfaceOutput { return standard_surface(f); }",
+            )),
+            _ => None,
+        };
+        if let Some((mode, code)) = mode {
+            let shader = scene.add_shader(MaterialShader {
+                name: kind.into(),
+                code: code.into(),
+                params: Vec::new(),
+                mode,
+            });
+            assert!(scene.set_material_shader(blue, Some(shader)));
+        }
+        let through = Mat4::from_translation(Vec3::Y * 2.0) * Mat4::from_rotation_x(0.5);
+        scene.add_instance(slab, blue, through);
+        if glazed {
+            add_pane(&mut scene, 1.0);
+        }
+        scene
+    };
+    // The pixels that look otherwise.
+    let apart = |a: &[u8], b: &[u8]| {
+        let pixels = a.chunks(4).zip(b.chunks(4));
+        pixels
+            .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 12))
+            .count()
+    };
+    for kind in ["lit", "physical", "hooks", "full"] {
+        for transparency in [Transparency::Weighted, Transparency::LinkedList] {
+            for antialias in [Antialias::Off, Antialias::Msaa4] {
+                let what = format!("{kind}, {transparency:?}, {antialias:?}");
+                let draw = |mut scene| draw_as(antialias, transparency, &mut scene).0;
+                let (open, glazed) = (draw(sheet(kind, false)), draw(sheet(kind, true)));
+                let shown = apart(&open, &draw(bed()));
+                assert!(shown > 2000, "{what}: {shown} pixels of the sheet");
+                let lost = apart(&open, &glazed);
+                println!("{what}: {shown} pixels of the sheet, {lost} otherwise through the pane");
+                assert!(
+                    lost < shown / 20,
+                    "{what}: {lost} pixels are not as without the pane"
+                );
+            }
+        }
     }
 }

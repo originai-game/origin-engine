@@ -806,6 +806,7 @@ fn fs_oit(in: PhysicalOut, @builtin(front_facing) front_facing: bool) -> OitOutp
 fn fs_oit_list(in: PhysicalOut, @builtin(front_facing) front_facing: bool, @builtin(sample_mask) mask: u32) -> OitOutput {
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
+  oit_leave_quad_out(in.clip);
   let c = physical_fragment(in);
   oit_store(in.clip, c, mask, in.oit_key);
   return oit_weighted(c, in.clip.z);
@@ -815,6 +816,7 @@ fn fs_oit_list(in: PhysicalOut, @builtin(front_facing) front_facing: bool, @buil
 fn fs_oit_front(in: PhysicalOut, @builtin(front_facing) front_facing: bool) -> OitOutput {
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
+  oit_leave_quad_out(in.clip);
   let c = physical_fragment(in);
   return oit_hybrid(c, in.clip);
 }
@@ -972,7 +974,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var coverage = 1.0;
   if (DISCARD) {
     coverage = clamp((base.a - material.emissive.w) / max(fwidthFine(base.a), 1e-4) + 0.5, 0.0, 1.0);
-    if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || dissolve.w > 0.5 || look_cut(in.look.y, in.local_pos, in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.look.y, in.world_pos), in.clip.xy, frame.drawn.w)) {
+    if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || dissolve.w > 0.5 || look_cut(in.look.y, in.local_pos, in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.look.y, in.world_pos), in.clip.xy, frame.drawn.w) || oit_quad_out) {
       discard;
     }
   }

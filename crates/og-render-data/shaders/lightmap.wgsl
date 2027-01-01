@@ -96,6 +96,7 @@ fn fs_lightmap_oit(in: LightmappedOut, @builtin(front_facing) front_facing: bool
 fn fs_lightmap_oit_list(in: LightmappedOut, @builtin(front_facing) front_facing: bool, @builtin(sample_mask) mask: u32) -> OitOutput {
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
+  oit_leave_quad_out(in.clip);
   let c = lightmapped_fragment(in);
   oit_store(in.clip, c, mask, in.oit_key);
   return oit_weighted(c, in.clip.z);
@@ -105,6 +106,7 @@ fn fs_lightmap_oit_list(in: LightmappedOut, @builtin(front_facing) front_facing:
 fn fs_lightmap_oit_front(in: LightmappedOut, @builtin(front_facing) front_facing: bool) -> OitOutput {
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
+  oit_leave_quad_out(in.clip);
   let c = lightmapped_fragment(in);
   return oit_hybrid(c, in.clip);
 }

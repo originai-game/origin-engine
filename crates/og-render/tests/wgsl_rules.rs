@@ -1228,6 +1228,74 @@ fn every_fragment_entry_has_at_most_one_discard() {
     );
 }
 
+/// Whether `block`, in the order it runs, asks the arena if the pass leaves
+/// the fragment out before its `discard`, in a function that reads the answer;
+/// `None` while it meets neither.
+fn ends_left_out(
+    module: &naga::Module,
+    f: &naga::Function,
+    block: &naga::Block,
+    asked: &mut bool,
+) -> Option<bool> {
+    use naga::Statement as S;
+    for s in block.iter() {
+        let inner: Vec<(&naga::Function, &naga::Block)> = match s {
+            S::Kill => {
+                let reads = f.expressions.iter().any(|(_, e)| {
+                    matches!(e, naga::Expression::GlobalVariable(g)
+                        if matches!(module.global_variables[*g].name.as_deref(),
+                            Some("oit_quad_out" | "oit_left_out")))
+                });
+                return Some(*asked && reads);
+            }
+            S::Call { function, .. } => {
+                let callee = &module.functions[*function];
+                *asked |= matches!(
+                    callee.name.as_deref(),
+                    Some("oit_leave_out" | "oit_leave_quad_out")
+                );
+                vec![(callee, &callee.body)]
+            }
+            S::Block(b) => vec![(f, b)],
+            S::If { accept, reject, .. } => vec![(f, accept), (f, reject)],
+            S::Switch { cases, .. } => cases.iter().map(|c| (f, &c.body)).collect(),
+            S::Loop {
+                body, continuing, ..
+            } => vec![(f, body), (f, continuing)],
+            _ => Vec::new(),
+        };
+        for (f, block) in inner {
+            if let Some(found) = ends_left_out(module, f, block, asked) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// With glass in view every blended surface is drawn twice. A shader that can
+/// discard ends what the pass leaves out there, ahead of its light.
+#[test]
+fn a_blended_fragment_the_pass_leaves_out_ends_at_its_discard() {
+    let (mut checked, mut failures) = (0, Vec::new());
+    for s in og_render::shader_sources() {
+        let module = naga::front::wgsl::parse_str(&s.wgsl)
+            .unwrap_or_else(|e| panic!("{}: {}", s.label, e.emit_to_string(&s.wgsl)));
+        for ep in &module.entry_points {
+            if !(ep.name.ends_with("oit_list") || ep.name.ends_with("oit_front")) {
+                continue;
+            }
+            let found = ends_left_out(&module, &ep.function, &ep.function.body, &mut false);
+            checked += usize::from(found.is_some());
+            if found == Some(false) {
+                failures.push(format!("{}: {}", s.label, ep.name));
+            }
+        }
+    }
+    assert!(checked > 0, "no such entry");
+    assert!(failures.is_empty(), "shaded, then left out: {failures:#?}");
+}
+
 /// Full-matrix Naga validation for every `ShaderComposer`-produced variant
 /// (standard, bindless, subgroup cull/crowd/meshlet, OIT list, weather-excluded,
 /// and compatibility-mode lowered).

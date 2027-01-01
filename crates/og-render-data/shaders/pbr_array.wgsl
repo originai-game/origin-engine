@@ -96,6 +96,7 @@ fn fs_oit_list(in: VertexOut, @builtin(front_facing) front_facing: bool, @builti
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
   array_layers(in.layer);
+  oit_leave_quad_out(in.clip);
   let c = lit_fragment(in);
   oit_store(in.clip, c, mask, in.oit_key);
   return oit_weighted(c, in.clip.z);
@@ -106,6 +107,7 @@ fn fs_oit_front(in: VertexOut, @builtin(front_facing) front_facing: bool) -> Oit
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
   array_layers(in.layer);
+  oit_leave_quad_out(in.clip);
   let c = lit_fragment(in);
   return oit_hybrid(c, in.clip);
 }
@@ -131,6 +133,7 @@ fn fs_lightmap_array_oit_list(in: LightmappedOut, @builtin(front_facing) front_f
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
   array_layers(look_layer(in.look));
+  oit_leave_quad_out(in.clip);
   let c = lightmapped_fragment(in);
   oit_store(in.clip, c, mask, in.oit_key);
   return oit_weighted(c, in.clip.z);
@@ -141,6 +144,7 @@ fn fs_lightmap_array_oit_front(in: LightmappedOut, @builtin(front_facing) front_
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
   array_layers(look_layer(in.look));
+  oit_leave_quad_out(in.clip);
   let c = lightmapped_fragment(in);
   return oit_hybrid(c, in.clip);
 }

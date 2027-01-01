@@ -22,6 +22,10 @@ var<private> oit_pass: bool;
 // leaves out: the weighted targets take nothing of it either.
 var<private> oit_left_out: bool;
 
+// Set by the arena (oit_arena.wgsl `oit_leave_quad_out`) for a fragment whose
+// whole quad the pass leaves out: it ends at its shader's one discard.
+var<private> oit_quad_out: bool;
+
 // 1 only in the linked-list pipelines (oit.rs `pipeline` with Oit::List),
 // the only fragments that read the vertex stages' `oit_key`. Every other
 // pipeline of a module leaves the key's per-vertex hash out: drivers kept it

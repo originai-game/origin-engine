@@ -48,6 +48,7 @@ fn fs_oit(in: CustomOut, @builtin(front_facing) front: bool) -> OitOutput {
 @fragment
 fn fs_oit_list(in: CustomOut, @builtin(front_facing) front: bool, @builtin(sample_mask) mask: u32) -> OitOutput {
   oit_pass = true;
+  oit_leave_quad_out(in.clip);
   let c = custom_fragment(in, front);
   oit_store(in.clip, c, mask, in.oit_key);
   return oit_weighted(c, in.clip.z);
@@ -56,6 +57,7 @@ fn fs_oit_list(in: CustomOut, @builtin(front_facing) front: bool, @builtin(sampl
 @fragment
 fn fs_oit_front(in: CustomOut, @builtin(front_facing) front: bool) -> OitOutput {
   oit_pass = true;
+  oit_leave_quad_out(in.clip);
   let c = custom_fragment(in, front);
   return oit_hybrid(c, in.clip);
 }
@@ -73,7 +75,7 @@ fn custom_fragment(in: CustomOut, front: bool) -> vec4<f32> {
   let dpy = dpdy(in.world);
   let v = toward_eye(in.world);
   let out = custom_surface(in, v);
-  if (DISCARD && custom_cut(out)) { discard; }
+  if (DISCARD && (custom_cut(out) || oit_quad_out)) { discard; }
   let mode = u32(material.flags.w);
   let alpha = select(1.0, out.color.a, (mode & 4u) != 0u);
   if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(out.color.rgb, alpha); }
