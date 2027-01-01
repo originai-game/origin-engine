@@ -1,6 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { Image, Show, Text, View, createRenderEffect, createSignal, formatNumber, onCleanup, untrack, useContext, useDrives, usePart, type UiEvent } from "@origingame/engine/ui";
-import { UnderThumbContext } from "../layout/under-thumb";
+import { Image, Show, Text, View, createRenderEffect, createSignal, formatNumber, untrack, useDrives, usePart, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { Socket } from "./plate";
 
@@ -17,7 +16,7 @@ export interface AbilitySlotProps {
   spentIcon?: Texture | string | undefined;
   /** Its name in the player's language, read by screen readers and probes, and drawn under the slot with `showName`. */
   name: string;
-  /** The input action that uses it; its key shows under the slot. On touch, which has no key, a slot in one of a `Hud`'s places is itself the button under the thumb, unless the `Hud` is given its `actions`. Empty or absent shows none. */
+  /** The input action that uses it; its key shows under the slot, and none on touch, which has no key. Empty or absent shows none. */
   action?: string | undefined;
   /** Seconds until it can be used again; 0 when it waits for nothing. */
   cooldown?: number | undefined;
@@ -101,15 +100,8 @@ export function AbilitySlot(props: AbilitySlotProps) {
       <Text hidden class={`absolute z-20 ${look().piece("count")}`}>{formatNumber(props.charges ?? 0)}</Text>
     </Show>
   );
-  // In a HUD that puts the actions under the thumb itself, the socket goes there with its action.
-  const thumb = props.onPress ? null : useContext(UnderThumbContext);
   useDrives(() => (props.onPress ? props.action : undefined));
-  if (thumb) {
-    createRenderEffect(() => {
-      if (props.action) onCleanup(thumb.socket(props.action, props));
-    });
-  }
-  const slot = () => (
+  return (
     <View
       agentId={props.id}
       role={props.onPress ? "button" : "img"}
@@ -141,5 +133,4 @@ export function AbilitySlot(props: AbilitySlotProps) {
       </Show>
     </View>
   );
-  return thumb ? <Show when={!(props.action && thumb.has(props.action))}>{slot}</Show> : slot();
 }

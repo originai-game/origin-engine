@@ -50,6 +50,14 @@ export function plainText(plain: Readonly<Record<string, readonly string[]>>): s
   return [`${all.size} part(s) of the interface shown have the engine's plain look, the game's skin having none of their name (\`og api show Skin\`):`, ...shown.map(([screen, parts]) => `  ${screen}: ${parts.join(", ")}`)].join("\n");
 }
 
+/** The actions no control on the screen gives a phone's player, by screen; empty when no phone was inspected. */
+export function touchText(without: Readonly<Record<string, readonly string[]>>): string {
+  if (Object.keys(without).length === 0) return "";
+  const shown = Object.entries(without).filter(([, actions]) => actions.length > 0);
+  if (shown.length === 0) return "on a phone every live action with a key has a control on the screen";
+  return ["on a phone these live actions have a key and no control on the screen (the `touch` of `Hud`; a press on the world that does the same is not seen here):", ...shown.map(([screen, actions]) => `  ${screen}: ${actions.join(", ")}`)].join("\n");
+}
+
 /** The screens shown that the skin names no design of. */
 export function designText(designs: Readonly<Record<string, string | null>>): string {
   const without = Object.entries(designs).filter(([, d]) => d === null).map(([screen]) => screen);

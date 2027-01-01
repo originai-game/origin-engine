@@ -188,16 +188,15 @@ export class Renderer {
   readonly locale = createSignal("");
   /** The world's skin (`setSkin`); null is the engine's plain look. */
   readonly skin = createSignal<Skin | null>(null);
-  /** The actions a control of the game's own drives on touch, by how many do: `Hud` leaves them to it. */
-  readonly touched = createSignal<ReadonlyMap<string, number>>(new Map());
+  /** The actions a control on the screen drives on touch, by how many do. */
+  readonly touched = new Map<string, number>();
   /** A control drives `action` on touch until the answer is called. */
   touches(action: string): () => void {
-    const count = (by: number) => this.touched.update((was) => {
-      const now = new Map(was), n = (now.get(action) ?? 0) + by;
-      if (n > 0) now.set(action, n);
-      else now.delete(action);
-      return now;
-    });
+    const count = (by: number) => {
+      const n = (this.touched.get(action) ?? 0) + by;
+      if (n > 0) this.touched.set(action, n);
+      else this.touched.delete(action);
+    };
     count(1);
     return () => count(-1);
   }

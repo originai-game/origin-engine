@@ -117,9 +117,12 @@ impl HostInputRouter {
     /// [`og_input::NormalizedVirtualAction`]s bundled in [`SimInputDelta`],
     /// and caches visual-only [`UiZoneFeedback`] for `og-ui`.
     pub fn resolve_pre_tick(&mut self) -> SimInputDelta {
-        let (virtual_actions, feedback) =
-            self.zones
-                .resolve(&self.snapshot.touch_zones, &self.ui_pointers, self.surface);
+        let (virtual_actions, feedback) = self.zones.resolve(
+            &self.snapshot.touch_zones,
+            &self.ui_pointers,
+            self.surface,
+            |x, y| focus::hit_capture_region(&self.snapshot, x, y).is_some(),
+        );
         self.last_feedback = feedback;
         SimInputDelta {
             surface: self.surface,

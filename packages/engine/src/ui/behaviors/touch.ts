@@ -1,5 +1,5 @@
 import { RendererContext } from "../rt.ts";
-import { type Accessor, createContext, createRenderEffect, onCleanup, useContext } from "../signals.ts";
+import { createRenderEffect, onCleanup, useContext } from "../signals.ts";
 import type { UiNode } from "../types.ts";
 import { definePrimitive } from "./primitive.ts";
 
@@ -21,23 +21,13 @@ export interface TouchOptions {
   value?: number | undefined;
 }
 
-/** Whether the touch controls made here are a `Hud`'s own, which it does not count as the game's. */
-export const HudThumbContext = createContext(false);
-
-/** Says that a finger drives `action` on the control made here, so a `Hud` gives it no button of its own. */
+/** Says that a finger drives `action` on the control made here, so `og inspect ui` does not name it as one a phone has no control for. */
 export function useDrives(action: () => string | undefined): void {
   const renderer = useContext(RendererContext)!;
-  if (useContext(HudThumbContext)) return;
   createRenderEffect(() => {
     const name = action();
     if (name) onCleanup(renderer.touches(name));
   });
-}
-
-/** The actions a control of the game's own drives on touch now. */
-export function useTouched(): (action: string) => boolean {
-  const touched: Accessor<ReadonlyMap<string, number>> = useContext(RendererContext)!.touched;
-  return (action) => touched().has(action);
 }
 
 /**

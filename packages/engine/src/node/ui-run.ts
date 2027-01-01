@@ -44,10 +44,17 @@ import { beginBundle, createEngine, type Engine, type GameToken } from "../runti
 import type { RunControl, RunOutput } from "./run.ts";
 import { og } from "../index.ts";
 import { mount, renderers, untrack } from "../ui/index.ts";
+import { touchNeeds } from "../ui/layout/touch-needs.ts";
 import { skinPages } from "./ui-skin.ts";
-import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, plainText, designText, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
+import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, plainText, touchText, designText, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
 import { compare, sheet, type SheetCell } from "./ui-sheet.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
+
+/** The live actions with a key that no control on the screen now gives a finger. */
+function untouched(engine: Engine): string[] {
+  const touched = renderers.get(engine.id)?.touched;
+  return touchNeeds(engine.world).map((a) => a.action).filter((a) => !touched?.has(a));
+}
 
 /**
  * The surfaces of the matrix: CSS size, device pixels per CSS pixel, safe area, pointer. Phone and tablet as the
@@ -269,10 +276,10 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     script: string,
     seconds: number,
     variants: ReadonlyArray<{ scale: number }>,
-  ): Promise<Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; designs: Readonly<Record<string, string>>; warnings: string[]; tier: string }>> => {
+  ): Promise<Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; untouched: string[]; designs: Readonly<Record<string, string>>; warnings: string[]; tier: string }>> => {
     const vp = BREAKPOINTS[bp]!;
     let engine: Engine | undefined;
-    const out: Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; designs: Readonly<Record<string, string>>; warnings: string[]; tier: string }> = [];
+    const out: Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; untouched: string[]; designs: Readonly<Record<string, string>>; warnings: string[]; tier: string }> = [];
     let tier = "none";
     const overflow = /^'[^']+' is laid out \d+ px past the \d+x\d+ screen/;
     try {
@@ -290,7 +297,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       const baseWarnings: string[] = [];
       await play(engine, script, seconds, baseWarnings);
 
-      const captureSample = (warnings: string[]): { frame: UiFrameSnapshot | null; image: Image | null; plain: string[] } => {
+      const captureSample = (warnings: string[]): { frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; untouched: string[] } => {
         let image: Image | null = null;
         if (hasL1Capture) {
           const shot = captureRawFrame(engine!, extras, false);
@@ -307,7 +314,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         if (f.ok) for (const warning of f.value.warnings) {
           if (overflow.test(warning)) warnings.push(`og.ui: ${warning}`);
         }
-        return { frame: f.ok ? f.value : null, image, plain: renderers.get(engine!.id)?.plainParts() ?? [] };
+        return { frame: f.ok ? f.value : null, image, plain: renderers.get(engine!.id)?.plainParts() ?? [], untouched: vp.coarsePointer ? untouched(engine!) : [] };
       };
 
       for (const [idx, variant] of variants.entries()) {
@@ -471,6 +478,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const measures: UiMeasure[] = [];
   /** Each screen's parts in the engine's plain look. */
   const plain: Record<string, string[]> = {};
+  /** Each screen's actions a phone's player has no control for, at the phones and tablets inspected. */
+  const without: Record<string, string[]> = {};
   /** The picture each screen is made from (`Skin.designs`); null for one without. */
   const designs: Record<string, string | null> = {};
   const images: Image[] = [];
@@ -500,6 +509,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         writeFileSync(join(outDir, uiFrame), JSON.stringify(r.frame));
         found = checkFrame(r.frame, cell);
         plain[screen.name] = [...new Set([...(plain[screen.name] ?? []), ...run.plain])].sort();
+        if (BREAKPOINTS[bp]!.coarsePointer) without[screen.name] = [...new Set([...(without[screen.name] ?? []), ...run.untouched])].sort();
         measures.push(...measureFrame(r.frame, cell, { image: img }));
         if (scale === 100) unscaledFrame = r.frame;
         else if (unscaledFrame) measures.push(...measureScale(unscaledFrame, r.frame, cell));
@@ -525,8 +535,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const rules = RULES.map((r) => (r.kind === "finding" ? { ...r, findings: findings.filter((f) => f.rule === r.id).length } : { ...r, measures: measures.filter((m) => m.measure === r.id).length }));
   // Every cell's frame, so a reader holds a finding's `at` against the frame it was measured on.
   const frames = cells.map((c) => ({ cell: cellName(c), screen: c.screen, breakpoint: c.breakpoint, viewport: [BREAKPOINTS[c.breakpoint]!.width, BREAKPOINTS[c.breakpoint]!.height], frame: c.frame ? join(outDir, c.frame) : null }));
-  writeFileSync(join(outDir, "check.json"), JSON.stringify({ project: project_, cells: cells.length, uncheckedCount, plainParts: plain, findings, measures, rules, frames, cellList: cells.map((c) => ({ index: c.index, cell: cellName(c), dpr: c.dpr, frame: c.frame, uiFrame: c.uiFrame })) }, null, 1) + "\n");
-  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s)${narrow})\n${plainText(plain)}`, measures));
+  writeFileSync(join(outDir, "check.json"), JSON.stringify({ project: project_, cells: cells.length, uncheckedCount, plainParts: plain, untouched: without, findings, measures, rules, frames, cellList: cells.map((c) => ({ index: c.index, cell: cellName(c), dpr: c.dpr, frame: c.frame, uiFrame: c.uiFrame })) }, null, 1) + "\n");
+  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s)${narrow})\n${plainText(plain)}\n${touchText(without)}`, measures));
   if (mode === "preview") {
     // One sheet per screen: a row per breakpoint, a column per locale and scale.
     const sheets: string[] = [];
@@ -553,8 +563,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     else process.stdout.write(`${command}: ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s; ${sheets.map((s) => basename(s)).join(", ")}; ${join(outDir, "index.json")}\n${designText(designs)}\n`);
     return exitCode;
   }
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ cells: cells.length, findings, measures: measures.length, plainParts: plain, frames, report: join(outDir, "check.json"), uncheckedCount }) + "\n");
-  else process.stdout.write(formatText(findings, `${command}: ${project_}, ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s (${join(outDir, "check.json")})\n${plainText(plain)}`, measures));
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ cells: cells.length, findings, measures: measures.length, plainParts: plain, untouched: without, frames, report: join(outDir, "check.json"), uncheckedCount }) + "\n");
+  else process.stdout.write(formatText(findings, `${command}: ${project_}, ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s (${join(outDir, "check.json")})\n${plainText(plain)}\n${touchText(without)}`, measures));
   return exitCode;
 
 }

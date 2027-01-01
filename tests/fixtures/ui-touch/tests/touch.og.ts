@@ -1,6 +1,5 @@
-// Held in a hand, the game offers what it offers at a desk: a button under
-// the thumb for each thing the player does, a way to pause, and screens that
-// lie whole inside the glass.
+// Held in a hand, the game has the touch controls it drew and none of the
+// engine's, and its screens lie whole inside the glass.
 import { expect, test } from "bun:test";
 import { runPlaytest, timeline } from "@origingame/engine/playtest";
 
@@ -13,52 +12,66 @@ const texts = (dump: Dump) => shown(dump).flatMap((e) => (e.text ? [e.text] : []
 const outside = (dump: Dump, width: number, height: number) =>
   shown(dump).filter((e) => (e.text || e.id) && (e.x < -0.5 || e.y < -0.5 || e.x + e.width > width + 0.5 || e.y + e.height > height + 0.5)).map((e) => e.text ?? e.id);
 
-test("the HUD puts what a game's keys do under the thumb, and leaves out what no player is told of", async () => {
+test("a phone has the controls the game drew and no others, and a control over the camera's drag keeps its finger", async () => {
   const run = await runPlaytest({
     size: "844x390",
     commands: timeline([
       [0.1, "touch:1:down:420,60"],
-      [0.16, "touch:1:up:420,60"],
-      [0.4, "dump_ui:own.json"],
-      [0.5, "touch:1:down:touch-strike"],
-      [0.6, "touch:1:up:touch-strike"],
-      [0.7, "touch:1:down:touch-guard"],
-      [0.8, "touch:1:up:touch-guard"],
+      [0.2, "touch:1:up:420,60"],
+      [0.5, "dump_ui:own.json"],
+      [0.6, "touch:1:down:swing"],
+      [0.7, "touch:1:up:swing"],
       [0.9, "expect:state:strike==1"],
-      [0.9, "expect:state:guard==1"],
-      [1.4, "hud:chosen"],
-      [1.7, "dump_ui:chosen.json"],
-      [1.8, "hud:none"],
-      [2.1, "dump_ui:none.json"],
-      [2.2, "touch:1:down:touch-pause"],
-      [2.3, "touch:1:up:804,40"],
-      [2.5, "expect:state:screen==paused"],
-      [2.6, "quit"],
+      // The lamp lies on the right half, which turns the camera; a finger that came down on it does not.
+      [1.0, "touch:1:down:lamp"],
+      [1.1, "touch:1:move:600,120"],
+      [1.1, "expect:state:turned==0"],
+      [1.2, "touch:1:up:600,120"],
+      [1.3, "touch:1:down:600,120"],
+      [1.4, "touch:1:move:640,120"],
+      [1.5, "expect:state:turned>0"],
+      [1.6, "touch:1:up:640,120"],
+      [1.7, "hud:bare"],
+      [2.0, "dump_ui:bare.json"],
+      [2.1, "hud:chosen"],
+      [2.4, "dump_ui:chosen.json"],
+      [2.5, "hud:own"],
+      [2.8, "touch:1:down:touch-pause"],
+      [2.9, "touch:1:up:804,40"],
+      [3.1, "expect:state:screen==paused"],
+      [3.2, "quit"],
     ]),
   });
   const own = run.json<Dump>("own.json");
-  // The stick, the game's own horn once, and what is left of its actions.
-  expect(buttons(own)).toEqual(["guard", "horn", "move", "pause", "strike"]);
-  // A button without a picture says its action's label, through the string table when it names one there.
-  expect(texts(own)).toContain("Strike");
-  // The socket drawn in a place is the button now, with its wait, and stands under the thumb alone.
-  expect(texts(own).filter((s) => s === "3")).toHaveLength(1);
-  const guard = shown(own).find((e) => e.id === "touch-guard")!;
-  expect(guard.x + guard.width).toBeGreaterThan(844 - 160);
-  expect(guard.y).toBeGreaterThan(195);
-
-  const chosen = run.json<Dump>("chosen.json");
-  expect(buttons(chosen)).toEqual(["horn"]);
-  expect(shown(chosen).some((e) => e.id === "guard")).toBe(true);
-  expect(buttons(run.json<Dump>("none.json"))).toEqual(["pause"]);
-});
-
-test("a game with one screen has its HUD without a screen stack", async () => {
-  const run = await runPlaytest({ size: "844x390", commands: timeline([[0.1, "hud:bare"], [0.2, "touch:1:down:420,60"], [0.3, "touch:1:up:420,60"], [0.6, "dump_ui:bare.json"], [0.7, "quit"]]) });
+  expect(buttons(own)).toEqual(["look", "pause"]);
   const bare = run.json<Dump>("bare.json");
   expect(texts(bare)).toContain("Distance");
-  // What the game's own controls drove is the HUD's to offer now they are gone.
-  expect(buttons(bare)).toEqual(["ask", "guard", "horn", "lamp", "pause", "strike"]);
+  expect(buttons(bare)).toEqual(["look"]);
+  // Given its actions, a stick and a pause, it lays out those the skin has a part for.
+  expect(buttons(run.json<Dump>("chosen.json"))).toEqual(["horn"]);
+});
+
+test("a car is driven by the thumbs, on the pair the game placed, and a bar too wide for a hand is whole in it", async () => {
+  const run = await runPlaytest({ size: "390x844", commands: timeline([
+    [0.1, "hud:dash"],
+    [0.1, "show:driving"],
+    [0.3, "touch:1:down:200,600"],
+    [0.4, "touch:1:up:200,600"],
+    [0.7, "dump_ui:car.json"],
+    [0.8, "touch:1:down:touch-gas"],
+    [0.8, "touch:2:down:touch-steer-less"],
+    [0.9, "expect:state:gas==1"],
+    [0.9, "expect:state:steer==-1"],
+    [1.0, "touch:2:up:touch-steer-less"],
+    [1.1, "touch:2:down:touch-steer-more"],
+    [1.2, "expect:state:steer==1"],
+    [1.3, "quit"],
+  ]) });
+  const car = run.json<Dump>("car.json");
+  expect(buttons(car)).toEqual(["gas", "look", "steer-less", "steer-more"]);
+  const at = (id: string) => shown(car).find((e) => e.id === id)!;
+  expect(outside(car, 390, 844)).toEqual([]);
+  expect(at("fuel").width).toBeLessThan(390);
 });
 
 test("on touch a row of hints names no key that is not there", async () => {
@@ -85,10 +98,10 @@ test("a menu follows the hand on it from a touch to a key and back", async () =>
   expect(texts(run.json<Dump>("keyed.json"))).toContain("Choose");
 });
 
-test("at a desk the HUD draws no buttons and its sockets stand in their places", async () => {
+test("at a desk no touch control shows and its sockets stand in their places", async () => {
   const run = await runPlaytest({ size: "1280x720", commands: timeline([[0.1, "key_down:KeyJ"], [0.2, "key_up:KeyJ"], [0.4, "dump_ui:desk.json"], [0.5, "quit"]]) });
   const desk = run.json<Dump>("desk.json");
-  expect(buttons(desk).filter((b) => b !== "horn")).toEqual([]);
+  expect(buttons(desk)).toEqual([]);
   expect(shown(desk).some((e) => e.id === "guard")).toBe(true);
   expect(texts(desk)).toContain("Swing");
 });

@@ -122,7 +122,7 @@ function useCompactTouch() {
 /** @internal A touch button's agent id; an axis's two say which way they go. */
 export const touchId = (action: string, value?: number) => `touch-${action}${value === undefined ? "" : value < 0 ? "-less" : "-more"}`;
 
-/** An input action held by a thumb. `Hud` lays out the play screen's own from its `actions`; use this for one that belongs to a panel. */
+/** An input action held by a thumb. The play screen's stand in the `touch` of `Hud`. Its `part` is the game's own, made with the rest of the skin: a `ring` picture or a class for its ground, an `active:` or `group-active/part:` look for the press, its icon or its word as children. */
 export function TouchButton(props: Pick<VirtualJoystickProps, "action" | "label" | "children" | "class" | "aim" | "part" | "value">): UiChild {
   const small = useCompactTouch();
   return (
