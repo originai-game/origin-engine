@@ -5,6 +5,7 @@ use super::*;
 use crate::gpu::bundle::Encode;
 mod bed;
 mod geometry;
+mod laid;
 mod settle;
 mod top;
 
@@ -34,14 +35,20 @@ pub(super) fn shadow_source() -> String {
 pub(crate) struct MeshSnow {
     shell: geometry::Shell,
     gpu: Option<Gpu>,
+    /// Whether this frame draws it, and the box of what of it casts a shadow.
+    shown: bool,
     caster_bounds: Option<(Vec3, Vec3)>,
 }
 
 struct Gpu {
     samples: u32,
     made: crate::deferred::Deferred<Pipelines>,
-    vertices: wgpu::Buffer,
+    /// The snow's points before any has fallen, its faces and how much of it
+    /// lies (laid.rs); and its points where it stands, the shader's to write.
+    laid: wgpu::Buffer,
     indices: wgpu::Buffer,
+    shares: wgpu::Buffer,
+    vertices: wgpu::Buffer,
 }
 
 struct Pipelines {
@@ -192,15 +199,15 @@ impl Gpu {
                 },
             )
         };
-        let vertices = buffer(
-            geometry::MAX_POINTS as u64 * VERTICES.array_stride,
-            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
-        );
-        // A surface has about two triangles a point, its skirts included.
+        let points = geometry::MAX_POINTS as u64 * VERTICES.array_stride;
+        let storage = wgpu::BufferUsages::STORAGE;
+        let laid = buffer(points, storage);
+        let vertices = buffer(points, wgpu::BufferUsages::VERTEX | storage);
         let indices = buffer(
-            (geometry::MAX_POINTS * 6 * size_of::<u32>()) as u64,
+            (laid::MAX_INDICES * size_of::<u32>()) as u64,
             wgpu::BufferUsages::INDEX,
         );
+        let shares = buffer((laid::PAGES * size_of::<f32>()) as u64, storage);
         let layouts = [r.shared.frame_layout.clone(), r.shared.fx_layout.clone()];
         let shadow_layout = r.shadows.shadow_layouts[0].clone();
         let (features, full) = (r.info.without.features(), r.info.tier == Tier::Full);
@@ -212,8 +219,10 @@ impl Gpu {
                 let source = features.compose_lit(source(), full);
                 Pipelines::new(&device, &layouts, &shadow_layout, source, filter, samples)
             }),
-            vertices,
+            laid,
             indices,
+            shares,
+            vertices,
         }
     }
 }
@@ -222,6 +231,7 @@ impl Renderer {
     pub(super) fn prepare_mesh_snow(&mut self, scene: &RenderScene, eye: Vec3) {
         let snow = &mut self.world.mesh_snow;
         snow.caster_bounds = None;
+        snow.shown = false;
         if self.info.tier != Tier::Full
             || !self.info.caps.contains(Caps::COMPUTE | Caps::MRT)
             || self.info.without.contains(LitFeatures::SURFACE_WEATHER)
@@ -230,55 +240,29 @@ impl Renderer {
                 .surface_weather
                 .is_some_and(|w| w.snow > 0.0 && w.snow_depth > 0.0)
         {
-            snow.shell.indices.clear();
+            snow.shell.laid.place(Vec::new());
             snow.shell.beds.waiting = false;
-            snow.shell.casting = 0;
             return;
         }
         snow.shell.build(scene, eye, &self.rw.cache.meshes);
-        if !snow.active() {
+        if snow.shell.laid.is_empty() {
             return;
         }
-        if snow.shell.casting > 0 {
-            let mut lo = Vec3::splat(f32::INFINITY);
-            let mut hi = Vec3::splat(f32::NEG_INFINITY);
-            for v in &snow.shell.points {
-                let p = Vec3::from_slice(&v[0]);
-                lo = lo.min(p);
-                hi = hi.max(p);
-            }
-            snow.caster_bounds = Some((lo, hi + Vec3::Y * 0.1));
-        }
-        if snow
-            .gpu
-            .as_ref()
-            .is_none_or(|gpu| gpu.samples != self.samples)
-        {
+        let new = snow.gpu.as_ref().is_none_or(|g| g.samples != self.samples);
+        if new {
             self.world.mesh_snow.gpu = Some(Gpu::new(self));
         }
+        let snow = &mut self.world.mesh_snow;
+        let gpu = snow.gpu.as_ref().expect("snow prepared");
+        let buffers = [&gpu.laid, &gpu.indices, &gpu.shares];
+        snow.shell.laid.upload(&self.queue, buffers, new);
         // A display frame shows it once its pipelines are made. Until then
         // what it lies on is as white, and flat.
-        let snow = &mut self.world.mesh_snow;
-        if (snow.gpu.as_ref()).is_some_and(|gpu| gpu.made.ready().is_none()) {
-            snow.shell.indices.clear();
-            snow.shell.casting = 0;
-            snow.caster_bounds = None;
-            return;
+        snow.shown = gpu.made.ready().is_some();
+        if snow.shown {
+            let casters = snow.shell.laid.casters();
+            snow.caster_bounds = casters.map(|(lo, hi)| (lo, hi + Vec3::Y * 0.1));
         }
-        let snow = &self.world.mesh_snow;
-        let gpu = snow.gpu.as_ref().expect("snow prepared");
-        crate::traffic::write_buffer(
-            &self.queue,
-            &gpu.vertices,
-            0,
-            bytemuck::cast_slice(&snow.shell.points),
-        );
-        crate::traffic::write_buffer(
-            &self.queue,
-            &gpu.indices,
-            0,
-            bytemuck::cast_slice(&snow.shell.indices),
-        );
     }
 
     pub(super) fn fill_mesh_snow(&self, encoder: &mut crate::Encoder) {
@@ -288,7 +272,7 @@ impl Renderer {
         }
         let gpu = snow.gpu.as_ref().expect("snow prepared");
         let made = gpu.made.poll().expect("snow prepared");
-        let n = snow.shell.points.len();
+        let n = snow.shell.laid.points();
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh snow"),
             layout: &made.fill.get_bind_group_layout(0),
@@ -312,6 +296,14 @@ impl Renderer {
                         offset: 0,
                         size: wgpu::BufferSize::new(n as u64 * VERTICES.array_stride),
                     }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 25,
+                    resource: gpu.laid.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 26,
+                    resource: gpu.shares.as_entire_binding(),
                 },
             ],
         });
@@ -338,7 +330,7 @@ impl MeshSnow {
         self.shell.beds.waiting
     }
     pub(super) fn active(&self) -> bool {
-        !self.shell.indices.is_empty()
+        self.shown
     }
     pub(super) fn casts(&self, f: &Frustum) -> bool {
         self.caster_bounds
@@ -347,15 +339,17 @@ impl MeshSnow {
     pub(super) fn draw(&self, pass: &mut impl Encode, draw: Draw) {
         let gpu = self.gpu.as_ref().expect("snow prepared");
         let made = gpu.made.poll().expect("snow prepared");
-        let count = self.shell.indices.len() as u32;
-        let (pipeline, count) = match draw {
-            Draw::Lit => (&made.lit, count),
-            Draw::Depth => (&made.depth, count),
-            Draw::Shadow => (&made.shadow, self.shell.casting),
+        let [casting, still] = self.shell.laid.draws();
+        let (pipeline, still) = match draw {
+            Draw::Lit => (&made.lit, still),
+            Draw::Depth => (&made.depth, still),
+            Draw::Shadow => (&made.shadow, 0..0),
         };
         pass.set_pipeline(pipeline);
         pass.set_vertex_buffer(0, gpu.vertices.slice(..));
         pass.set_index_buffer(gpu.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..count, 0, 0..1);
+        for range in [casting, still].into_iter().filter(|r| !r.is_empty()) {
+            pass.draw_indexed(range, 0, 0..1);
+        }
     }
 }
