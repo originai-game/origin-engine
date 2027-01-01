@@ -160,7 +160,8 @@ struct Frame {
   // (0: none), y how much of what walls keep out they keep out, z its depth over half its side, w its depth bias.
   weather_lee_view: mat4x4<f32>,
   weather_lee: vec4<f32>,
-  // The light in the rooms behind lit window panes (pbr.wgsl `window_glow`): rgb what a pane gives off, w unused.
+  // The light in the rooms behind lit window panes (pbr.wgsl `window_glow`): rgb what a pane gives off. w: the least a lamp may add to
+  // a pixel and be drawn (area.wgsl `lamp_seen`); 0, all are, in the views whose exposure is not known.
   window_light: vec4<f32>,
 };
 

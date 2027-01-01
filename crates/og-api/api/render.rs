@@ -1095,6 +1095,13 @@ pub struct RenderSettings {
     #[og::max(16)]
     #[og::tunable]
     pub lodBias: f32,
+    /// The least a point or spot light may add to a pixel and still be drawn there, as a share of white in the exposed frame: a lamp too faint to see costs its shading and its shadow for nothing. The default is an eighth of an 8-bit step at middle grey; 0 draws every lamp as far as it reaches.
+    #[og::default(0.0005)]
+    #[og::min(0)]
+    #[og::max(0.1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub lightCutoff: f32,
     /// Draw the baked lighting of the scenes that have it (og bake lightmaps): static models with their lightmaps, everything else inside an IrradianceRegion with its probes. False draws every scene as if unbaked, its ambient light from the sky or the environment map.
     #[og::default(true)]
     pub bakedLighting: bool,

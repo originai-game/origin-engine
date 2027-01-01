@@ -159,6 +159,7 @@ impl RenderScene {
             lighting: SceneLighting {
                 light: DirectionalLight::default(),
                 lights: Vec::new(),
+                light_cutoff: 0.0005,
                 light_cookies: Vec::new(),
                 baked: crate::BakedLighting::default(),
                 live_regions: Vec::new(),

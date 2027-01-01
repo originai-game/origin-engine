@@ -304,6 +304,7 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         color: glam::Vec3::new(night.r, night.g, night.b),
         depth: s.night_depth.clamp(0.0, 1.0),
     };
+    scene.lighting.light_cutoff = s.light_cutoff.max(0.0);
     scene.look.post.exposure_meter = og_render::ExposureMeter {
         low: s.auto_exposure_low,
         high: s.auto_exposure_high,

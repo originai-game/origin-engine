@@ -183,7 +183,9 @@ pub(crate) struct FrameUniform {
     /// keep out they do keep out, z: its depth over half its square's side,
     /// w: the depth bias.
     pub lee: [[f32; 4]; 5],
-    /// `SceneAtmosphere::window_light`.
+    /// rgb: `SceneAtmosphere::window_light`, w: `SceneLighting::light_cutoff`
+    /// in the main camera's own copy, 0 in the views that keep their radiance
+    /// as it is.
     pub window_light: [f32; 4],
 }
 
