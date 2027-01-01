@@ -138,6 +138,7 @@ pub(crate) fn mount_front(
             let mut map = og_input::actions::lock(&route_actions);
             map.set_surface(delta.surface);
             map.set_virtual_actions(delta.virtual_actions);
+            map.set_ui_device(delta.device);
             Ok(())
         })
         .map_err(err)?;

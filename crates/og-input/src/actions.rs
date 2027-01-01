@@ -40,6 +40,7 @@ pub use binding::*;
 pub use block::*;
 pub use glyph::*;
 pub use rebind::*;
+pub use sample::device_used;
 
 /// The state block an [`ActionMap`] is saved in.
 pub const ACTIONS_BLOCK: &str = "og.input.actions";
@@ -461,6 +462,9 @@ pub struct ActionMap {
     /// Pre-tick normalized virtual actions routed from on-screen touch zones
     /// by `HostInputRouter` (16B Q15 fixed-point, zero UI pixel dependencies).
     virtual_actions: Vec<NormalizedVirtualAction>,
+    /// The device the interface was used with this tick, whose presses the
+    /// world is not given.
+    ui_device: Option<Device>,
     /// The keys and buttons down that a live action map took as they went
     /// down, with that map: until let go they read nothing for another
     /// map's actions (the Escape that paused is no `back` of the menu its
@@ -490,6 +494,7 @@ impl Default for ActionMap {
             rumble: Vec::new(),
             surface: InputSurface::default(),
             virtual_actions: Vec::new(),
+            ui_device: None,
             taken: Vec::new(),
             rev: 0,
         }
@@ -750,6 +755,12 @@ impl ActionMap {
     /// from on-screen touch zones for this tick's sample.
     pub fn set_virtual_actions(&mut self, actions: Vec<NormalizedVirtualAction>) {
         self.virtual_actions = actions;
+    }
+
+    /// What the interface was used with this tick: a press in a menu is its
+    /// own and never reaches the world, yet is the player's device.
+    pub fn set_ui_device(&mut self, device: Option<Device>) {
+        self.ui_device = device;
     }
 
     /// The play surface: whether its pointer is a finger.

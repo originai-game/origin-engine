@@ -68,6 +68,23 @@ test("on touch a row of hints names no key that is not there", async () => {
   expect(hints).not.toContain("Swing");
 });
 
+test("a menu follows the hand on it from a touch to a key and back", async () => {
+  const run = await runPlaytest({ size: "844x390", commands: timeline([
+    [0.1, "show:title"],
+    [0.5, "dump_ui:before.json"],
+    [0.6, "touch:1:down:420,20"],
+    [0.7, "touch:1:up:420,20"],
+    [0.9, "dump_ui:touched.json"],
+    [1.0, "key_down:KeyZ"],
+    [1.1, "key_up:KeyZ"],
+    [1.3, "dump_ui:keyed.json"],
+    [1.4, "quit"],
+  ]) });
+  expect(texts(run.json<Dump>("before.json"))).toContain("Choose");
+  expect(texts(run.json<Dump>("touched.json"))).not.toContain("Choose");
+  expect(texts(run.json<Dump>("keyed.json"))).toContain("Choose");
+});
+
 test("at a desk the HUD draws no buttons and its sockets stand in their places", async () => {
   const run = await runPlaytest({ size: "1280x720", commands: timeline([[0.1, "key_down:KeyJ"], [0.2, "key_up:KeyJ"], [0.4, "dump_ui:desk.json"], [0.5, "quit"]]) });
   const desk = run.json<Dump>("desk.json");
