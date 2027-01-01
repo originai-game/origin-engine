@@ -367,7 +367,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
     let d: wire::PlantDesc = wire::decode(desc, "desc")?;
     let (spec, look) = described(d)?;
     let grown = plant::plant(&spec, 1.0)?;
-    let (bark, bark_normal, [width, height]) = plant::bark_texture(&spec.bark);
+    let (bark, bark_normal, [width, height]) = plant::bark_texture(&spec);
     // One texture every level's leaves read: the cards' atlas (the full
     // level's leaves read its own tile), else the leaves' own.
     let mut finish = None;

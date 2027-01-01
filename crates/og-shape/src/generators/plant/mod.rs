@@ -602,11 +602,10 @@ mod tests {
             assert!(above < below - 0.15, "{above} above, {below} below");
         }
 
-        let mut bark = p.bark;
-        let clean = bark_texture(&bark).0;
+        let clean = bark_texture(&p).0;
         for share in [0.2, 0.6] {
-            bark.lichen = share;
-            let crusted = bark_texture(&bark).0;
+            p.bark.lichen = share;
+            let crusted = bark_texture(&p).0;
             let covered = (crusted
                 .as_chunks::<4>()
                 .0

@@ -341,7 +341,10 @@ pub(super) fn wood(
                 (j as f64 / segments as f64 * wraps) as f32,
                 (v / wrap.tall) as f32,
             ]);
-            m.colors.push([1.0; 4]);
+            // Weather and age lie on it in patches wider than its texture.
+            let at = (1.4 * p * DVec3::new(1.0, 0.45, 1.0)).as_vec3();
+            let worn = 1.0 + 0.3 * perlin3(43, at.x, at.y, at.z);
+            m.colors.push([worn, worn, worn, 1.0]);
             out.wood_wind.push(wind);
         }
     }

@@ -89,7 +89,7 @@ pub(super) fn cook(
                 "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": desc.bark.roughness}
             }));
             let m = out.materials.len() - 1;
-            let (colour, normal, size) = og_shape::generators::plant::bark_texture(&desc.bark);
+            let (colour, normal, size) = og_shape::generators::plant::bark_texture(&desc);
             out.embedded.push(Embedded {
                 view: png(out.bin, &colour, size, "bark")?,
                 material: m,

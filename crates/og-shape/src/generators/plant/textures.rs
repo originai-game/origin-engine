@@ -27,7 +27,8 @@ const BARK_TEXELS: u32 = 256;
 /// The tiles a bark's texture holds across, the second its younger bark, and
 /// how many of them it is tall: a long plate needs room not to repeat.
 pub(super) fn bark_size(b: &Bark) -> (u32, f64) {
-    let tall = b.pattern == BarkPattern::Plates || b.upper.is_some();
+    let tall =
+        matches!(b.pattern, BarkPattern::Plates | BarkPattern::Furrowed) || b.upper.is_some();
     (
         1 + u32::from(b.upper.is_some()),
         if tall { 2.0 } else { 1.0 },
@@ -538,123 +539,157 @@ pub(super) fn srgb(v: f64) -> f64 {
     }
 }
 
+/// `k` of a tile `period` long. Most are on it already, and a division a
+/// lookup is most of what a bark costs.
+fn wrap(k: i64, period: i64) -> usize {
+    (if (0..period).contains(&k) {
+        k
+    } else {
+        k.rem_euclid(period)
+    }) as usize
+}
+
 /// Value noise that tiles every `period` cells along x and y: smooth
 /// between random values on a lattice of whole cells.
 struct Tiled {
     period: [i64; 2],
-    seed: u32,
+    /// The lattice's values, row by row.
+    lattice: Vec<f64>,
 }
 
 impl Tiled {
-    fn lattice(&self, x: i64, y: i64) -> f64 {
-        let (x, y) = (x.rem_euclid(self.period[0]), y.rem_euclid(self.period[1]));
-        let h = og_core::hash::mix64(
-            og_core::hash::mix64(u64::from(self.seed) ^ x as u64) ^ (y as u64).rotate_left(29),
-        );
-        og_core::hash::unit24_of64(h) as f64
+    fn new(seed: u32, period: [i64; 2]) -> Self {
+        let value = |x: i64, y: i64| {
+            let h = og_core::hash::mix64(
+                og_core::hash::mix64(u64::from(seed) ^ x as u64) ^ (y as u64).rotate_left(29),
+            );
+            f64::from(og_core::hash::unit24_of64(h))
+        };
+        let lattice = (0..period[1])
+            .flat_map(|y| (0..period[0]).map(move |x| value(x, y)))
+            .collect();
+        Tiled { period, lattice }
     }
 
     fn at(&self, x: f64, y: f64) -> f64 {
         let (x0, y0) = (x.floor(), y.floor());
         let (fx, fy) = (x - x0, y - y0);
         let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
-        let (i, j) = (x0 as i64, y0 as i64);
-        let a = self.lattice(i, j) + (self.lattice(i + 1, j) - self.lattice(i, j)) * sx;
-        let b = self.lattice(i, j + 1) + (self.lattice(i + 1, j + 1) - self.lattice(i, j + 1)) * sx;
+        let [i, j] = [x0, y0].map(|k| k as i64);
+        let [i, i1] = [i, i + 1].map(|k| wrap(k, self.period[0]));
+        let [j, j1] = [j, j + 1].map(|k| wrap(k, self.period[1]));
+        let row = |j: usize| {
+            let row = &self.lattice[j * self.period[0] as usize..];
+            row[i] + (row[i1] - row[i]) * sx
+        };
+        let (a, b) = (row(j), row(j1));
         a + (b - a) * sy
     }
 }
 
 /// Octaves of [`Tiled`] noise over the unit square, `cells` lattice cells
-/// across x and `rows` down y at the first octave, 0..1.
-fn fbm(seed: u32, u: f64, v: f64, cells: [i64; 2], octaves: u32) -> f64 {
-    let (mut sum, mut amp, mut norm) = (0.0, 1.0, 0.0);
-    let mut c = cells;
-    for o in 0..octaves {
-        let n = Tiled {
-            period: c,
-            seed: seed.wrapping_add(o * 0x9e37),
-        };
-        sum += amp * n.at(u * c[0] as f64, v * c[1] as f64);
-        norm += amp;
-        amp *= 0.5;
-        c = [c[0] * 2, c[1] * 2];
+/// across x and down y at the first octave: its value (0..1) at a point.
+fn fbm(seed: u32, cells: [i64; 2], octaves: u32) -> impl Fn(f64, f64) -> f64 {
+    let of: Vec<Tiled> = (0..octaves)
+        .map(|o| Tiled::new(seed.wrapping_add(o * 0x9e37), cells.map(|c| c << o)))
+        .collect();
+    move |u, v| {
+        let (mut sum, mut amp, mut norm) = (0.0, 1.0, 0.0);
+        for n in &of {
+            sum += amp * n.at(u * n.period[0] as f64, v * n.period[1] as f64);
+            norm += amp;
+            amp *= 0.5;
+        }
+        sum / norm
     }
-    sum / norm
 }
 
-/// Cells of a tiled Voronoi over the unit square, `cells` across and
-/// `rows` down: the distance to the nearest site, the gap to the second
-/// nearest (0 on a crack) and the nearest site's own random value.
-fn voronoi(seed: u32, u: f64, v: f64, cells: [i64; 2]) -> (f64, f64, f64) {
-    let (x, y) = (u * cells[0] as f64, v * cells[1] as f64);
-    let (cx, cy) = (x.floor() as i64, y.floor() as i64);
-    let mut best = (f64::MAX, f64::MAX, 0.0);
-    for dy in -1..=1 {
-        for dx in -1..=1 {
-            let (i, j) = (cx + dx, cy + dy);
-            let (wi, wj) = (i.rem_euclid(cells[0]), j.rem_euclid(cells[1]));
-            let h = og_core::hash::mix64(
-                og_core::hash::mix64(u64::from(seed) ^ wi as u64) ^ (wj as u64).rotate_left(23),
-            );
-            let mut r = Rng::new((h >> 32) as u32 ^ h as u32);
-            let (sx, sy) = (i as f64 + r.next_f64(), j as f64 + r.next_f64());
-            let value = r.next_f64();
-            let (ex, ey) = (x - sx, y - sy);
-            let d = (ex * ex + ey * ey).sqrt();
-            if d < best.0 {
-                best = (d, best.0, value);
-            } else if d < best.1 {
-                best.1 = d;
+/// Cells of a tiled Voronoi over the unit square, `cells` across and down: at
+/// a point, the gap between the nearest site and the second nearest (0 on a
+/// crack) and the nearest site's own random value.
+fn voronoi(seed: u32, cells: [i64; 2]) -> impl Fn(f64, f64) -> (f64, f64) {
+    let site = |i: i64, j: i64| {
+        let h = og_core::hash::mix64(
+            og_core::hash::mix64(u64::from(seed) ^ i as u64) ^ (j as u64).rotate_left(23),
+        );
+        let mut r = Rng::new((h >> 32) as u32 ^ h as u32);
+        [r.next_f64(), r.next_f64(), r.next_f64()]
+    };
+    let sites: Vec<[f64; 3]> = (0..cells[1])
+        .flat_map(|j| (0..cells[0]).map(move |i| site(i, j)))
+        .collect();
+    move |u, v| {
+        let (x, y) = (u * cells[0] as f64, v * cells[1] as f64);
+        let (cx, cy) = (x.floor() as i64, y.floor() as i64);
+        let mut best = (f64::MAX, f64::MAX, 0.0);
+        let columns = [cx - 1, cx, cx + 1].map(|i| (i, wrap(i, cells[0])));
+        for j in cy - 1..=cy + 1 {
+            let row = wrap(j, cells[1]) * cells[0] as usize;
+            for (i, column) in columns {
+                let [sx, sy, value] = sites[row + column];
+                let (ex, ey) = (x - (i as f64 + sx), y - (j as f64 + sy));
+                let d = (ex * ex + ey * ey).sqrt();
+                if d < best.0 {
+                    best = (d, best.0, value);
+                } else if d < best.1 {
+                    best.1 = d;
+                }
             }
         }
+        (best.1 - best.0, best.2)
     }
-    (best.0, best.1 - best.0, best.2)
 }
 
 /// A bark's height (0 deep in a crack, 1 on a ridge) and its own shade
 /// (a multiplier on its colour) at `(u, v)` of the tile, `u` round the
 /// stem and `v` along it.
-fn bark_at(pattern: BarkPattern, u: f64, v: f64) -> (f64, f64) {
+fn bark_at(pattern: BarkPattern) -> Box<dyn Fn(f64, f64) -> (f64, f64)> {
     match pattern {
         BarkPattern::Smooth => {
-            let streak = fbm(11, u, v, [24, 3], 3);
-            let blotch = fbm(12, u, v, [3, 3], 3);
-            (0.5 + 0.3 * (streak - 0.5), 0.85 + 0.3 * blotch)
+            let (streak, blotch) = (fbm(11, [24, 3], 3), fbm(12, [3, 3], 3));
+            Box::new(move |u, v| (0.5 + 0.3 * (streak(u, v) - 0.5), 0.85 + 0.3 * blotch(u, v)))
         }
+        // As a style draws it; in life it is [`furrows`].
         BarkPattern::Furrowed => {
             // Ridges along the stem, wandering, splitting and rejoining.
-            let warp = fbm(21, u, v, [4, 2], 3) - 0.5;
-            let x = (u + 0.18 * warp) * 7.0 + 0.6 * (fbm(22, u, v, [8, 2], 2) - 0.5);
-            let tri = 1.0 - (2.0 * (x - x.floor()) - 1.0).abs();
-            let ridge = tri * tri * (3.0 - 2.0 * tri);
-            let crack = fbm(23, u, v, [14, 6], 3);
-            let h = (ridge * (0.7 + 0.5 * crack)).clamp(0.0, 1.0);
-            (h, 0.5 + 0.6 * h + 0.15 * (crack - 0.5))
+            let (warp, sway) = (fbm(21, [4, 2], 3), fbm(22, [8, 2], 2));
+            let crack = fbm(23, [14, 6], 3);
+            Box::new(move |u, v| {
+                let x = (u + 0.18 * (warp(u, v) - 0.5)) * 7.0 + 0.6 * (sway(u, v) - 0.5);
+                let tri = 1.0 - (2.0 * (x - x.floor()) - 1.0).abs();
+                let ridge = tri * tri * (3.0 - 2.0 * tri);
+                let crack = crack(u, v);
+                let h = (ridge * (0.7 + 0.5 * crack)).clamp(0.0, 1.0);
+                (h, 0.5 + 0.6 * h + 0.15 * (crack - 0.5))
+            })
         }
         // Its plates are as long as the bark says ([`plates`]).
-        BarkPattern::Plates => (0.0, 0.0),
+        BarkPattern::Plates => Box::new(|_, _| (0.0, 0.0)),
         BarkPattern::Peeling => {
             // Pale bark with dark lenticels across the stem and patches
             // peeled back to darker wood.
-            let band = fbm(41, u, v, [3, 16], 2);
-            let dash = fbm(42, u, v, [10, 40], 2);
-            let lenticel =
-                ((dash - 0.62) / 0.1).clamp(0.0, 1.0) * ((band - 0.4) / 0.2).clamp(0.0, 1.0);
-            let peel = ((fbm(43, u, v, [4, 6], 3) - 0.6) / 0.08).clamp(0.0, 1.0);
-            let h = 0.7 - 0.5 * lenticel - 0.25 * peel;
-            (h, (1.0 - 0.75 * lenticel) * (1.0 - 0.45 * peel))
+            let (band, dash) = (fbm(41, [3, 16], 2), fbm(42, [10, 40], 2));
+            let peel = fbm(43, [4, 6], 3);
+            Box::new(move |u, v| {
+                let lenticel = ((dash(u, v) - 0.62) / 0.1).clamp(0.0, 1.0)
+                    * ((band(u, v) - 0.4) / 0.2).clamp(0.0, 1.0);
+                let peel = ((peel(u, v) - 0.6) / 0.08).clamp(0.0, 1.0);
+                let h = 0.7 - 0.5 * lenticel - 0.25 * peel;
+                (h, (1.0 - 0.75 * lenticel) * (1.0 - 0.45 * peel))
+            })
         }
         BarkPattern::Ringed => {
-            let y = v * 6.0;
-            let f = y - y.floor();
-            let ring = (1.0 - (f - 0.5).abs() * 2.0).clamp(0.0, 1.0);
-            let node = 1.0 - ((f - 0.04).abs() / 0.04).clamp(0.0, 1.0);
-            let streak = fbm(51, u, v, [16, 2], 2);
-            (
-                0.55 + 0.35 * ring - 0.4 * node,
-                0.9 + 0.15 * (streak - 0.5) - 0.45 * node,
-            )
+            let streak = fbm(51, [16, 2], 2);
+            Box::new(move |u, v| {
+                let y = v * 6.0;
+                let f = y - y.floor();
+                let ring = (1.0 - (f - 0.5).abs() * 2.0).clamp(0.0, 1.0);
+                let node = 1.0 - ((f - 0.04).abs() / 0.04).clamp(0.0, 1.0);
+                (
+                    0.55 + 0.35 * ring - 0.4 * node,
+                    0.9 + 0.15 * (streak(u, v) - 0.5) - 0.45 * node,
+                )
+            })
         }
     }
 }
@@ -666,22 +701,33 @@ struct Scale {
     height: f64,
     shade: f64,
     fresh: f64,
+    /// How far weather has paled and greyed it.
+    grey: f64,
 }
 
 /// Cells `wide` across a tile and `long` up two, pushed about by `loose` of a
 /// tile: how far, in tiles, `(x, y)` is from the nearest crack between them,
 /// how nearly upright that crack runs (0..1), and the cell's random value.
-fn split(seed: u32, x: f64, y: f64, [wide, long]: [i64; 2], loose: f64) -> (f64, f64, f64) {
+fn split(seed: u32, [wide, long]: [i64; 2], loose: f64) -> impl Fn(f64, f64) -> (f64, f64, f64) {
     const E: f64 = 1e-3;
-    let gap = |x: f64, y: f64| {
-        let push = |k: u32| loose * (fbm(seed ^ k, x, 0.5 * y, [6, 6], 3) - 0.5);
-        let (_, gap, value) = voronoi(seed, x + push(1), 0.5 * y + push(2), [wide, long]);
-        (gap, value)
-    };
-    let (g, value) = gap(x, y);
-    let (dx, dy) = ((gap(x + E, y).0 - g) / E, (gap(x, y + E).0 - g) / E);
-    let slope = (dx * dx + dy * dy).sqrt().max(1.0);
-    (g / slope, (dx / slope).abs().min(1.0), value)
+    let cells = voronoi(seed, [wide, long]);
+    let push = [1, 2].map(|k| fbm(seed ^ k, [6, 6], 3));
+    move |x, y| {
+        let gap = |x: f64, y: f64| {
+            let [px, py] = [0, 1].map(|k: usize| loose * (push[k](x, 0.5 * y) - 0.5));
+            cells(x + px, 0.5 * y + py)
+        };
+        let (g, value) = gap(x, y);
+        // The steeper way off it: a step over a crack comes back as high.
+        let steeper = |on: f64, back: f64| {
+            let (on, back) = ((on - g) / E, (g - back) / E);
+            if on.abs() > back.abs() { on } else { back }
+        };
+        let dx = steeper(gap(x + E, y).0, gap(x - E, y).0);
+        let dy = steeper(gap(x, y + E).0, gap(x, y - E).0);
+        let slope = (dx * dx + dy * dy).sqrt().max(1.0);
+        (g / slope, (dx / slope).abs().min(1.0), value)
+    }
 }
 
 /// `depth` as sheets lying on one another: how many lie under a point, their
@@ -704,43 +750,98 @@ fn sheets(seed: u32, depth: f64) -> (f64, f64, f64) {
 /// The thick bark of an old conifer: slabs `length` times as long as wide,
 /// parted by deep furrows up the stem and shallower cracks across it, each
 /// built of thin sheets that have scaled off to different depths.
-fn plates(length: f64, x: f64, y: f64) -> Scale {
+fn plates(length: f64) -> impl Fn(f64, f64) -> Scale {
     const WIDE: i64 = 5;
-    let v = 0.5 * y;
     let long = ((2.0 * WIDE as f64 / length).round() as i64).max(2);
-    let (far, upright, value) = split(31, x, y, [WIDE, long], 0.1);
-    // A furrow is two or three centimetres across up the stem, narrowing and
-    // widening along it; a crack across is under one.
-    let open = (0.25 + 1.1 * fbm(33, x, v, [7, 12], 3)) * (0.014 + 0.034 * upright * upright);
-    let slab = 1.0 - double::exp(-(far / open) * (far / open));
-    let worn = fbm(34, x, v, [9, 12], 4);
-    let fine = fbm(32, x, v, [48, 40], 3);
-    let (stands, edge, tone) = sheets(35, 4.5 * slab + 6.0 * worn + 0.7 * fine);
-    let grain = fbm(36, x, v, [90, 120], 2);
-    // What scaled off last shows red; the oldest face is grey.
-    let young = ((6.6 - stands) / 3.0).clamp(0.0, 1.0);
-    Scale {
-        height: 5.0 * slab + 1.15 * stands + 1.0 * grain,
-        shade: 0.2
-            + slab * (0.5 + 0.16 * value + 0.22 * tone + 0.4 * (grain - 0.5) + 0.3 * (fine - 0.5))
-            - 0.1 * edge * slab,
-        fresh: (0.35 + 0.5 * tone) * young,
+    let slabs = split(31, [WIDE, long], 0.1);
+    let gape = fbm(33, [7, 12], 3);
+    let wear = fbm(34, [9, 12], 4);
+    let fines = fbm(32, [48, 40], 3);
+    let grains = fbm(36, [90, 120], 2);
+    move |x, y| {
+        let v = 0.5 * y;
+        let (far, upright, value) = slabs(x, y);
+        // A furrow is two or three centimetres across up the stem, narrowing and
+        // widening along it; a crack across is under one.
+        let open = (0.25 + 1.1 * gape(x, v)) * (0.014 + 0.034 * upright * upright);
+        let slab = 1.0 - double::exp(-(far / open) * (far / open));
+        let worn = wear(x, v);
+        let fine = fines(x, v);
+        let (stands, edge, tone) = sheets(35, 4.5 * slab + 6.0 * worn + 0.7 * fine);
+        let grain = grains(x, v);
+        // What scaled off last shows red; the oldest face is grey.
+        let young = ((6.6 - stands) / 3.0).clamp(0.0, 1.0);
+        Scale {
+            height: 5.0 * slab + 1.15 * stands + 1.0 * grain,
+            shade: 0.2
+                + slab
+                    * (0.5 + 0.16 * value + 0.22 * tone + 0.4 * (grain - 0.5) + 0.3 * (fine - 0.5))
+                - 0.1 * edge * slab,
+            fresh: (0.35 + 0.5 * tone) * young,
+            grey: 0.0,
+        }
+    }
+}
+
+/// The bark of an old broadleaf: ridges that wander up the stem, part and run
+/// together again round deep furrows, each broken across into blocks.
+fn furrows() -> impl Fn(f64, f64) -> Scale {
+    let (ridges, blocks) = (split(21, [10, 4], 0.14), split(23, [13, 20], 0.34));
+    let wear = fbm(24, [20, 16], 4);
+    let grits = fbm(27, [60, 70], 3);
+    let fibres = fbm(25, [64, 9], 3);
+    let widths = fbm(22, [7, 9], 3);
+    let breaks = fbm(26, [9, 12], 2);
+    move |x, y| {
+        let v = 0.5 * y;
+        let worn = wear(x, v);
+        let grit = grits(x, v);
+        let fibre = fibres(x, v);
+        let (far, upright, value) = ridges(x, y);
+        // Up the stem half a centimetre to three across, its sides crumbling;
+        // where two ridges meet end to end it all but closes.
+        let wide = widths(x, v);
+        let open = (0.008 + 0.06 * wide * wide) * (0.3 + 0.7 * upright * upright);
+        let far = (far + 0.045 * (worn - 0.5) + 0.02 * (grit - 0.5)).max(0.0);
+        let ridge = 1.0 - double::exp(-double::pow(far / open, 1.5));
+        let (across, steep, tone) = blocks(x, y);
+        let broken = ((breaks(x, v) - 0.38) / 0.2).clamp(0.0, 1.0) * (1.0 - steep * steep);
+        let gap = (across + 0.02 * (grit - 0.5)).max(0.0) / 0.01;
+        let crack = broken * double::exp(-gap * gap);
+        let scaly = 0.4 * worn + 0.3 * fibre + 0.3 * grit - 0.5;
+        Scale {
+            height: 8.0 * ridge - 3.0 * crack * ridge + 9.0 * scaly * (0.4 + 0.6 * ridge),
+            shade: (0.1
+                + ridge
+                    * (1.0 - 0.7 * crack)
+                    * (0.68 + 0.22 * (value - 0.5) + 0.2 * (tone - 0.5) + 2.3 * scaly))
+                .max(0.05),
+            fresh: 0.4 * (1.0 - ridge),
+            grey: 0.28 * ridge,
+        }
     }
 }
 
 /// Young bark: sheets as thin as paper, longer up the stem than round it,
 /// their edges curling off it.
-fn flakes(x: f64, y: f64) -> Scale {
-    let v = 0.5 * y;
-    let bend = |k| 0.12 * (fbm(k, x, v, [5, 5], 3) - 0.5);
-    let worn = fbm(61, x + bend(65), v + bend(66), [9, 7], 3);
-    let fine = fbm(62, x, v, [30, 24], 3);
-    let (stands, edge, tone) = sheets(63, 7.0 * worn + 0.9 * fine);
-    let grain = fbm(64, x, v, [14, 120], 3);
-    Scale {
-        height: 0.9 * stands + 0.5 * edge + 0.5 * grain + 0.8 * fine,
-        shade: 0.66 + 0.5 * tone + 0.35 * (grain - 0.5) + 0.4 * (fine - 0.5) - 0.18 * edge,
-        fresh: 0.6 * (1.0 - tone) * (1.0 - tone),
+fn flakes() -> impl Fn(f64, f64) -> Scale {
+    let bends = [65, 66].map(|k| fbm(k, [5, 5], 3));
+    let wear = fbm(61, [9, 7], 3);
+    let fines = fbm(62, [30, 24], 3);
+    let grains = fbm(64, [14, 120], 3);
+    move |x, y| {
+        let v = 0.5 * y;
+        let [bx, by] = [0, 1].map(|k: usize| 0.12 * (bends[k](x, v) - 0.5));
+        let worn = wear(x + bx, v + by);
+        let fine = fines(x, v);
+        let (stands, edge, tone) = sheets(63, 7.0 * worn + 0.9 * fine);
+        let grain = grains(x, v);
+        Scale {
+            height: 0.9 * stands + 0.5 * edge + 0.5 * grain + 0.8 * fine,
+            shade: 0.66 + 0.5 * tone + 0.35 * (grain - 0.5) + 0.4 * (fine - 0.5) - 0.18 * edge,
+            fresh: 0.6 * (1.0 - tone) * (1.0 - tone),
+            grey: 0.0,
+        }
     }
 }
 
@@ -768,28 +869,33 @@ fn spots(seed: u32, u: f64, v: f64, n: i64, share: f64) -> f64 {
 /// How thickly lichen covers a point of a bark it covers `share` of (0..1),
 /// and its own shade: crusts from a lentil's size to a palm's, run together
 /// where there is much of it, thin at their edges.
-fn lichen(share: f64, u: f64, v: f64) -> (f64, f64) {
-    let push = |k| 0.05 * (fbm(k, u, v, [14, 14], 3) - 0.5);
-    let (x, y) = (u + push(71), v + push(72));
+fn lichen(share: f64) -> impl Fn(f64, f64) -> (f64, f64) {
+    let push = [71, 72].map(|k| fbm(k, [14, 14], 3));
     // Three sizes, each covering half of what cells it has.
     let cells = 2.0 * (1.0 - double::pow(1.0 - share, 1.0 / 3.0));
-    let thick = [(73, 6), (74, 14), (75, 31)]
-        .map(|(seed, n)| (spots(seed, x, y, n, cells) / 0.14).clamp(0.0, 1.0))
-        .into_iter()
-        .fold(0.0, f64::max);
-    let grain = fbm(76, u, v, [70, 70], 2);
-    (
-        thick * (0.55 + 0.9 * (grain - 0.2)).clamp(0.0, 1.0),
-        0.8 + 0.5 * (grain - 0.5),
-    )
+    let grains = fbm(76, [70, 70], 2);
+    move |u, v| {
+        let [px, py] = [0, 1].map(|k: usize| 0.05 * (push[k](u, v) - 0.5));
+        let (x, y) = (u + px, v + py);
+        let thick = [(73, 6), (74, 14), (75, 31)]
+            .map(|(seed, n)| (spots(seed, x, y, n, cells) / 0.14).clamp(0.0, 1.0))
+            .into_iter()
+            .fold(0.0, f64::max);
+        let grain = grains(u, v);
+        (
+            thick * (0.55 + 0.9 * (grain - 0.2)).clamp(0.0, 1.0),
+            0.8 + 0.5 * (grain - 0.5),
+        )
+    }
 }
 
-/// The bark of `b` as two RGBA8 images that tile, and their width and height:
-/// its colour (sRGB, opaque; `b.color` times the pattern's shade) and its
+/// The bark of `p` as two RGBA8 images that tile, and their width and height:
+/// its colour (sRGB, opaque; its own times the pattern's shade) and its
 /// tangent-space normal map (linear; red towards +u round the stem, green
 /// up the image). With an upper bark the left half is the older one's and the
 /// right half its own, each tiling within its half.
-pub fn bark_texture(b: &Bark) -> (Vec<u8>, Vec<u8>, [u32; 2]) {
+pub fn bark_texture(p: &Plant) -> (Vec<u8>, Vec<u8>, [u32; 2]) {
+    let b = &p.bark;
     let n = BARK_TEXELS as usize;
     let (halves, tall) = bark_size(b);
     let (width, rows) = (
@@ -802,25 +908,34 @@ pub fn bark_texture(b: &Bark) -> (Vec<u8>, Vec<u8>, [u32; 2]) {
         BarkPattern::Peeling | BarkPattern::Ringed => 2.0,
         BarkPattern::Furrowed | BarkPattern::Plates => 5.0,
     };
+    let own: Box<dyn Fn(f64, f64) -> Scale> = match b.pattern {
+        BarkPattern::Plates => Box::new(plates(b.plate_length)),
+        BarkPattern::Furrowed if p.form.is_life() => Box::new(furrows()),
+        pattern => {
+            let at = bark_at(pattern);
+            Box::new(move |u, v| {
+                let (height, shade) = at(u, v.fract());
+                Scale {
+                    height: height * depth,
+                    shade,
+                    ..Scale::default()
+                }
+            })
+        }
+    };
+    let young = b.upper.map(|_| flakes());
     let mut bark = vec![Scale::default(); width * rows];
     for y in 0..rows {
         for x in 0..width {
             let u = ((x % n) as f64 + 0.5) / n as f64;
             let v = (y as f64 + 0.5) / n as f64;
-            bark[y * width + x] = if x >= n {
-                flakes(u, v)
-            } else if b.pattern == BarkPattern::Plates {
-                plates(b.plate_length, u, v)
-            } else {
-                let (height, shade) = bark_at(b.pattern, u, v.fract());
-                Scale {
-                    height: height * depth,
-                    shade,
-                    fresh: 0.0,
-                }
+            bark[y * width + x] = match &young {
+                Some(young) if x >= n => young(u, v),
+                _ => own(u, v),
             };
         }
     }
+    let crusts = (b.lichen > 0.0).then(|| lichen(b.lichen));
     let mut colour = Vec::with_capacity(width * rows * 4);
     let mut normal = Vec::with_capacity(width * rows * 4);
     for y in 0..rows {
@@ -832,14 +947,14 @@ pub fn bark_texture(b: &Bark) -> (Vec<u8>, Vec<u8>, [u32; 2]) {
                 1.0 - 0.1 * s.fresh,
                 1.0 - 0.4 * s.fresh,
             ];
-            let (crust, tone) = if b.lichen > 0.0 {
+            let (crust, tone) = crusts.as_ref().map_or((0.0, 0.0), |crusts| {
                 let [u, v] = [x % n, y].map(|k| (k as f64 + 0.5) / n as f64);
-                lichen(b.lichen, u, v.fract())
-            } else {
-                (0.0, 0.0)
-            };
+                crusts(u, v.fract())
+            });
+            let weathered = 2.2 * of.iter().map(|c| f64::from(*c)).sum::<f64>() / 3.0;
             for ((c, red), pale) in of.into_iter().zip(red).zip(LICHEN) {
-                let wood = f64::from(c) * s.shade.clamp(0.0, 2.0) * red;
+                let wood = f64::from(c) + (weathered - f64::from(c)) * s.grey;
+                let wood = wood * s.shade.clamp(0.0, 2.0) * red;
                 colour.push(unorm(srgb(wood + (pale * tone - wood) * crust)));
             }
             colour.push(255);
