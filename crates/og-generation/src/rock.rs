@@ -2,7 +2,7 @@ use og_api::wire;
 
 /// og.render.rockGeometry's desc as og-shape's [`og_shape::generators::Rock`]
 /// (the runtime and the cook build rocks from the same numbers).
-pub fn rock(d: &wire::RockGeometryDesc) -> og_shape::generators::Rock {
+pub fn rock(d: &wire::RockGeometryDesc, form: og_core::form::Form) -> og_shape::generators::Rock {
     og_shape::generators::Rock {
         size: d.size.as_dvec3(),
         seed: d.seed,
@@ -18,5 +18,6 @@ pub fn rock(d: &wire::RockGeometryDesc) -> og_shape::generators::Rock {
         relief: f64::from(d.relief),
         detail: d.detail,
         crease: f64::from(d.crease),
+        form,
     }
 }

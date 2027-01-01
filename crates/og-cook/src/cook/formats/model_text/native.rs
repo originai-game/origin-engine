@@ -213,7 +213,10 @@ pub(crate) fn build(
                         laid.extend([material].into_iter().chain(beneath));
                         (made.mesh, own)
                     }
-                    g => (geometry::build_at(g, models, detail).map_err(at)?, material),
+                    g => (
+                        geometry::build_at(g, models, (detail, form)).map_err(at)?,
+                        material,
+                    ),
                 };
                 if let Some(surface) = worn.get(&material) {
                     let metres = super::worn::in_metres(&p.geometry);

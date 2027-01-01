@@ -650,8 +650,8 @@ pub fn drawn(pattern: SurfacePattern, form: Form) -> bool {
 }
 
 /// The maps of `og.procgen.surface`, which the cook makes for `file.surface`
-/// too: in a style's `form`, what people make (wood, boards, brick, tiles) is
-/// drawn, flat colour with a few strokes on it. The ground and rock stay.
+/// too: in a style's `form`, what people make (wood, boards, brick, tiles) and
+/// stone are drawn, flat colour with a few strokes on it. The ground stays.
 pub fn surface(d: &SurfaceDesc, form: Form) -> Result<SurfaceMaps, String> {
     let base = [d.color.r, d.color.g, d.color.b];
     if !(32..=2048).contains(&d.side)

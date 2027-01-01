@@ -743,7 +743,7 @@ pub fn og_render_polyhedron_geometry(world: u32, desc: Option<&[u8]>) -> Result<
 
 pub fn og_render_rock_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     let handle = generated(world, desc, |d: &wire::RockGeometryDesc| {
-        og_shape::generators::rock(&og_generation::rock(d))
+        og_shape::generators::rock(&og_generation::rock(d, og_core::form::Form::LIFE))
     })?;
     join(world, handle)?;
     Ok(handle)

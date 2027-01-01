@@ -2,6 +2,7 @@
 //! look (og-shape's `Kind`), then what the item says over them.
 use super::*;
 use crate::cook::{formats::geometry, source_schemas::world::model::plant as input};
+use og_core::form::Form;
 use og_shape::generators::plant::{
     Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafOutline, LeafShape, Lean,
     Leaves, Level, Loss, Plant, Roots, UpperBark, Variation, Veteran,
@@ -335,12 +336,12 @@ pub(super) fn plant(
     p.leaf_mesh = d
         .leaf_geometry
         .as_ref()
-        .map(|g| geometry::build(g, models))
+        .map(|g| geometry::build(g, models, Form::LIFE))
         .transpose()?;
     p.flower_mesh = d
         .flower_geometry
         .as_ref()
-        .map(|g| geometry::build(g, models))
+        .map(|g| geometry::build(g, models, Form::LIFE))
         .transpose()?;
     Ok((p, look))
 }

@@ -202,7 +202,7 @@ pub struct ArtShape {
     #[og::min(0)]
     #[og::unit(m)]
     pub silhouette: f32,
-    /// How soft the volumes of generated shapes are, 0 to 1: crowns in full round lobes, rocks and cliffs with worn, swelling faces, hills without small folds. 0 is as the material breaks or is cut. With simplicity and exaggeration it is the style's shape language: every generator the cook runs (file.model plants, file.terrain) builds its shapes from the three, so one description makes a realistic oak or a storybook one.
+    /// How soft the volumes of generated shapes are, 0 to 1: crowns in full round lobes, rocks and cliffs with worn, swelling faces, hills without small folds. 0 is as the material breaks or is cut. With simplicity and exaggeration it is the style's shape language: every generator the cook runs (file.model plants, props and rocks, file.terrain) builds its shapes from the three, so one description makes a realistic oak or a storybook one.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]

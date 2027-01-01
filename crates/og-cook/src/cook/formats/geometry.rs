@@ -3,6 +3,7 @@
 use crate::cook::source_schemas::{desc::Desc, reflected::Reflected, world::geometry as input};
 use glam::{DQuat, DVec2, DVec3, Vec3};
 use og_api::wire;
+use og_core::form::Form;
 use og_shape::generators::{self as shape, Mesh, Mirror, Placement};
 
 pub(crate) type Models<'a> = dyn Fn(&str, Option<&str>) -> Result<Mesh, String> + 'a;
@@ -55,9 +56,13 @@ pub(crate) fn mirror(value: Option<&Desc<wire::MirrorAxis>>) -> Mirror {
     }
 }
 
-fn placed(value: &input::PlacedGeometry, models: &Models<'_>, detail: f64) -> Result<Mesh, String> {
+fn placed(
+    value: &input::PlacedGeometry,
+    models: &Models<'_>,
+    made: (f64, Form),
+) -> Result<Mesh, String> {
     shape::merge(&[shape::Part {
-        mesh: &build_at(&value.geometry, models, detail)?,
+        mesh: &build_at(&value.geometry, models, made)?,
         placement: placement(value.transform.as_ref())?,
         mirror: mirror(value.mirror.as_ref()),
     }])
@@ -197,16 +202,20 @@ fn storable(colors: &[f32]) -> Result<(), String> {
     ))
 }
 
-pub(crate) fn build(value: &input::Geometry, models: &Models<'_>) -> Result<Mesh, String> {
-    build_at(value, models, 1.0)
+pub(crate) fn build(
+    value: &input::Geometry,
+    models: &Models<'_>,
+    form: Form,
+) -> Result<Mesh, String> {
+    build_at(value, models, (1.0, form))
 }
 
-/// Rebuild authored geometry at a face-budget factor, keeping the same floors
-/// as the model cook. Terrain uses the unscaled entry above.
+/// Rebuild authored geometry at a face-budget factor in the look's form,
+/// keeping the same floors as the model cook. Terrain uses the unscaled entry above.
 pub(crate) fn build_at(
     value: &input::Geometry,
     models: &Models<'_>,
-    detail: f64,
+    (detail, form): (f64, Form),
 ) -> Result<Mesh, String> {
     use input::Geometry::*;
     use og_render_data::geometry::primitives as primitive;
@@ -429,7 +438,7 @@ pub(crate) fn build_at(
                 detail: subdivisions(d.detail.min(64)),
             })?
         }
-        RockGeometry(Desc(d, ())) => shape::rock(&og_generation::rock(d))?,
+        RockGeometry(Desc(d, ())) => shape::rock(&og_generation::rock(d, form))?,
         IcosahedronGeometry(Desc(d, ())) => {
             shape::icosahedron(f64::from(d.radius), subdivisions(d.detail.min(64)))
         }
@@ -473,9 +482,9 @@ pub(crate) fn build_at(
                 wire::CsgOp::Intersect => og_shape::boolean::CsgOp::Intersect,
             };
             og_shape::boolean::csg(
-                &placed(&cook.a, models, detail)?,
+                &placed(&cook.a, models, (detail, form))?,
                 Placement::default(),
-                &placed(&cook.b, models, detail)?,
+                &placed(&cook.b, models, (detail, form))?,
                 Placement::default(),
                 op,
             )?
@@ -484,7 +493,7 @@ pub(crate) fn build_at(
             let meshes = cook
                 .parts
                 .iter()
-                .map(|v| placed(v, models, detail))
+                .map(|v| placed(v, models, (detail, form)))
                 .collect::<Result<Vec<_>, _>>()?;
             shape::merge(
                 &meshes

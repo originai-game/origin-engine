@@ -1,6 +1,6 @@
-//! What people make, as a painter puts it down: the colour of the thing in
-//! broad flat tones, and a few long strokes that say what it is. No fibre,
-//! no knot, no speckle.
+//! What people make and the stone of a rock, as a painter puts it down: the
+//! colour of the thing in broad flat tones, and a few long strokes that say
+//! what it is. No fibre, no knot, no speckle.
 use super::Grain;
 use og_api::wire::{SurfaceDesc, SurfacePattern as P};
 use og_core::hash::{lowbias32, pcg, unit24};
@@ -19,6 +19,7 @@ pub(super) fn covers(pattern: P) -> bool {
             | P::Metal
             | P::Cloth
             | P::Leather
+            | P::Stone
     )
 }
 

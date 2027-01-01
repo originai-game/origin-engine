@@ -1,6 +1,7 @@
 //! A corner chip must not cut through the body of the rock.
 
 use glam::DVec3;
+use og_core::form::Form;
 use og_shape::generators::{Mesh, Rock, rock};
 
 fn volume(mesh: &Mesh) -> f64 {
@@ -111,4 +112,60 @@ fn a_jointed_rock_stands_on_square_sides() {
         ..Rock::default()
     };
     assert!(rock(&wrong).is_err());
+}
+
+#[test]
+fn a_styled_rock_keeps_its_size_and_loses_its_edges() {
+    let size = |m: &Mesh| {
+        let at = || m.positions.iter().map(|p| DVec3::from(p.map(f64::from)));
+        let (lo, hi) = (
+            at().reduce(DVec3::min).unwrap(),
+            at().reduce(DVec3::max).unwrap(),
+        );
+        assert!(lo.y.abs() < 1e-5, "stands at {}", lo.y);
+        hi - lo
+    };
+    // An edge is a point lit two ways.
+    let edges = |m: &Mesh| {
+        let mut lit = std::collections::BTreeMap::new();
+        let all = m.positions.iter().zip(&m.normals);
+        all.filter(|(p, n)| *lit.entry(p.map(f32::to_bits)).or_insert(**n) != **n)
+            .count()
+    };
+    for (seed, jointed) in [(4, 0.0), (9, 0.3), (21, 0.7)] {
+        let life = Rock {
+            seed,
+            jointed,
+            size: DVec3::new(2.4, 1.4, 1.9),
+            ..Rock::default()
+        };
+        let styled = Rock {
+            form: Form {
+                roundness: 0.4,
+                simplicity: 0.6,
+                exaggeration: 0.2,
+            },
+            ..life.clone()
+        };
+        let (life, styled) = (rock(&life).unwrap(), rock(&styled).unwrap());
+        let change = size(&styled) / size(&life);
+        assert!(
+            change.min_element() > 0.85 && change.max_element() < 1.2,
+            "seed {seed}: {change}"
+        );
+        assert!(styled.indices.len() * 5 < life.indices.len());
+        // Closed, each of its blocks: every side of a triangle is another's.
+        let mut sides = std::collections::BTreeMap::new();
+        for t in styled.indices.as_chunks::<3>().0 {
+            let at = t.map(|i| styled.positions[i as usize].map(f32::to_bits));
+            for (a, b) in [(at[0], at[1]), (at[1], at[2]), (at[2], at[0])] {
+                *sides.entry((a, b)).or_insert(0) += 1;
+                *sides.entry((b, a)).or_insert(0) -= 1;
+            }
+        }
+        assert!(sides.values().all(|n| *n == 0), "seed {seed}: open");
+        assert!(volume(&styled) > 0.0);
+        assert!(edges(&life) > 0);
+        assert_eq!(edges(&styled), 0, "seed {seed}");
+    }
 }

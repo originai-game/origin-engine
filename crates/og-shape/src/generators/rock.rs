@@ -19,6 +19,10 @@
 //!    and each point moved along the blank's normal by noise squeezed
 //!    across the bedding, so the faces carry fine layering, not lumps.
 //!
+//! In a style ([`Rock::form`]) fewer planes, ledges and chips cut it, its
+//! belly stands out over its bed, and with any roundness step 5 gives way
+//! to [`round`]: the planes stay flat and their edges are rolled over.
+//!
 //! Normals split at creases (`crease`, three.js `toCreasedNormals`): the
 //! facets shade flat and sharp, the noise's undulation within one smooth.
 //! uvs use the dominant projection of each original facet, in metres.
@@ -29,8 +33,11 @@
 
 use std::collections::BTreeMap;
 
+mod round;
+
 use glam::DVec3;
 use og_core::Rng;
+use og_core::form::Form;
 use og_core::math::crease::{crease_cos, crease_groups};
 use og_core::math::double;
 
@@ -72,6 +79,8 @@ pub struct Rock {
     pub detail: u32,
     /// Normals split where faces meet at more than this, radians.
     pub crease: f64,
+    /// The style it is drawn in; [`Form::LIFE`]: as the rest says.
+    pub form: Form,
 }
 
 impl Default for Rock {
@@ -91,6 +100,7 @@ impl Default for Rock {
             relief: 0.025,
             detail: 3,
             crease: 0.6,
+            form: Form::LIFE,
         }
     }
 }
@@ -133,6 +143,18 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
     if !(r.dip.is_finite() && r.strike.is_finite() && r.crease.is_finite() && r.crease >= 0.0) {
         return Err("dip, strike and crease must be finite (crease 0 or more)".into());
     }
+    let form = r.form;
+    // A plane more or less reads from afar: these go sooner than the rest.
+    let few = |n, least| form.count(form.count(n, least), least);
+    let styled = Rock {
+        facets: few(r.facets, 5),
+        ledges: form.count(r.ledges, 1),
+        chips: form.count(r.chips, 2),
+        relief: r.relief * (1.0 - form.simplicity),
+        detail: form.count(r.detail, 0),
+        ..r.clone()
+    };
+    let r = &styled;
     let mut rng = Rng::new(r.seed);
     let mut f = move || rng.next_f64();
     let half = r.size * 0.5;
@@ -159,9 +181,9 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
     // 1. The blank: planes tangent to the ellipsoid, in a Fibonacci spread
     // of directions, each pushed in by up to a tenth for irregular facets.
     let mut planes: Vec<Plane> = Vec::new();
-    const BLANK: u32 = 50;
-    for k in 0..BLANK {
-        let y = 1.0 - 2.0 * (f64::from(k) + 0.5) / f64::from(BLANK);
+    let blank = few(50, 8);
+    for k in 0..blank {
+        let y = 1.0 - 2.0 * (f64::from(k) + 0.5) / f64::from(blank);
         let ring = (1.0 - y * y).max(0.0).sqrt();
         let (s, c) = double::sin_cos(f64::from(k) * 2.399_963_229_728_653);
         let d = DVec3::new(c * ring, y, s * ring);
@@ -213,6 +235,20 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
             }
         }
     }
+    // A pushed one stands on its belly: what would turn in under it goes out.
+    for p in &mut planes {
+        let under = (-p.normal.dot(up)).max(0.0);
+        p.d *= 1.0 + form.push(0.0, 1.5) * under;
+    }
+    if form.exaggeration > 0.0 {
+        for (side, reach) in [(DVec3::X, half.x), (DVec3::Z, half.z)] {
+            planes.extend([side, -side].map(|normal| Plane {
+                normal,
+                d: reach,
+                tag: BOUNDS,
+            }));
+        }
+    }
     // 3. Cleavage: flat beds top and bottom.
     let extent = |n: DVec3| (n * half).length();
     let top = extent(up) * (0.72 + 0.12 * f());
@@ -232,6 +268,7 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
         (across * c + along * s).normalize()
     };
     let width = extent(face);
+    let mut notches = Vec::new();
     for k in 0..r.ledges {
         let t = (f64::from(k) + 0.5 + 0.4 * (f() - 0.5)) / f64::from(r.ledges);
         let level = -bottom + (top + bottom) * (0.35 + 0.55 * t);
@@ -243,9 +280,17 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
             Plane::through(up * level, -up, BOUNDS),
             Plane::through(n * back, -n, BOUNDS),
         ];
+        if form.roundness > 0.0 {
+            notches.push(notch);
+            continue;
+        }
         if let Some(cut) = fracture::convex(&notch, lo, hi, 1.0) {
             m = subtract(&m, &cut)?;
         }
+    }
+    if form.roundness > 0.0 {
+        return round::worn(&planes, &notches, (half, up), form)
+            .ok_or_else(|| "the rock's planes keep nothing: give it a larger size".into());
     }
     // 5. Bedding noise over the tessellated block.
     let mut welded = weld(&m);
@@ -283,24 +328,29 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
         }
         *p = (q + n * (amount * h)).as_vec3().to_array();
     }
+    rest(&mut fine, up);
+    Ok(shade(&fine, r.crease, r.detail))
+}
+
+/// Turns `m`, whose bedding faces `up`, to lie level, its bottom bed at y 0.
+fn rest(m: &mut Mesh, up: DVec3) {
     // Rest it on its bottom bed, the broadest flat face it has: turned so
     // the bed faces straight down, then stood on it. Stood on its lowest
     // point instead, a dipped bed left the rest of the base in the air
     // (the cliff-block slab hovered a hand's width off the meadow at its
     // up-dip end).
     let turn = glam::DQuat::from_rotation_arc(up, DVec3::Y);
-    for p in &mut fine.positions {
+    for p in &mut m.positions {
         *p = (turn * DVec3::from(p.map(f64::from))).as_vec3().to_array();
     }
-    let base = fine
+    let base = m
         .positions
         .iter()
         .map(|p| p[1])
         .fold(f32::INFINITY, f32::min);
-    for p in &mut fine.positions {
+    for p in &mut m.positions {
         p[1] -= base;
     }
-    Ok(shade(&fine, r.crease, r.detail))
 }
 
 fn subtract(a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
