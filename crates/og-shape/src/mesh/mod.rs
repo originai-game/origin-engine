@@ -9,6 +9,7 @@ pub mod morph;
 mod names;
 pub mod skin;
 pub mod tree;
+pub mod worn;
 
 pub use measure::Measures;
 pub use morph::{
