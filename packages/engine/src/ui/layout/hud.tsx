@@ -90,6 +90,9 @@ const FADE = "transition-opacity duration-200 starting:opacity-0 exit:opacity-0"
  * where what stood in them moves up under the top ones. Under 600 px wide
  * the middle of the top goes under its corners.
  *
+ * What does not fit the glass is drawn smaller, down to half: the places all
+ * together, so that they keep their proportions.
+ *
  * On touch it puts a button under the thumb for each action the game defined
  * with a key, and the pause button in its corner, unasked: `actions` and
  * `pause` choose others, or none. The stick and the camera's drag are `move`
@@ -174,43 +177,45 @@ export function Hud(props: HudProps): UiChild {
             <Thumbs actions={actions()} move={props.move} look={props.look} small={small()} part={props.thumb?.part} size={props.thumb?.size ?? (small() ? 48 : 64)} />
           </Show>
           <View class="absolute inset-0 flex-col items-center">
-            <View class={`w-full h-full flex-col justify-between ${narrow() ? "p-2" : "p-3"}`} style={span()}>
-              <View class={`w-full flex-row items-start ${narrow() ? "flex-wrap gap-x-1 gap-y-2" : "gap-x-3"}`}>
-                <View class={`${side} items-start`}>
-                  <Show when={!props.hidden}>
-                    <View class={`${place} items-start`}>
-                      {props.topStart?.()}
-                      <Show when={touch()}>{props.bottomStart?.()}</Show>
-                    </View>
-                  </Show>
+            <View class={`w-full h-full ${narrow() ? "p-2" : "p-3"}`} style={span()}>
+              <View shrinkTo={0.5} class="size-full flex-col justify-between">
+                <View class={`w-full items-start ${narrow() ? "grid grid-cols-[1fr_1fr] gap-x-1 gap-y-2" : "flex-row gap-x-3"}`}>
+                  <View class={`${side} items-start`}>
+                    <Show when={!props.hidden}>
+                      <View class={`${place} items-start`}>
+                        {props.topStart?.()}
+                        <Show when={touch()}>{props.bottomStart?.()}</Show>
+                      </View>
+                    </Show>
+                  </View>
+                  <View class={`flex-col items-center gap-y-2 ${narrow() ? "order-last col-span-2" : "flex-none"}`}>
+                    <Show when={!props.hidden}>
+                      <View class={`${place} items-center`}>
+                        {props.top?.()}
+                        <Show when={touch()}>{props.bottom?.()}</Show>
+                      </View>
+                    </Show>
+                  </View>
+                  <View class={`${side} items-end`}>
+                    <Show when={live() && pause()}>
+                      {(label) => provide(HudThumbContext, true, () => <TouchPause label={label()} />)}
+                    </Show>
+                    <Show when={!props.hidden}>
+                      <View class={`${place} items-end`}>
+                        {props.topEnd?.()}
+                        <Show when={touch()}>{props.bottomEnd?.()}</Show>
+                      </View>
+                    </Show>
+                  </View>
                 </View>
-                <View class={`flex-col items-center gap-y-2 ${narrow() ? "order-last w-full" : "flex-none"}`}>
-                  <Show when={!props.hidden}>
-                    <View class={`${place} items-center`}>
-                      {props.top?.()}
-                      <Show when={touch()}>{props.bottom?.()}</Show>
-                    </View>
-                  </Show>
-                </View>
-                <View class={`${side} items-end`}>
-                  <Show when={live() && pause()}>
-                    {(label) => provide(HudThumbContext, true, () => <TouchPause label={label()} />)}
-                  </Show>
-                  <Show when={!props.hidden}>
-                    <View class={`${place} items-end`}>
-                      {props.topEnd?.()}
-                      <Show when={touch()}>{props.bottomEnd?.()}</Show>
-                    </View>
-                  </Show>
-                </View>
+                <Show when={!touch() && !props.hidden}>
+                  <View class={`w-full flex-row items-end gap-x-3 ${FADE}`}>
+                    <View class={`${side} items-start`}>{props.bottomStart?.()}{sockets("bottomStart")}</View>
+                    <View class="flex-none flex-col items-center gap-y-2">{props.bottom?.()}{sockets("bottom")}</View>
+                    <View class={`${side} items-end`}>{props.bottomEnd?.()}{sockets("bottomEnd")}</View>
+                  </View>
+                </Show>
               </View>
-              <Show when={!touch() && !props.hidden}>
-                <View class={`w-full flex-row items-end gap-x-3 ${FADE}`}>
-                  <View class={`${side} items-start`}>{props.bottomStart?.()}{sockets("bottomStart")}</View>
-                  <View class="flex-none flex-col items-center gap-y-2">{props.bottom?.()}{sockets("bottom")}</View>
-                  <View class={`${side} items-end`}>{props.bottomEnd?.()}{sockets("bottomEnd")}</View>
-                </View>
-              </Show>
             </View>
           </View>
         </SafeFrame>
