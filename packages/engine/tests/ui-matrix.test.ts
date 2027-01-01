@@ -16,6 +16,8 @@ async function exerciseMatrix(): Promise<void> {
   const worlds: World[] = [];
   const samples: Sample[] = [];
   let residentOn = false;
+  // Whole, for the modules that name its other exports as they load.
+  const engine = await import("../src/index.ts");
   mock.module("../src/node/index.ts", () => ({
     loadNativeHost() {},
     native: () => ({
@@ -48,7 +50,8 @@ async function exerciseMatrix(): Promise<void> {
       } };
     },
   }));
-  mock.module("../src/index.ts", () => ({ og: {
+  mock.module("../src/index.ts", () => ({ ...engine, og: {
+    input: { actions: () => [], actionMaps: () => [] },
     ui: {
       configure(world: World, desc: Partial<World>) { Object.assign(world, desc); },
       previewViewport(world: World, viewport: NonNullable<World["viewport"]>) { world.viewport = viewport; },
