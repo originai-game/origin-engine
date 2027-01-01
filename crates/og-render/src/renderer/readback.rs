@@ -492,11 +492,11 @@ impl Renderer {
     }
 
     /// Whether `p`'s capture is one to keep for as long as its room stands:
-    /// drawn with all of it in the irradiance field's light, or where there is
-    /// none.
+    /// drawn with all of it in the irradiance field's settled light, or where
+    /// there is none.
     pub fn room_keeps(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
         (self.probes.ready(p, scene, self.room_lit(p, scene)))
-            .is_some_and(|c| c.lit == Some(RoomLight::Whole) || !self.traces_field(scene))
+            .is_some_and(|c| c.lit == Some(RoomLight::WholeSettled) || !self.traces_field(scene))
     }
 
     /// Whether `p`'s capture shows its room while that and the sky stand: it is

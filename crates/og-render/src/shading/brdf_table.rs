@@ -19,7 +19,7 @@ pub(crate) const ROWS: usize = SIDE * SIDE;
 /// probes' table.
 pub(crate) const AT: usize =
     crate::reflection_atlas::REFLECT_AT + crate::reflection_atlas::REFLECT_ROWS;
-const _: () = assert!(AT == 100, "BRDF_AT in brdf_table.wgsl");
+const _: () = assert!(AT == 103, "BRDF_AT in brdf_table.wgsl");
 /// The samples a node integrates the GGX lobe and the sheen with.
 const GGX_SAMPLES: u32 = 256;
 const SHEEN_SAMPLES: u32 = 512;

@@ -1790,9 +1790,10 @@ impl GiProbes {
 
     /// How much of `room` the field lights: `None` where no entry holds it,
     /// nor its capture point with the `eye` inside, else what the probes
-    /// traced for long enough to show their light hold of it. Counted in
-    /// frames traced, not since the light last changed: a fire that flickers
-    /// never lets that settle.
+    /// traced for long enough to show their light hold of it, and whether that
+    /// was long enough to settle ([`settle_frames`]). Counted in frames traced,
+    /// not since the light last changed: a fire that flickers never lets that
+    /// settle.
     pub(crate) fn lights(&self, room: &crate::ReflectionProbe, eye: Vec3) -> Option<RoomLight> {
         let half = 0.5 * room.size;
         let inside = (eye - room.position).abs().cmple(half).all();
@@ -1808,22 +1809,34 @@ impl GiProbes {
                 counts,
                 spacing,
             } = e.grid;
-            let window = SHOWN * u64::from(self.period(k, e));
+            let period = self.period(k, e);
             // The last cascade fades into the open sky over its outermost cell
             // (gi_sample.wgsl `gi_entry`).
             let rim = IVec3::splat(i32::from(!e.region && k + 1 == self.entries.len()));
-            for (half, light) in [(half, RoomLight::Whole), (Vec3::ZERO, RoomLight::Point)] {
+            for (half, shown, settled) in [
+                (half, RoomLight::Whole, RoomLight::WholeSettled),
+                (Vec3::ZERO, RoomLight::Point, RoomLight::PointSettled),
+            ] {
                 let lo = ((room.position - half) / spacing).floor().as_ivec3();
                 let hi = ((room.position + half) / spacing).ceil().as_ivec3();
                 let holds = |start: IVec3| {
                     lo.cmpge(start + rim).all() && hi.cmplt(start + counts - rim).all()
                 };
-                if !holds(start) || (light == RoomLight::Point && !inside) {
+                if !holds(start) || (shown == RoomLight::Point && !inside) {
                     continue;
                 }
-                let shown = self.frame >= window
-                    && (s.left.iter()).all(|&(at, was)| self.frame >= at + window || holds(was));
-                lit = lit.max(Some(if shown { light } else { RoomLight::Dark }));
+                let traced = |window: u64| {
+                    self.frame >= window
+                        && (s.left.iter()).all(|&(at, was)| self.frame >= at + window || holds(was))
+                };
+                let light = if traced(settle_frames(period)) {
+                    settled
+                } else if traced(SHOWN * u64::from(period)) {
+                    shown
+                } else {
+                    RoomLight::Dark
+                };
+                lit = lit.max(Some(light));
             }
         }
         lit

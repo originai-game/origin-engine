@@ -13,6 +13,8 @@
 //!   one texel wide at the smallest level ([`SMALLEST`] texels), so a
 //!   bilinear or trilinear read never crosses a seam and every level is
 //!   read at the same coordinates.
+//! - One layer more, the last, holds what a room's layer held while its new
+//!   capture comes in (probes.rs).
 //! - The probes a fragment takes are found per pixel in the probe table
 //!   ([`probe_table`]), rows of the probe buffer's header (frame binding 8,
 //!   lightmap.rs) written each frame: no draw is split by probe.
@@ -42,9 +44,9 @@ pub(crate) const MAX_SIZE: u32 = 1024;
 pub(crate) const SKY_SH_AT: usize = crate::field::HEADER_ROWS;
 const _: () = assert!(SKY_SH_AT == 38, "SKY_SH_AT in sky_sh.wgsl");
 /// Where the probe table sits (reflect.wgsl `REFLECT_AT`): two rows of
-/// the probes' reach, then three a probe.
+/// the probes' reach, then three a probe, and three for one's last capture.
 pub(crate) const REFLECT_AT: usize = SKY_SH_AT + crate::sky_sh::ROWS;
-pub(crate) const REFLECT_ROWS: usize = 2 + 3 * crate::MAX_REFLECTION_PROBES;
+pub(crate) const REFLECT_ROWS: usize = 2 + 3 * (crate::MAX_REFLECTION_PROBES + 1);
 const _: () = assert!(REFLECT_AT == 50, "REFLECT_AT in reflect.wgsl");
 
 /// The most probe layers a tier draws: 16 on a full device, 8 in WebGPU's
@@ -187,15 +189,15 @@ pub(crate) struct ReflectionAtlas {
     pub layers: AtlasLayers,
     /// Every layer and level (frame binding 3).
     pub view: wgpu::TextureView,
-    /// The probe layers, past the environment's.
+    /// The probe layers, past the environment's and before the spare one.
     pub probes: u32,
 }
 
 impl ReflectionAtlas {
-    /// An atlas of the environment and `probes` probe layers of side `size`
+    /// An atlas of the environment, `probes` probe layers and a spare of side `size`
     /// (within [`MIN_SIZE`] and [`MAX_SIZE`], a power of two).
     pub fn new(device: &wgpu::Device, probes: u32, size: u32) -> ReflectionAtlas {
-        let layers = AtlasLayers::new(device, "reflection atlas", probes + 1, size);
+        let layers = AtlasLayers::new(device, "reflection atlas", probes + 2, size);
         let view = layers.texture.create_view(&wgpu::TextureViewDescriptor {
             label: Some("reflection atlas"),
             dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -206,6 +208,11 @@ impl ReflectionAtlas {
             view,
             probes,
         }
+    }
+
+    /// The layer that holds a probe's last capture while its new one comes in.
+    pub fn spare(&self) -> u32 {
+        self.probes + 1
     }
 
     /// The atlas a frame of `quality` draws on the renderer of `info`: (its
@@ -243,15 +250,18 @@ pub(crate) fn layout_entry(
 }
 
 /// The probe table's rows (reflect.wgsl `REFLECT_AT`) for `probes`, each
-/// with its layer: the least and greatest corners of every probe's reach
-/// (w of the first: how many), then per probe, the smallest box first (a
-/// cupboard's before its room's), half its box's size (w: its layer), how
-/// the box is turned, a unit quaternion's x, y and z where its w is not
-/// negative (w: its intensity), its capture point (w: its fade).
-pub(crate) fn probe_table(probes: &[(ReflectionProbe, u32)]) -> [[f32; 4]; REFLECT_ROWS] {
+/// with its layer as the shader reads it (a probe whose last capture still
+/// shows is here twice, the new one first): the least and greatest corners of
+/// every probe's reach (w of the first: how many), then per probe, the
+/// smallest box first (a cupboard's before its room's), half its box's size
+/// (w: its layer), how the box is turned, a unit quaternion's x, y and z where
+/// its w is not negative (w: its intensity), its capture point (w: its fade).
+pub(crate) fn probe_table(probes: &[(ReflectionProbe, f32)]) -> [[f32; 4]; REFLECT_ROWS] {
     let mut rows = [[0.0; 4]; REFLECT_ROWS];
-    let mut sorted: Vec<&(ReflectionProbe, u32)> =
-        probes.iter().take(crate::MAX_REFLECTION_PROBES).collect();
+    let mut sorted: Vec<&(ReflectionProbe, f32)> = probes
+        .iter()
+        .take(crate::MAX_REFLECTION_PROBES + 1)
+        .collect();
     let volume = |p: &ReflectionProbe| {
         let s = p.size.abs();
         s.x * s.y * s.z
@@ -269,7 +279,7 @@ pub(crate) fn probe_table(probes: &[(ReflectionProbe, u32)]) -> [[f32; 4]; REFLE
         let at = 2 + 3 * i;
         let turn = p.rotation.normalize();
         let turn = turn.xyz() * if turn.w < 0.0 { -1.0 } else { 1.0 };
-        rows[at] = (p.size.abs() * 0.5).extend(*layer as f32).to_array();
+        rows[at] = (p.size.abs() * 0.5).extend(*layer).to_array();
         rows[at + 1] = turn.extend(p.intensity.max(0.0)).to_array();
         rows[at + 2] = p.position.extend(p.fade.max(0.0)).to_array();
     }

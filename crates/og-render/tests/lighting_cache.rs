@@ -1034,8 +1034,8 @@ fn a_bulb_lights_the_ground_evenly_at_every_spacing() {
 }
 
 /// A room captured from a street away is drawn again once the camera's
-/// irradiance field lights it, once, and in that light: it holds what the room
-/// does once its light has settled, and none of the open sky's, which stood in
+/// irradiance field lights it, and a last time once that light has settled: it
+/// holds what the room does then, and none of the open sky's, which stood in
 /// for it.
 #[test]
 #[ignore = "requires GPU"]
@@ -1049,7 +1049,11 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
         .expect("renderer");
         let mut scene = RenderScene::new();
         let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
-        let wall = scene.add_material(Material::default());
+        // (Painted white: light between walls that took none would hardly settle.)
+        let wall = scene.add_material(Material {
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            ..Default::default()
+        });
         // A closed room, 8 by 4 by 8.
         for (at, size) in [
             (Vec3::new(0.0, -0.25, 0.0), Vec3::new(9.0, 0.5, 9.0)),
@@ -1096,7 +1100,7 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
             scene.lighting.reflection_probes[0].defer_capture = false;
         }
         let (settled, keeps) = stand(&mut scene, inside, 300);
-        assert!(keeps, "a capture in the room's light is not kept");
+        assert!(keeps, "a capture in the room's settled light is not kept");
         assert_eq!(
             stand(&mut scene, inside, 300).0,
             settled,
@@ -1110,14 +1114,131 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
         (settled - before, light)
     };
     let (again, afar) = captured(Vec3::new(0.0, 1.6, 400.0), false);
-    assert_eq!(again, 1, "captures once inside");
+    assert_eq!(again, 2, "captures once inside");
     let (_, settled) = captured(Vec3::new(0.0, 1.6, 2.0), true);
-    // Captured as its light first shows it holds most of it, and nothing of
-    // the day outside, which is no part of it.
     assert!(
-        settled > 0.02 && (0.5..1.1).contains(&(afar / settled)),
+        settled > 0.02 && (0.95..1.05).contains(&(afar / settled)),
         "{afar} captured from afar, {settled} once its light has settled"
     );
+}
+
+/// A room's new reflections come in over a second in play, after a camera cut
+/// at once, though a light that flickers never lets it settle.
+#[test]
+#[ignore = "requires GPU"]
+fn a_rooms_new_reflections_come_in_without_a_step() {
+    // The light on a metal ball by frame, and the captures drawn by then. `cut`:
+    // the frames after the last capture at which the camera cuts.
+    let seen = |cut: Option<usize>| {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 128,
+            height: 128,
+            ..Default::default()
+        })
+        .expect("renderer");
+        let mut scene = RenderScene::new();
+        // (A day the closed room is to take nothing of.)
+        scene.lighting.environment.background = Background::Color(Vec3::splat(100.0));
+        scene.lighting.light.intensity = 0.0;
+        scene.look.post.tonemap = Tonemap::None;
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        scene.look.post.gi = Some(og_render::GlobalIllumination::default());
+        let wall = scene.add_material(Material {
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            ..Default::default()
+        });
+        let metal = scene.add_material(Material {
+            metallic: 1.0,
+            roughness: 0.3,
+            ..Default::default()
+        });
+        let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+        for (at, size) in [
+            (Vec3::new(0.0, -0.25, 0.0), Vec3::new(9.0, 0.5, 9.0)),
+            (Vec3::new(0.0, 4.25, 0.0), Vec3::new(9.0, 0.5, 9.0)),
+            (Vec3::new(4.25, 2.0, 0.0), Vec3::new(0.5, 5.0, 9.0)),
+            (Vec3::new(-4.25, 2.0, 0.0), Vec3::new(0.5, 5.0, 9.0)),
+            (Vec3::new(0.0, 2.0, 4.25), Vec3::new(9.0, 5.0, 0.5)),
+            (Vec3::new(0.0, 2.0, -4.25), Vec3::new(9.0, 5.0, 0.5)),
+        ] {
+            let at = Mat4::from_translation(at) * Mat4::from_scale(size);
+            scene.add_instance(slab, wall, at);
+        }
+        let ball = scene.add_mesh(shapes::sphere(48, 32));
+        scene.add_instance(
+            ball,
+            metal,
+            Mat4::from_translation(Vec3::new(0.0, 1.6, -1.0)),
+        );
+        let mut room = ReflectionProbe::new(1, Vec3::Y * 2.0, Vec3::new(8.0, 4.0, 8.0));
+        room.resolution = 32;
+        scene.lighting.lights.push(LightDesc {
+            kind: LightKind::Point,
+            position: Vec3::new(2.5, 3.0, 2.5),
+            range: 12.0,
+            ..Default::default()
+        });
+        scene.frame.camera.position = Vec3::new(0.0, 1.6, 0.3);
+        scene.frame.camera.target = Vec3::new(0.0, 1.6, -1.0);
+        scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
+        // The pipelines are made by frames that wait for them, another room's
+        // capture among them.
+        scene
+            .lighting
+            .reflection_probes
+            .push(ReflectionProbe { id: 2, ..room });
+        for _ in 0..3 {
+            scene.frame.tick += 1;
+            renderer
+                .render(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        scene.lighting.reflection_probes = vec![room];
+        scene.frame.display = true;
+        let mut last = None;
+        let mut frames = Vec::new();
+        for f in 0..360 {
+            scene.frame.tick += 1;
+            // A fire's flicker.
+            scene.lighting.lights[0].intensity = if f % 7 < 3 { 5.0 } else { 4.9 };
+            scene.frame.camera_cut = cut.zip(last).is_some_and(|(cut, last)| f == last + cut);
+            renderer
+                .render(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+            let image = renderer.read_offscreen().expect("frame");
+            let pixels = image.pixels.as_chunks::<4>().0;
+            let light = |p: &[u8; 4]| og_core::color::srgb_to_linear(f32::from(p[1]) / 255.0);
+            let light = pixels.iter().map(light).sum::<f32>() / pixels.len() as f32;
+            let drawn = renderer.room_captures();
+            if frames.last().is_some_and(|&(_, was)| was != drawn) {
+                last = Some(f);
+            }
+            frames.push((light, drawn));
+        }
+        frames
+    };
+    let eased = seen(None);
+    let settled = eased[340..].iter().map(|f| f.0).sum::<f32>() / 20.0;
+    let shares: Vec<f32> = eased.iter().map(|f| f.0 / settled).collect();
+    let drawn: Vec<usize> = (1..eased.len())
+        .filter(|&f| eased[f].1 != eased[f - 1].1)
+        .collect();
+    println!("captured at {drawn:?}, {settled}: {shares:.3?}");
+    assert!(settled > 0.01, "too dark to tell, {settled}");
+    let &last = drawn.last().expect("a capture in play");
+    assert!(last > 100, "captured at {drawn:?}");
+    assert!(
+        (shares[last - 1] - 1.0).abs() > 0.04,
+        "the last capture brought no light: {shares:.3?}"
+    );
+    // (Before them the room shows by what its first frames traced.)
+    for w in shares[drawn[1] - 2..].windows(2) {
+        assert!((w[1] - w[0]).abs() < 0.02, "a step in {shares:.3?}");
+    }
+    let cut = seen(Some(10));
+    let after = cut[last + 10].0 / settled;
+    assert!((after - 1.0).abs() < 0.02, "{after} of it at the cut");
 }
 
 /// A closed hall longer than the probes reach from one end: its reflections
@@ -1224,7 +1345,8 @@ fn a_passage_past_the_probes_brings_no_sky_into_a_room() {
     scene.lighting.reflection_probes.push(room);
     scene.frame.camera.position = Vec3::new(0.0, 1.6, 0.0);
     scene.frame.camera.target = Vec3::new(1.0, 1.6, 0.0);
-    for _ in 0..400 {
+    // (Only the coarsest probes hold the whole room: they settle last.)
+    for _ in 0..500 {
         scene.frame.tick += 1;
         renderer
             .render(&scene, &RenderTarget::Offscreen)

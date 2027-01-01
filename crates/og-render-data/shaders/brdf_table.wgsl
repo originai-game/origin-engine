@@ -3,7 +3,7 @@
 // each 0 to 1, x the GGX lobe's Fresnel scale, y its bias (its directional
 // albedo is f0 x + y), z the sheen's directional albedo (sheen.wgsl). Every
 // lit pipeline binds probe_data already: the table takes no texture.
-const BRDF_AT: u32 = 100u;
+const BRDF_AT: u32 = 103u;
 const BRDF_SIDE: u32 = 32u;
 
 // The table at `n_dot_v` and `roughness`, bilinear between its nodes.

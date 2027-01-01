@@ -27,7 +27,9 @@
 //!
 //! A baked probe uses its map ([`ReflectionProbe::baked`]) or caches a
 //! capture of the settled room until the live sky changes by two stops, or the
-//! irradiance field comes to light a room it did not reach. A realtime probe
+//! irradiance field comes to light more of the room: it is drawn as that light
+//! first shows, and once more as it has settled. A new capture comes in over
+//! [`EASE`] seconds in the place of what showed before it. A realtime probe
 //! publishes a complete cube every [`ReflectionProbe::interval`] ticks.
 //! A stationary probe can draw the faces over the last six ticks while
 //! materials keep sampling the previous filtered layer. A probe keeps
@@ -166,6 +168,21 @@ pub(crate) fn near_box((lo, hi): (Vec3, Vec3)) -> impl Fn(Vec3, f32) -> bool {
     move |c: Vec3, r: f32| c.clamp(lo, hi).distance_squared(c) <= r * r
 }
 
+/// What the frame is drawn for ([`Probes::prepare`]).
+#[derive(Clone, Copy)]
+pub(crate) struct Shown {
+    /// The display in play: it draws one face of one room, as a whole cube is
+    /// several frames' work.
+    pub paced: bool,
+    /// Play, on the display or recorded: a new capture eases in.
+    pub plays: bool,
+    /// Another view than the last one shown: what came in is there at once.
+    pub cut: bool,
+}
+
+/// The seconds a room's new capture takes to come in.
+const EASE: f32 = 1.0;
+
 /// A face camera's near plane (m).
 const FACE_NEAR: f32 = 0.05;
 
@@ -228,7 +245,10 @@ pub(crate) enum RoomLight {
     /// Round its capture point: a hall may be longer than the field reaches
     /// from one end.
     Point,
+    /// The same, for long enough that what bounces between its walls is in it.
+    PointSettled,
     Whole,
+    WholeSettled,
 }
 
 /// When a probe's faces were drawn, and under what.
@@ -275,6 +295,8 @@ pub(crate) struct ProbeSlot {
     pub refresh: Refresh,
     /// The atlas layer its last capture was filtered into.
     pub layer: Option<u32>,
+    /// Whether that capture comes in over what showed before it.
+    eases: bool,
     /// The six faces as drawn (one level): each one's view, the MSAA
     /// target it resolves from and the depth.
     pub faces: [wgpu::TextureView; 6],
@@ -510,6 +532,7 @@ impl ProbeSlot {
             captured: None,
             refresh: Refresh::default(),
             layer: None,
+            eases: false,
             faces,
             capture,
             msaa: msaa_view,
@@ -598,6 +621,9 @@ pub(crate) struct Probes {
     /// it, and the map copied into it for a probe that brings its bake.
     owners: Vec<Option<u64>>,
     maps: Vec<Option<(usize, u64)>>,
+    /// The probe whose last capture but one the atlas's spare layer holds
+    /// while the last comes in.
+    spare: Option<u64>,
     written: Option<(
         wgpu::Buffer,
         [[f32; 4]; crate::reflection_atlas::REFLECT_ROWS],
@@ -672,6 +698,7 @@ impl Probes {
         self.saved.clear();
         self.owners.clear();
         self.maps.clear();
+        self.spare = None;
     }
 
     /// The frame's probes: slots made for new ones (and remade for a new
@@ -683,8 +710,7 @@ impl Probes {
     /// map, or a capture), so one not captured yet (or never, on a device
     /// without the probes' pass) leaves its box to the sky and the
     /// irradiance field rather than reflecting a black layer. `lit`: how much
-    /// of a probe's room the field lights. `paced`: a frame of play, which draws
-    /// one face of one room: a whole cube is several frames' work.
+    /// of a probe's room the field lights.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare<'m>(
         &mut self,
@@ -696,7 +722,7 @@ impl Probes {
         samples: u32,
         baked: impl Fn(EnvironmentMapHandle) -> Option<&'m wgpu::TextureView>,
         lit: impl Fn(&ReflectionProbe) -> Option<RoomLight>,
-        paced: bool,
+        Shown { paced, plays, cut }: Shown,
     ) -> ProbeFrame {
         let mut frame = ProbeFrame::default();
         let probes = &scene.lighting.reflection_probes;
@@ -805,7 +831,29 @@ impl Probes {
             })
         });
         let dims = (atlas.layers.size, atlas.layers.levels());
-        let mut table: Vec<(ReflectionProbe, u32)> = Vec::with_capacity(active.len());
+        let mut table: Vec<(ReflectionProbe, f32)> = Vec::with_capacity(active.len() + 1);
+        // What is still given to what showed before a capture, 1 to 0. (None
+        // once the clock went back past it.)
+        let (now, tick) = (
+            scene.frame.render_time_s(),
+            match scene.frame.tick_rate {
+                rate if rate > 0.0 => 1.0 / f64::from(rate),
+                _ => 1.0 / 60.0,
+            },
+        );
+        let share = |c: &Captured| {
+            let since = now - c.tick as f64 * tick;
+            if since < -tick {
+                0.0
+            } else {
+                (1.0 - since as f32 / EASE).clamp(0.0, 1.0)
+            }
+        };
+        for s in &mut self.slots {
+            s.eases &= !cut && s.captured.as_ref().is_some_and(|c| share(c) > 0.0);
+        }
+        let slots = &self.slots;
+        (self.spare).take_if(|id| !slots.iter().any(|s| s.id == *id && s.eases));
         let mut refreshing = false;
         let mut paced_out = false;
         for (i, p) in active.iter().enumerate() {
@@ -820,15 +868,16 @@ impl Probes {
                     *held = Some(source);
                 }
                 frame.active.push((*p, None));
-                table.push((*p, layer));
+                table.push((*p, layer as f32));
                 continue;
             }
             self.maps[layer as usize - 1] = None;
             if self.saved.iter().any(|s| s.id == p.id) {
                 frame.active.push((*p, None));
-                table.push((*p, layer));
+                table.push((*p, layer as f32));
                 continue;
             }
+            let known = self.slots.len();
             let slot = match self.slots.iter().position(|s| s.id == p.id) {
                 Some(s) => s,
                 None if p.mode == ProbeMode::Baked && p.defer_capture => {
@@ -858,9 +907,11 @@ impl Probes {
                 .captured
                 .is_some_and(|c| c.stale(p, frame.sky_light, lit(p)));
             let shows = (s.captured).is_some_and(|c| c.shows(p, frame.sky_light, lit(p)));
-            if shows && s.layer == Some(layer) {
-                table.push((*p, layer));
-            }
+            let shows = shows && s.layer == Some(layer);
+            let mut before = match &s.captured {
+                Some(c) if s.eases && plays => share(c),
+                _ => 0.0,
+            };
             let faces = match (p.mode, s.captured) {
                 _ if s.layer != Some(layer) => {
                     // A deferred capture cannot reuse the old layer's validity.
@@ -874,7 +925,10 @@ impl Probes {
             };
             let room = p.mode == ProbeMode::Baked;
             let waits = (s.captured).is_some_and(|c| c.waits(lit(p)));
-            let held = room && (p.defer_capture || paced_out || waits);
+            // One room at a time has its last capture kept to ease from, and
+            // none begins another while that comes in.
+            let taken = shows && plays && !cut && (s.eases || self.spare.is_some());
+            let held = room && (p.defer_capture || paced_out || waits || taken);
             if !faces.is_empty() && !held {
                 let faces = if room && paced {
                     paced_out = true;
@@ -887,8 +941,34 @@ impl Probes {
                 }
                 refreshing |= stale;
                 s.layer = Some(layer);
+                // Its last face, after which its layer is written: what that
+                // holds shows from the spare one from this frame on.
+                if room && faces.end == 6 {
+                    // (A room met in this frame had nothing before it.)
+                    s.eases = plays && !cut && slot < known;
+                    if s.eases && shows {
+                        let mut copy = encoder();
+                        (atlas.layers).copy_layer(&mut copy, layer, &atlas.layers, atlas.spare());
+                        queue.submit(Some(copy.finish()));
+                        self.spare = Some(p.id);
+                        before = 1.0;
+                    } else {
+                        // What the spare holds of it is out with the sky it saw.
+                        self.spare.take_if(|id| *id == p.id);
+                    }
+                }
                 frame.due.push((slot, i));
                 frame.faces.push(faces);
+            }
+            if shows {
+                // (reflect.wgsl `REFLECT_AT`: a quarter of what it leaves.)
+                let row = layer as f32 + 0.25 * before;
+                if before > 0.0 && self.spare == Some(p.id) {
+                    table.push((*p, -row));
+                    table.push((*p, atlas.spare() as f32 + 0.25 * (1.0 - before)));
+                } else {
+                    table.push((*p, row));
+                }
             }
             frame.active.push((*p, Some(slot)));
         }

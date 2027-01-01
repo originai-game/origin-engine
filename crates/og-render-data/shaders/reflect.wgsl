@@ -13,11 +13,14 @@ const REFLECT_CONTENT: f32 = 0.875;
 
 // The probe table in probe_data's header (reflection_atlas.rs
 // `probe_table`): row REFLECT_AT xyz the least corner of every probe's
-// reach, w how many probes; REFLECT_AT + 1 xyz its greatest; then per
-// probe, smallest box first, three rows: half its box's size (w: its
-// layer), how the box is turned, a unit quaternion's x, y and z where its w
-// is not negative (w: its intensity), its capture point, the box's middle
-// (w: how far past the box's faces it fades, m; 0: a hard edge).
+// reach, w how many probes are listed; REFLECT_AT + 1 xyz its greatest; then
+// per probe, smallest box first, three rows: half its box's size (w: its
+// layer, and in the fraction a quarter of the share it leaves while it comes
+// in, clear of a layer's rounding; negative: the next three rows are the same
+// probe's last capture, which takes that share), how the box is turned, a
+// unit quaternion's x, y and z where its w is not negative (w: its
+// intensity), its capture point, the box's middle (w: how far past the box's
+// faces it fades, m; 0: a hard edge).
 const REFLECT_AT: u32 = 50u;
 
 // The texture coordinate of unit direction `d` on a layer.
@@ -104,6 +107,7 @@ fn reflection_at(r_in: vec3<f32>, p: vec3<f32>, lod: f32) -> Reflection {
   var o: Reflection;
   o.probes = vec3<f32>(0.0);
   var cover = 0.0;
+  var held = 0.0;
   let head = probe_data.v[REFLECT_AT];
   let reach = probe_data.v[REFLECT_AT + 1u];
   if (head.w > 0.5 && frame.drawn.z != 1u && all(p >= head.xyz) && all(p <= reach.xyz)) {
@@ -115,12 +119,17 @@ fn reflection_at(r_in: vec3<f32>, p: vec3<f32>, lod: f32) -> Reflection {
       let turn = probe_data.v[at + 1u];
       let c = probe_data.v[at + 2u];
       let box_p = in_box(p - c.xyz, turn.xyz);
-      let w = region_weight(box_outside(box_p, -extent.xyz, extent.xyz), c.w) * (1.0 - cover);
+      let w = region_weight(box_outside(box_p, -extent.xyz, extent.xyz), c.w) * (1.0 - cover)
+        * (1.0 - 4.0 * fract(abs(extent.w)));
       if (w <= 0.0) { continue; }
-      let layer = u32(extent.w);
+      let layer = u32(abs(extent.w));
       let seen = probe_lookup(r_in, p, in_box(r_in, turn.xyz), box_p, extent.xyz, c.xyz, roughness, layer, lod);
       o.probes += textureSampleLevel(reflection_atlas, ibl_sampler, reflect_uv(seen), layer, lod).rgb * (w * turn.w);
-      cover += w;
+      held += w;
+      if (extent.w < 0.0) { continue; }
+      // (Never past the whole: out of doors the sky outshines a room by
+      // thousands, and a share of it less than none is seen.)
+      cover = min(held, 1.0);
       taken += 1u;
       if (taken == 2u || cover >= 0.999) { break; }
     }
