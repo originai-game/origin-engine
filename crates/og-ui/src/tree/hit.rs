@@ -1,7 +1,8 @@
 //! Pointer hit testing, touch target expansion, and screen-space transform
 //! helpers.
 
-use super::{El, NONE, Tree};
+use super::ops::EventBit;
+use super::{El, NONE, OpEvent, Tree};
 
 pub(crate) use og_ui_model::TOUCH_TARGET;
 
@@ -53,7 +54,26 @@ impl Tree {
         if e != NONE || !self.input.touch {
             return e;
         }
-        self.near_target(x, y)
+        let near = self.near_target(x, y);
+        if near != NONE && self.els[near as usize].clickable {
+            near
+        } else {
+            NONE
+        }
+    }
+
+    /// The listener a finger that missed every control drags all the same: a
+    /// slider's track is thinner than a finger ([`Tree::near_target`]).
+    pub(super) fn near_drag(&self, x: f32, y: f32) -> u32 {
+        if !self.input.touch || self.hit_occluded(x, y) != NONE {
+            return NONE;
+        }
+        let near = self.near_target(x, y);
+        if near != NONE && self.els[near as usize].listens & OpEvent::PointerDown.bit() != 0 {
+            near
+        } else {
+            NONE
+        }
     }
 
     /// Walks elements front-to-back in paint order: finds the topmost
@@ -198,6 +218,12 @@ impl Tree {
         og_draw::paint::transform_bounds(m, [x, y, x + w, y + h]).unwrap_or([0.0; 4])
     }
 
+    /// Whether a finger reaches element `e` past what it draws.
+    pub(super) fn grows(&self, e: usize) -> bool {
+        let el = &self.els[e];
+        el.clickable || el.listens & OpEvent::PointerDown.bit() != 0
+    }
+
     /// On a touch screen, a press that lands on no control goes to the
     /// nearest enabled one whose box, grown to [`TOUCH_TARGET`] square
     /// round its centre, holds the point (Material's minimum interactive
@@ -207,7 +233,7 @@ impl Tree {
         let (mut best, mut far) = (NONE, f32::MAX);
         for &e in self.stacking.order.iter().rev() {
             let (e, el) = (e as usize, &self.els[e as usize]);
-            if !el.clickable || el.disabled || el.dead {
+            if !self.grows(e) || el.disabled || el.dead {
                 continue;
             }
             if self.shown.get(e).is_some_and(|s| s.out || !s.touch) {

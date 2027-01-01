@@ -197,6 +197,40 @@ fn a_control_drawn_smaller_than_a_finger_takes_the_finger_beside_it_and_leaves_i
 }
 
 #[test]
+fn a_track_thinner_than_a_finger_is_dragged_from_beside_it_by_a_finger_and_not_by_a_mouse() {
+    let mut tree = screen("flex-col", &["mt-[100px] h-[10px] w-[200px] flex-none"]);
+    let mut b = Batch::default();
+    b.listen(LAST, UiEventKind::PointerDown);
+    b.listen(LAST, UiEventKind::PointerMove);
+    tree.apply(b.ops()).unwrap();
+    frame(&mut tree);
+    let [_, y, _, h] = seen(&tree, LAST);
+    assert!((h - 10.0).abs() < 0.1, "drawn {h} high");
+    // 44 px reach 17 px to either side of it.
+    for (touch, below, held) in [
+        (true, 15.0, true),
+        (true, 19.0, false),
+        (false, 15.0, false),
+    ] {
+        tree.set_device(touch, false);
+        tree.take_events();
+        let at = y + h + below;
+        tree.pointer(60.0, at, true, false);
+        tree.pointer(90.0, at + 30.0, false, false);
+        let heard: Vec<_> = tree.take_events().iter().map(|e| (e.id, e.event)).collect();
+        for event in [UiEventKind::PointerDown, UiEventKind::PointerMove] {
+            assert_eq!(
+                heard.contains(&(LAST, event)),
+                held,
+                "{event:?} {below} px below it, touch {touch}: {heard:?}"
+            );
+        }
+        tree.pointer(90.0, at + 30.0, false, true);
+        frame(&mut tree);
+    }
+}
+
+#[test]
 fn a_touch_control_is_held_where_it_is_drawn() {
     let mut tree = two_small_rows(("touchButton", "jump"));
     let drawn = seen(&tree, LAST);

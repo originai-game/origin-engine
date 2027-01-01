@@ -66,6 +66,8 @@ test("the settings page changes language, text, motion, name, mix and a key, ref
   const settings = run.json<UiDump>("settings.json");
   expect(texts(settings)).toContain("الإعدادات");
   expect(texts(settings)).toContain("Hart");
+  // A slider is held over the height of its row, however thin its skin draws the track.
+  expect(settings.elements.find((e) => e.id === "text-scale")!.height).toBeGreaterThanOrEqual(40);
   // What describes the row under the pointer follows the language, though nothing entered the row anew.
   expect(texts(run.json<UiDump>("retold.json"))).toContain("Dialogue, journal, and menu language.");
   // The engine's own words on the page.

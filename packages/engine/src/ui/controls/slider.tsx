@@ -269,7 +269,7 @@ export function Slider(props: SliderProps): UiChild {
         <Text class={look().piece("label")}>{props.label}</Text>
       </Show>
       <View class={`${vertical() ? "flex-col items-center gap-2 grow min-h-0" : "flex-row items-center gap-3 w-full"}`}>
-        {sliderTrack("grow min-w-0 min-h-0")}
+        {sliderTrack(vertical() ? "grow min-h-0" : "grow min-w-0")}
         <Show when={readout() === "inline"}>
           <Text
             hidden

@@ -370,13 +370,14 @@ impl Tree {
             if let Some(h) = &self.input.holding {
                 self.a11y_release(self.els[h.e as usize].node);
             }
-            if under != NONE {
-                let l = self.up(under, |el| el.listens & OpEvent::PointerDown.bit() != 0);
-                if l != NONE {
-                    self.fire(l, OpEvent::PointerDown, x, y);
-                }
-                self.input.capture = l;
+            let mut drags = self.up(under, |el| el.listens & OpEvent::PointerDown.bit() != 0);
+            if drags == NONE {
+                drags = self.near_drag(x, y);
             }
+            if drags != NONE {
+                self.fire(drags, OpEvent::PointerDown, x, y);
+            }
+            self.input.capture = drags;
             let e = self.hit(x, y);
             if e != NONE && self.els[e as usize].js != NONE {
                 took = true;
@@ -430,6 +431,8 @@ impl Tree {
             // empty canvas outside any UI element so text inputs release keys).
             let f = if e != NONE {
                 self.focusable_up(e)
+            } else if drags != NONE {
+                self.focusable_up(drags)
             } else if under != NONE {
                 self.focusable_up(under)
             } else {
