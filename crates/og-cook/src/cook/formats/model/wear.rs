@@ -471,15 +471,25 @@ pub(super) fn dress(
         }
     }
     if !keep_body {
-        let moves = worn::drawn_in(&body.solid, &weights, &cloth, &cloth_weights);
+        let under = worn::drawn_in(&body.solid, &weights, &cloth, &cloth_weights);
+        draw_in(src, out, &pieces, &body, &under.moves)?;
+        hold_in(src, out, &pieces, &body, &under)?;
+        let moves = under.moves;
         let most = moves.iter().map(|m| m.length()).fold(0.0, f64::max);
         if most > 0.0 {
-            draw_in(src, out, &pieces, &body, &moves)?;
             let count = moves.iter().filter(|m| **m != DVec3::ZERO).count();
             notes.push(format!("wear: {count} of the body's {} points lie close under the clothes and are drawn in by up to {:.0} mm, so as not to come through them (`keepBody: true` leaves them)", moves.len(), most * 1000.0));
         }
     }
     Ok(notes)
+}
+
+/// The mesh a piece is of; none when two nodes draw it, so it lies in two places.
+fn drawn_once(src: &GltfSource, piece: &Placed) -> Option<usize> {
+    let mesh = |node: usize| src.json["nodes"][node]["mesh"].as_u64();
+    let own = mesh(piece.node);
+    let drawn = (0..src.doc.nodes().len()).filter(|&n| mesh(n) == own);
+    (drawn.count() == 1).then_some(own? as usize)
 }
 
 /// Writes the body's vertices where the clothes over them put them.
@@ -490,16 +500,13 @@ fn draw_in(
     body: &Surface,
     moves: &[DVec3],
 ) -> Result<(), String> {
-    let mesh_of = |node: usize| src.json["nodes"][node]["mesh"].as_u64().map(|m| m as usize);
     // Primitives that share their vertices go on sharing them.
     let mut made: BTreeMap<u64, usize> = BTreeMap::new();
     for (piece, points) in pieces.iter().zip(&body.point) {
-        let mesh = mesh_of(piece.node).expect("a placed mesh");
-        // A mesh that two nodes draw lies in two places.
-        let drawn = (0..src.doc.nodes().len())
-            .filter(|&n| mesh_of(n) == Some(mesh))
-            .count();
-        if drawn > 1 || points.iter().all(|&i| moves[i as usize] == DVec3::ZERO) {
+        let Some(mesh) = drawn_once(src, piece) else {
+            continue;
+        };
+        if points.iter().all(|&i| moves[i as usize] == DVec3::ZERO) {
             continue;
         }
         let id = src.json["meshes"][mesh]["primitives"][piece.primitive]["attributes"]["POSITION"]
@@ -522,6 +529,63 @@ fn draw_in(
         };
         out.json["meshes"][mesh]["primitives"][piece.primitive]["attributes"]["POSITION"] =
             json!(new);
+    }
+    Ok(())
+}
+
+/// Keeps what the body's expressions and shapes push out under its clothes:
+/// all of them at once bring the skin up to the cloth and not through it.
+fn hold_in(
+    src: &GltfSource,
+    out: &mut plain::Out,
+    pieces: &[Placed],
+    body: &Surface,
+    under: &worn::Under,
+) -> Result<(), String> {
+    for (piece, points) in pieces.iter().zip(&body.point) {
+        let Some(mesh) = drawn_once(src, piece) else {
+            continue;
+        };
+        let targets = &src.json["meshes"][mesh]["primitives"][piece.primitive]["targets"];
+        // Each that moves points, with how far.
+        let mut moved: Vec<(usize, Vec<f32>)> = Vec::new();
+        for (k, target) in targets.as_array().into_iter().flatten().enumerate() {
+            if let Some(id) = target["POSITION"].as_u64() {
+                moved.push((
+                    k,
+                    plain::read_accessor(&src.json, &src.buffers, id as usize)?.0,
+                ));
+            }
+        }
+        let mut changed = vec![false; moved.len()];
+        for (v, (&i, by)) in points.iter().zip(&piece.by).enumerate() {
+            let Some((way, room)) = under.room[i as usize] else {
+                continue;
+            };
+            let at = |values: &[f32]| {
+                DVec3::from_slice(&[0, 1, 2].map(|c| f64::from(values[v * 3 + c])))
+            };
+            let outward: Vec<f64> = (moved.iter())
+                .map(|(_, values)| by.transform_vector3(at(values)).dot(way).max(0.0))
+                .collect();
+            let all: f64 = outward.iter().sum();
+            if all <= room {
+                continue;
+            }
+            let back = by.inverse().transform_vector3(way) * (1.0 - room / all);
+            for (((_, values), far), changed) in moved.iter_mut().zip(outward).zip(&mut changed) {
+                if far > 0.0 {
+                    let to = (at(values) - back * far).as_vec3().to_array();
+                    values[v * 3..v * 3 + 3].copy_from_slice(&to);
+                    *changed = true;
+                }
+            }
+        }
+        for ((k, values), _) in moved.iter().zip(changed).filter(|m| m.1) {
+            let new = out.accessor(&json!({"type": "VEC3"}), values, 3, 5126, true, None);
+            out.json["meshes"][mesh]["primitives"][piece.primitive]["targets"][*k]["POSITION"] =
+                json!(new);
+        }
     }
     Ok(())
 }

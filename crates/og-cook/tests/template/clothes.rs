@@ -132,3 +132,71 @@ fn skin_close_under_clothes_is_drawn_in_and_what_shows_is_not() {
     }
     assert!(drawn > 20 && free > 20, "{drawn} {free}");
 }
+
+/// A face or a shape moves the skin and not the clothes: under them it comes
+/// up to the cloth and not through it, all at once too.
+#[test]
+fn a_shape_swells_no_further_than_the_cloth_over_it() {
+    let plain = person(HAND).rigged(json!({})).unwrap();
+    let (mut doc, bin) = unpack(&plain);
+    let normal = doc["meshes"][0]["primitives"][0]["attributes"]["NORMAL"].clone();
+    // Two shapes that each swell the whole body by its normals, a metre.
+    let shape = json!({ "POSITION": normal });
+    doc["meshes"][0]["primitives"][0]["targets"] = json!([shape, shape]);
+    let body = pack(&doc, bin);
+    let tight = Posts::default().pair(
+        ["left", "right"],
+        [0.22, 1.39, 0.],
+        [0.6, 1.01, 0.],
+        [0.06, 0.05],
+    );
+    let swollen = |glb: &[u8]| -> Vec<glam::DVec3> {
+        let (doc, bin) = unpack(glb);
+        let prim = &doc["meshes"][0]["primitives"][0];
+        let read = |accessor: &serde_json::Value| -> Vec<glam::DVec3> {
+            let a = &doc["accessors"][accessor.as_u64().unwrap() as usize];
+            let view = &doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+            let at = view["byteOffset"].as_u64().unwrap_or(0) as usize
+                + a["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let count = a["count"].as_u64().unwrap() as usize;
+            (bin[at..at + 12 * count].as_chunks::<12>().0.iter())
+                .map(|b| {
+                    let c = |k: usize| f64::from(f32::from_le_bytes(b.as_chunks::<4>().0[k]));
+                    glam::dvec3(c(0), c(1), c(2))
+                })
+                .collect()
+        };
+        let mut at = read(&prim["attributes"]["POSITION"]);
+        for target in prim["targets"].as_array().unwrap() {
+            for (p, by) in at.iter_mut().zip(read(&target["POSITION"])) {
+                *p += by;
+            }
+        }
+        at
+    };
+    let was: Vec<_> = Rigged::read(&body, 0).skin.iter().map(|v| v.0).collect();
+    let bare = swollen(&body);
+    let worn = swollen(&put_on(&body, &tight.glb()).unwrap());
+    assert_eq!(
+        bare,
+        swollen(&put_on_as(&body, &tight.glb(), true).unwrap())
+    );
+    let mut held = 0;
+    for ((was, bare), worn) in was.iter().zip(bare).zip(worn) {
+        let way = glam::dvec3(0.707, -0.707, 0.);
+        let from = *was - glam::dvec3(0.18, 1.43, 0.);
+        let along = from.dot(way);
+        if was.x > 0.2 && (0.25..0.4).contains(&along) {
+            held += 1;
+            let p = worn - glam::dvec3(0.22, 1.39, 0.);
+            assert!(
+                (p - way * p.dot(way)).length() < 0.062,
+                "{was} went to {worn}"
+            );
+        }
+        if was.x.abs() < 0.15 {
+            assert_eq!(bare, worn);
+        }
+    }
+    assert!(held > 20);
+}

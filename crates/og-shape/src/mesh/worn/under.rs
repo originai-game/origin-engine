@@ -27,14 +27,23 @@ const MARGIN: [f64; 2] = [0.018, 0.04];
 /// there: a hand beside a coat is not in it.
 const ALIKE: f64 = 0.5;
 
-/// How each of the body's points moves, both surfaces at rest, in metres and
-/// with seams welded.
+/// What clothes ask of each of the body's points, both surfaces at rest, in
+/// metres and with seams welded.
+pub struct Under {
+    /// How it moves.
+    pub moves: Vec<DVec3>,
+    /// Which way is out, and how far it may then go before it meets the cloth
+    /// over it: a face or a shape moves the skin and not the clothes.
+    pub room: Vec<Option<(DVec3, f64)>>,
+}
+
+/// What the clothes worn ask of the body under them.
 pub fn drawn_in(
     body: &Solid,
     weights: &[Weights],
     cloth: &Solid,
     cloth_weights: &[Weights],
-) -> Vec<DVec3> {
+) -> Under {
     let (low, high) = (body.positions.iter())
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| {
             (a.min(p.y), b.max(p.y))
@@ -67,9 +76,10 @@ pub fn drawn_in(
             }
         }
     }
+    let mut room = vec![None; body.positions.len()];
     // How near the cloth over each point is; none where the skin shows.
-    let gap: Vec<Option<f64>> = (body.positions.iter().zip(&skin).zip(&bones))
-        .map(|((&p, &n), bones)| {
+    let gap: Vec<Option<f64>> = (body.positions.iter().zip(&skin).zip(&bones).zip(&mut room))
+        .map(|(((&p, &n), bones), room)| {
             if n == DVec3::ZERO {
                 return None;
             }
@@ -82,6 +92,8 @@ pub fn drawn_in(
             if alike < ALIKE {
                 return None;
             }
+            let sunk = SUNK * height;
+            *room = first(&over, p - n * sunk, n, SEEN * height).map(|t| (n, t.1 - sunk));
             let side = n.any_orthonormal_vector();
             let up = n.cross(side);
             // Straight out and half way down to the skin all round, there is
@@ -90,7 +102,7 @@ pub fn drawn_in(
             let hidden = ways.into_iter().all(|(a, b)| {
                 let lean = (side * f64::from(a) + up * f64::from(b)).normalize_or_zero();
                 let way = (n + lean).normalize();
-                first(&over, p - n * (SUNK * height), way, SEEN * height).is_some()
+                first(&over, p - n * sunk, way, SEEN * height).is_some()
                     || first(&inside, p, way, SEEN * height).is_some()
             });
             hidden.then_some(far.sqrt())
@@ -104,7 +116,7 @@ pub fn drawn_in(
         let t = ((v / height - from) / (to - from)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    (0..gap.len())
+    let moves: Vec<DVec3> = (0..gap.len())
         .map(|i| {
             let Some(gap) = gap[i] else {
                 return DVec3::ZERO;
@@ -118,7 +130,13 @@ pub fn drawn_in(
             let thick = first(&inside, p, -n, most / THICK).map_or(most, |t| t.1 * THICK);
             n * -(most.min(thick) * much)
         })
-        .collect()
+        .collect();
+    for (room, moved) in room.iter_mut().zip(&moves) {
+        if let Some((_, far)) = room {
+            *far = (*far + moved.length()).max(0.0);
+        }
+    }
+    Under { moves, room }
 }
 
 /// The way over the surface from the points `from`, infinite past `most`.
