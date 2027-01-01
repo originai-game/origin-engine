@@ -840,26 +840,27 @@ fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: v
   // Rectangles use the range and angular response in area_shade.
   var r: LocalReach;
   let toon = EFFECTS && OG_TOON && material.toon.x > 0.5;
+  var start = p;
+  var along = leaf_shadow_normal(s, geo, light.position_range.xyz - p);
+  var back = false;
   if (!rect) {
     r = local_reach(light, select(s.translucency, 1.0, toon), p, n);
     r.radiance *= lamp_seen(s, r.radiance);
     if (!r.lit || all(r.radiance <= vec3<f32>(0.0))) { return vec3<f32>(0.0); }
-    if (toon && dot(n, r.l) <= 0.0) {
-      // The side turned away from a lamp keeps the ramp's darkest band, as
-      // the sun's does, unless more than a table's leg stands between them:
-      // a wall lets none of it out.
-      var through = 1.0;
-      if (receives) { through = light_visibility(ShadowLight(light, false), p + r.l * 0.16, r.l, ShadowReceiver(true, frag)); }
-      return mix(s.albedo, s.f0 * toon_metal_lit, s.metallic) / PI * toon_ramp(0.0) * r.radiance * through;
-    }
+    // The side turned away from a lamp keeps the ramp's darkest band, as
+    // the sun's does, unless more than a table's leg stands between them:
+    // a wall lets none of it out. Both sides share the one lookup below.
+    back = toon && dot(n, r.l) <= 0.0;
+    if (back) { start += r.l * 0.16; along = r.l; }
   }
   var shadow = 1.0;
-  if (receives) { shadow = light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, light.position_range.xyz - p), ShadowReceiver(true, frag)); }
+  if (receives) { shadow = light_visibility(ShadowLight(light, false), start, along, ShadowReceiver(true, frag)); }
   if (rect) {
     let a = area_shade(light, s, p, n, geo, v);
     let coat = area_coat(light, s, p, geo, v);
     return ((a.diffuse + a.specular) * coat.keep + coat.specular) * shadow;
   }
+  if (back) { return mix(s.albedo, s.f0 * toon_metal_lit, s.metallic) / PI * toon_ramp(0.0) * r.radiance * shadow; }
   if (toon) {
     return toon_light(s, n, v, r.l, shadow) * r.radiance;
   }
