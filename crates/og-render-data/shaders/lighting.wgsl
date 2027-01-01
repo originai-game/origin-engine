@@ -134,7 +134,9 @@ fn source_brdf_ms(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec
   }
   let h = safe_normalize(v + ls, n);
   let n_dot_l = max(dot(n, l), 0.0);
-  let n_dot_ls = max(dot(n, ls), 0.0);
+  // None past the horizon of its middle: no shadow is looked up there, and the
+  // rim of a sun behind a roof glittered on every bump turned just from it.
+  let n_dot_ls = select(0.0, max(dot(n, ls), 0.0), n_dot_l > 0.0);
   let n_dot_v = max(dot(n, v), 1e-4);
   let n_dot_h = max(dot(n, h), 0.0);
   let h_dot_v = max(dot(h, v), 0.0);

@@ -380,7 +380,7 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
   }
   let h = safe_normalize(v + ls, n);
   let n_dot_l = max(dot(n, l), 0.0);
-  let n_dot_ls = max(dot(n, ls), 0.0);
+  let n_dot_ls = select(0.0, max(dot(n, ls), 0.0), n_dot_l > 0.0);
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
   let n_dot_h = max(dot(n, h), 0.0);
   let h_dot_v = max(dot(h, v), 0.0);
@@ -1147,7 +1147,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     coat_ahead = coat_sun(shadowed && cascade_index(in.world_pos) < CASCADES, in.world_pos, l);
   }
   var shadow = 1.0;
-  if (shadowed && (n_dot_l > 0.0 || s.translucency > 0.0 || k.subsurface > 0.0 || k.hair > 0.0)) {
+  if (shadowed && (n_dot_l > 0.0 || s.coat > 0.0 || s.translucency > 0.0 || k.subsurface > 0.0 || k.hair > 0.0)) {
     if (OG_COAT) {
       shadow = coat_visibility(SUN_LIGHT, in.world_pos, l, 1e9);
     } else {

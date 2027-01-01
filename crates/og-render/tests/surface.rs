@@ -54,6 +54,66 @@ fn a_made_surface_bends_a_lit_ball_and_is_off_at_zero_strength() {
     assert_ne!(made.pixels, plain.pixels, "strength 1 left the surface off");
 }
 
+/// A bumped, polished floor in a wall's shadow, the sun low behind that: no
+/// bump glitters, whichever way it is turned.
+#[test]
+#[ignore = "requires GPU"]
+fn a_bumped_floor_in_the_shade_has_no_glitter_of_the_sun() {
+    let brightest = |walled: bool| {
+        let mut scene = RenderScene::new();
+        scene.lighting.environment.background = og_render::Background::Color(Vec3::ZERO);
+        scene.lighting.environment.intensity = 0.0;
+        scene.lighting.light.direction_to_light = Vec3::new(0.0, 0.2, -1.0).normalize();
+        scene.lighting.light.intensity = 20.0;
+        scene.look.post.tonemap = og_render::Tonemap::None;
+        scene.look.post.bloom = None;
+        scene.look.post.gi = None;
+        let bumps = scene.add_texture(TextureData {
+            width: 32,
+            height: 32,
+            rgba: (0..32 * 32u32)
+                .flat_map(|i| {
+                    let lean = |k: u32| (i.wrapping_mul(k) >> 7) as u8 % 160 + 48;
+                    [lean(2_654_435_761), lean(1_597_334_677), 220, 255]
+                })
+                .collect(),
+            color_space: ColorSpace::Linear,
+            mips: Mips::Generate,
+        });
+        let floor = scene.add_mesh(shapes::plane(8.0, 2.0));
+        let polished = scene.add_material(Material {
+            base_color: [0.1, 0.1, 0.1, 1.0],
+            roughness: 0.3,
+            normal_texture: Some(bumps),
+            ..Default::default()
+        });
+        scene.add_instance(floor, polished, Mat4::IDENTITY);
+        if walled {
+            let wall = scene.add_mesh(shapes::cuboid(Vec3::new(60.0, 40.0, 1.0)));
+            scene.add_instance(wall, polished, Mat4::from_translation(Vec3::Z * -6.0));
+        }
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 0.8, 3.5),
+            target: Vec3::new(0.0, 0.0, 0.5),
+            exposure: Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        let desc = RenderDesc {
+            width: 384,
+            height: 256,
+            ..Default::default()
+        };
+        let image = render_to_rgba(&desc, &scene).expect("renders");
+        // The floor alone, under the picture's middle.
+        let under = image.pixels.len() / 2;
+        let floor = image.pixels[under..].as_chunks::<4>().0;
+        floor.iter().map(|p| p[1]).max().unwrap()
+    };
+    assert!(brightest(false) > 100, "the sun lights the floor");
+    let shaded = brightest(true);
+    assert!(shaded < 4, "{shaded} of 255 in the shade");
+}
+
 /// A physical ball whose occlusion, roughness and metalness are one
 /// texture (`shared`: bound as its pack) or two alike (packed).
 fn mapped(shared: bool, near_detail: bool) -> RenderScene {
