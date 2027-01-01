@@ -78,15 +78,17 @@ struct Clothed {
     wide: f64,
     /// It is open in front.
     open: bool,
+    /// The points under the head joint whose skin is the face's: a jaw.
+    jaw: Vec<bool>,
 }
 
 impl Rules<'_> {
-    fn at(&self, p: DVec3, shares: &Shares) -> Row {
+    fn at(&self, point: usize, p: DVec3, shares: &Shares) -> Row {
         let mut out: BTreeMap<u16, f64> = BTreeMap::new();
         for &(follows, share) in shares {
             match follows {
                 Follows::Trunk => match &self.person {
-                    Some(c) => c.trunk(self.solid, self.rig, p, share, &mut out),
+                    Some(c) => c.trunk(self.solid, self.rig, point, p, share, &mut out),
                     None => self.limb(&self.rig.trunk, p, share, &mut out),
                 },
                 Follows::Limb(l) => self.limb(&self.rig.limbs[l], p, share, &mut out),
@@ -209,7 +211,15 @@ impl Clothed {
         Some(out.into_iter().filter(|w| w.1 > 0.0).collect())
     }
 
-    fn trunk(&self, solid: &Solid, rig: &Rig, p: DVec3, share: f64, out: &mut BTreeMap<u16, f64>) {
+    fn trunk(
+        &self,
+        solid: &Solid,
+        rig: &Rig,
+        point: usize,
+        p: DVec3,
+        share: f64,
+        out: &mut BTreeMap<u16, f64>,
+    ) {
         let size = self.body.size;
         let t = &rig.trunk;
         let mut add = |b: usize, w: f64| *out.entry(b as u16).or_default() += share * w;
@@ -224,15 +234,17 @@ impl Clothed {
                     4 => (DVec3::new(0.0, 0.9, 0.45), 0.018 * size, 0.6),
                     3 => {
                         // A collar stands on the chest.
-                        let off = (p - j).with_y(0.0).length();
-                        let own = 1.0 - step((off - 1.15 * self.neck) / (0.9 * self.neck));
+                        let own = on_neck(self.neck, j, p);
                         let y = step((p.y - j.y) / (0.05 * size) + 0.5) * own;
                         let y = y.max(step((p.y - t.line[5].y) / (0.03 * size))).min(past);
-                        // A jaw stands out as far, with the head over it.
+                        // A jaw stands out as far, with the head over it or,
+                        // where the mouth is hollow, in one skin with the face.
                         let high = t.line[5].y + 0.02 * size - p.y;
                         let under = p + (j - p).with_y(0.0).normalize_or_zero() * 1.5 * solid.cell;
-                        let jaw = if high > 0.0 && solid.reach(under, DVec3::Y, high) >= high {
-                            (1.0 - own) * (past - y)
+                        let jaw = if self.jaw[point]
+                            || high > 0.0 && solid.reach(under, DVec3::Y, high) >= high
+                        {
+                            ((1.0 - own) * past).min(past - y)
                         } else {
                             0.0
                         };
@@ -279,6 +291,67 @@ impl Clothed {
         add(first + k as usize % n, 1.0 - t);
         add(first + (k as usize + 1) % n, t);
     }
+}
+
+/// How much a place beside the neck is the neck's own skin.
+fn on_neck(neck: f64, joint: DVec3, p: DVec3) -> f64 {
+    let off = (p - joint).with_y(0.0).length();
+    1.0 - step((off - 1.15 * neck) / (0.9 * neck))
+}
+
+/// The points between the neck and the head joint that the skin leads to from
+/// the face without passing the neck. A collar is as high, but its cloth leads
+/// to the face only by the neck or not at all.
+fn jaw(s: &Surface, rig: &Rig, label: &[u8], neck: f64, size: f64) -> Vec<bool> {
+    let (low, joint) = (rig.trunk.line[4], rig.trunk.line[5]);
+    let face = joint.y + 0.02 * size;
+    let beside = |i: usize| {
+        let p = s.points[i];
+        label[i] == TRUNK && p.y > low.y && on_neck(neck, low, p) < 1.0
+    };
+    let mut met: Vec<bool> = (0..s.points.len())
+        .map(|i| s.points[i].y > face && beside(i))
+        .collect();
+    let mut open: Vec<usize> = (0..met.len()).filter(|&i| met[i]).collect();
+    while let Some(i) = open.pop() {
+        for &j in &s.around[i] {
+            let j = j as usize;
+            if !met[j] && beside(j) {
+                met[j] = true;
+                open.push(j);
+            }
+        }
+    }
+    // Teeth and a tongue are pieces of their own, none lower than the jaw.
+    let under = (0..met.len())
+        .filter(|&i| met[i])
+        .map(|i| s.points[i].y)
+        .fold(f64::INFINITY, f64::min);
+    let mut seen = met.clone();
+    for first in 0..met.len() {
+        if seen[first] || s.points[first].y <= under {
+            continue;
+        }
+        seen[first] = true;
+        let mut piece = vec![first];
+        let mut next = 0;
+        let mut apart = true;
+        while let Some(&i) = piece.get(next) {
+            next += 1;
+            apart &= !met[i] && s.points[i].y > under && label[i] == TRUNK;
+            for &j in &s.around[i] {
+                if !std::mem::replace(&mut seen[j as usize], true) {
+                    piece.push(j as usize);
+                }
+            }
+        }
+        if apart {
+            for i in piece {
+                met[i] = s.points[i].y <= face || beside(i);
+            }
+        }
+    }
+    met
 }
 
 /// Finds a person's hanging cloth and gives it its hem bones.
@@ -368,14 +441,16 @@ fn clothed(
         .map(|p| (*p - rig.trunk.line[4]).with_y(0.0).length())
         .collect();
     round.sort_by(f64::total_cmp);
+    let neck = round
+        .get(round.len() / 3)
+        .copied()
+        .unwrap_or(0.035 * size)
+        .clamp(0.02 * size, 0.06 * size);
     Ok(Clothed {
         body,
         middle,
-        neck: round
-            .get(round.len() / 3)
-            .copied()
-            .unwrap_or(0.035 * size)
-            .clamp(0.02 * size, 0.06 * size),
+        neck,
+        jaw: jaw(s, rig, label, neck, size),
         hem: (first, count),
         wide,
         open,
@@ -447,7 +522,7 @@ pub(super) fn weigh(
                         } else {
                             beside(s, &shares, label, at, part)
                         };
-                        rules.at(s.points[at], &shared)
+                        rules.at(at, s.points[at], &shared)
                     });
                     corners.push(corner(n, source, part, row));
                     corners.len() as u32 - 1

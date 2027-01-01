@@ -16,11 +16,22 @@ pub(super) struct Posts {
 
 impl Posts {
     pub(super) fn post(
-        mut self,
+        self,
         name: &'static str,
         from: [f64; 3],
         to: [f64; 3],
         r: [f64; 2],
+    ) -> Self {
+        self.turned(name, from, to, |t| r[0] + (r[1] - r[0]) * t)
+    }
+
+    /// A post as thick as `r` says along it, 0 to 1.
+    fn turned(
+        mut self,
+        name: &'static str,
+        from: [f64; 3],
+        to: [f64; 3],
+        r: impl Fn(f64) -> f64,
     ) -> Self {
         let (a, b) = (DVec3::from(from), DVec3::from(to));
         let way = (b - a).normalize();
@@ -35,7 +46,7 @@ impl Posts {
             for k in 0..round {
                 let turn = std::f64::consts::TAU * f64::from(k) / f64::from(round);
                 let out = side * turn.cos() + up * turn.sin();
-                let p = a.lerp(b, t) + out * end * (r[0] + (r[1] - r[0]) * t);
+                let p = a.lerp(b, t) + out * end * r(t);
                 self.points.push(p.as_vec3().to_array());
                 self.normals.push(out.as_vec3().to_array());
                 self.post.push(name);
@@ -293,6 +304,19 @@ fn a_person_gets_the_humanoid_bones_and_each_limb_its_own() {
         |p| (1.0..1.2).contains(&p.y) && p.x.abs() < 0.15,
         &["hips", "spine", "chest", "upperChest"],
     );
+}
+
+/// An open mouth leaves air between the chin and the head over it.
+#[test]
+fn a_jaw_under_an_open_mouth_goes_with_the_head() {
+    let r = person([0.7, 0.91, 0.])
+        .turned("face", [0., 1.52, 0.13], [0., 1.76, 0.13], |t| {
+            if (0.2..0.4).contains(&t) { 0.01 } else { 0.05 }
+        })
+        .post("tongue", [0., 1.57, 0.12], [0., 1.57, 0.17], [0.006, 0.006])
+        .rig(json!({}))
+        .unwrap();
+    r.follows(|p| p.z > 0.13 && (1.5..1.58).contains(&p.y), &["head"]);
 }
 
 /// A bare skeleton's shin is two bones, and cloth hangs as low between and
