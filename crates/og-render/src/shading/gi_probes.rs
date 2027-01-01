@@ -98,9 +98,12 @@ const LEAP_BOUNCES: u32 = 2;
 /// How often a frame updates the probes a jump of the view brought in, which
 /// start from no light at all: a room lit by its windows alone has most of its
 /// light from its third bounce and on.
-const JUMP_BOUNCES: u32 = 4;
+const JUMP_BOUNCES: u32 = 16;
 /// The rays each of them casts a bounce, others every time.
 const JUMP_RAYS: u32 = 32;
+/// The bounces after the first each of which counts as much as all before it,
+/// for their light to carry; those after them only average its noise out.
+const JUMP_CARRIES: u32 = 6;
 /// How far ahead of the camera a cascade's centre lies, as a share of its
 /// extent along each axis ([`plan`]): looking along an axis, five of its
 /// sixteen cells, so the camera sits three to four cells in from the face
@@ -236,10 +239,20 @@ fn leap_rays(rays: u32, probes: usize) -> u32 {
     share.clamp(u64::from(rays.min(32)), u64::from(rays)) as u32
 }
 
-/// What the frame of a jump of the view (a camera cut, a teleport) traces of
-/// `slices`: of every entry the cells its grid took in this frame, all of them.
-/// The probes it held stay as they are.
-fn entered(entries: &[Entry], slices: &[Slice], settling: &[Settling], frame: u64) -> Vec<Slice> {
+/// A jump of the view (a camera cut, a teleport) whose probes start from
+/// nothing: lit in the frame that shows it and in those before it that no one
+/// sees.
+struct Jump {
+    /// Where each entry's grid started before it.
+    from: Vec<IVec3>,
+    /// The bounces traced since.
+    bounces: u32,
+}
+
+/// What a frame of a jump of the view traces of `slices`: of every entry the
+/// cells its grid took in since it stood at `from`, all of them. The probes it
+/// held stay as they are.
+fn entered(entries: &[Entry], slices: &[Slice], from: &[IVec3], frame: u64) -> Vec<Slice> {
     let of = |s: &Slice| {
         let whole = Slice {
             period: 1,
@@ -250,8 +263,8 @@ fn entered(entries: &[Entry], slices: &[Slice], settling: &[Settling], frame: u6
         if frame == 0 {
             return Some(whole);
         }
-        let &(_, was) = (settling[s.entry].left.last()).filter(|(at, _)| *at == frame)?;
         let Grid { start, counts, .. } = entries[s.entry].grid;
+        let was = *from.get(s.entry).filter(|was| **was != start)?;
         let (lo, hi) = (start.max(was), start.min(was) + counts);
         Some(Slice {
             held: lo.cmplt(hi).all().then_some((lo, hi)),
@@ -1413,11 +1426,13 @@ pub(crate) struct GiProbes {
     /// This frame's live entries and slices.
     entries: Vec<Entry>,
     slices: Vec<Slice>,
-    /// Whether the view jumped clear of the finest cascade's last place, and
-    /// whether this frame lights the probes that brought in from nothing
-    /// ([`entered`]).
-    jumped: bool,
-    anew: bool,
+    /// The view's jump clear of the finest cascade's last place, until a frame
+    /// has shown it, and the bounces traced since before this frame, if it
+    /// lights the probes that brought in from nothing ([`entered`]).
+    jump: Option<Jump>,
+    anew: Option<u32>,
+    /// Whether the last frame was drawn out of sight.
+    unseen: bool,
     convergence: Convergence,
     /// The checkpoint restores irradiance, not the scratch BVH. Compare
     /// the first frame after restore to the saved scene, not the scratch.
@@ -1667,8 +1682,9 @@ impl GiProbes {
             frame: 0,
             entries: Vec::new(),
             slices: Vec::new(),
-            jumped: false,
-            anew: false,
+            jump: None,
+            anew: None,
+            unseen: false,
             convergence: Convergence::default(),
             restored: None,
             standing: Standing::default(),
@@ -1941,13 +1957,23 @@ impl GiProbes {
         let painted = (self.colors).bake(device, queue, &self.scene.levels, textures);
         let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame);
         // From where the last frame's was, whatever became of its light since.
-        self.jumped = !trace.capture
+        let jumped = !trace.capture
             && (self.entries.iter().zip(&entries))
                 .find(|(_, now)| !now.region)
                 .is_some_and(|(was, now)| {
                     let went = (now.grid.start - was.grid.start).abs();
                     was.grid.counts == now.grid.counts && went.cmpge(now.grid.counts).any()
                 });
+        if jumped {
+            let from = self.entries.iter().map(|e| e.grid.start).collect();
+            self.jump = Some(Jump { from, bounces: 0 });
+        } else if !self.unseen {
+            self.jump = None;
+        } else if moved && let Some(jump) = &mut self.jump {
+            // What was traced before its walls came is not its light.
+            jump.bounces = 0;
+        }
+        self.unseen = scene.frame.unseen;
         let settling = &mut self.convergence.entries;
         if !kept || settling.len() != entries.len() {
             settling.clear();
@@ -1987,7 +2013,7 @@ impl GiProbes {
         let usual = slices.iter().map(most).sum::<usize>() + refresh;
         // Or, where the light leaps, every probe.
         let whole = probes * leap_rays(rays, probes) as usize;
-        (self.cast, self.bounces, self.anew) = (rays, 1, false);
+        (self.cast, self.bounces, self.anew) = (rays, 1, None);
         self.rays
             .fit(device, (whole.max(usual * rays as usize) * 16) as u64);
         self.slots.fit(device, (probes.max(usual) * 4) as u64);
@@ -2085,11 +2111,9 @@ impl GiProbes {
             c.locals.extend_from_slice(lights);
         }
         c.now = Some(light);
-        let new = if self.jumped {
-            entered(&self.entries, &self.slices, &c.entries, self.frame)
-        } else {
-            Vec::new()
-        };
+        let new = self.jump.as_ref().map_or_else(Vec::new, |j| {
+            entered(&self.entries, &self.slices, &j.from, self.frame)
+        });
         if new.is_empty() {
             due(
                 &self.entries,
@@ -2102,7 +2126,11 @@ impl GiProbes {
             // The view has nothing else to show by: a probe a frame late
             // leaves its walls in the open sky's light.
             self.cast = leap_rays(trace_rays.min(JUMP_RAYS), list(&self.entries, &new).len());
-            (self.bounces, self.anew) = (JUMP_BOUNCES, true);
+            self.bounces = JUMP_BOUNCES;
+            self.anew = self.jump.as_mut().map(|j| {
+                j.bounces += JUMP_BOUNCES;
+                j.bounces - JUMP_BOUNCES
+            });
             self.slices = new;
         }
         if self.slices.is_empty() {
@@ -2136,7 +2164,17 @@ impl GiProbes {
         // A frame that lights probes from nothing casts other rays each bounce:
         // a probe has to know how far it sees before its light is worth anything,
         // or the walls let the day through.
-        for turn in 0..if self.anew { self.bounces } else { 1 } {
+        for turn in 0..if self.anew.is_some() { self.bounces } else { 1 } {
+            // A bounce's weight against those before it, of its light and of
+            // its distances: the first's is all there is.
+            let weights = self.anew.map(|before| {
+                let n = before + turn;
+                let light = match n {
+                    0 => 1.0,
+                    _ => 1.0 / (2 + n.saturating_sub(JUMP_CARRIES)) as f32,
+                };
+                (light, 1.0 / (n + 1) as f32)
+            });
             let seed = self.frame + (u64::from(turn) << 32);
             let r = rotation(seed);
             let params = self.slices.iter().map(|s| {
@@ -2157,7 +2195,7 @@ impl GiProbes {
                             .filter(|_| !trace.capture)
                             .map_or(0.0, |e| e.share)
                             .to_bits(),
-                        u32::from(self.anew),
+                        weights.map_or(0, |w| w.0.to_bits()),
                     ],
                     trace: [
                         f32::from_bits(self.scene.root as u32),
@@ -2170,8 +2208,8 @@ impl GiProbes {
                         1.5 * e.grid.spacing,
                         SHORT_BLEND,
                         DEPTH_BLEND,
-                        if self.anew {
-                            1.0 / (turn + 1) as f32
+                        if let Some((_, distances)) = weights {
+                            distances
                         } else if trace.capture {
                             2.0 / ((self.frame / u64::from(s.period)) as f32 + 2.0)
                         } else {
@@ -2328,7 +2366,7 @@ impl GiProbes {
         });
         for bounce in 0..self.bounces {
             // The same rays again where no probe starts from nothing.
-            let turn = if self.anew { bounce } else { 0 };
+            let turn = if self.anew.is_some() { bounce } else { 0 };
             let params = [turn * PARAMS_STRIDE as u32];
             pass.set_pipeline(self.trace.wait());
             pass.set_bind_group(0, frame, &[]);

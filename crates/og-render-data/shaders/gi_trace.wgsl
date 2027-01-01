@@ -411,8 +411,12 @@ fn gi_glows(o: vec3f, d: vec3f, seed: u32) -> vec3f {
 // probes from nothing, the finest entry holding `p` answers alone: those around
 // `p` may have no light yet, which is neither the open sky nor what the wide
 // cells over it know from outside, and a room would be lit through its walls.
+// Its first bounce finds no light at all: what the probes hold then may be of
+// before the walls came.
 fn gi_gather_hit(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, open: f32) -> GiSample {
-  if (gi_params[gi_slice].slice.w == 0u) { return gi_gather(p, n, v, open, true); }
+  let jump = bitcast<f32>(gi_params[gi_slice].slice.w);
+  if (jump == 0.0) { return gi_gather(p, n, v, open, true); }
+  if (jump == 1.0) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 1.0); }
   let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
   for (var c = 0u; c < entries; c++) {
     let e = gi_entry(c, true, p, n, v);
