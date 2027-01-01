@@ -16,6 +16,13 @@ struct Particle {
   misc: vec4<f32>,         // start size, start rotation, angular velocity, random
 };
 
+// The level way a falling blade of random value `random` keeps to, `up` metres
+// over its emitter (`heading` in particles/blade.rs).
+fn blade_heading(random: f32, up: f32) -> vec3<f32> {
+  let a = radians(360.0) * fract(random * 43.758) + 0.35 * up;
+  return vec3<f32>(cos(a), 0.0, sin(a));
+}
+
 // Where the distant rain is drawn (m from the eye).
 const RAIN_NEAR: f32 = 7.0;
 const RAIN_FAR: f32 = 92.0;

@@ -105,6 +105,23 @@ impl LeafLitter {
     };
 }
 
+/// What falls from the trees of one species now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeafFall {
+    /// One leaf a metre long about its middle, its length along x and its
+    /// face up y, both its sides drawn.
+    pub mesh: crate::MeshHandle,
+    /// A leaf's length and width (m).
+    pub length: f32,
+    pub width: f32,
+    /// Each is of a colour between these (linear).
+    pub colors: [Vec3; 2],
+    /// How many its kind lets go, 1 a tree's own ([`LeafLitter::amount`]).
+    pub amount: f32,
+    /// The share of them that falls today (0..1).
+    pub share: f32,
+}
+
 impl LeafSeason {
     /// An evergreen's, with the default autumn colours: orange and deep red.
     pub const EVERGREEN: Self = Self {

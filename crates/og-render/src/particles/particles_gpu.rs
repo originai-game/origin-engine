@@ -866,6 +866,13 @@ fn reach(
             .fold(0.0, f32::max),
     } * scale;
     let life = e.max_lifetime() + 1.0 / tick_rate;
+    if e.blade > 0.0 {
+        // It glides to one side and back, and comes down no faster than it
+        // falls edge on.
+        let (glides, falls) = (Vec3::splat(shape + 5.0), 2.5 * life);
+        let at = transform.w_axis.truncate();
+        return (at - glides - Vec3::Y * falls, at + glides, 4.0);
+    }
     let peak =
         |c: &crate::particles::Curve| c.keys.iter().map(|k| k.1.abs()).fold(0.0_f32, f32::max);
     let speed_mul = e.speed_over_life.as_ref().map_or(1.0, |c| peak(c).max(1.0));

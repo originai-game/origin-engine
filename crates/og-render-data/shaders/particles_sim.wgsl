@@ -30,7 +30,7 @@ struct EmitterSim {
   attract: array<vec4<f32>, 4>,
   attract_r: vec4<f32>,
   attract_swirl: vec4<f32>,      // tangential orbital acceleration per attractor
-  attract_axis: vec4<f32>,       // xyz: unit up axis for swirl
+  attract_axis: vec4<f32>,       // xyz: unit up axis for swirl, w: how far across a falling blade is (0: none)
   seek: vec4<f32>,               // xyz: where a particle goes, w: from this share of its life (1: never)
   field: vec4<f32>,              // x: 0 none, 1 curl, 2 grid; y strength; z freq/size; w scroll/cells
   field_origin: array<vec4<f32>, 2>,
@@ -336,6 +336,7 @@ struct Step {
   pos: vec3<f32>,
   vel: vec3<f32>,
   dt: f32,
+  turn: vec2<f32>,               // its rotation and angular velocity
 }
 
 // The face of box record `r` a step from `start` came in through: the axis
@@ -359,6 +360,8 @@ struct Bounce {
   // Any inward contact (a particle that dies on a hit dies), and one past IMPACT_SPEED.
   touched: bool,
   impact: bool,
+  // What it touched faces.
+  n: vec3<f32>,
 };
 
 // A step from `before` to `pos` at `vel` against the colliders of `list`
@@ -368,7 +371,7 @@ struct Bounce {
 fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
   let way = pos - before;
   let far = length(way);
-  if (far <= 1.1920929e-7) { return Bounce(pos, vel, false, false); }
+  if (far <= 1.1920929e-7) { return Bounce(pos, vel, false, false, vec3<f32>(0.0)); }
   let skin = collider_skin(before);
   // One that would end within the skin has come to the surface.
   let reach = (far + skin) / far;
@@ -397,7 +400,7 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<
       hit_any = true;
     }
   }
-  if (!hit_any) { return Bounce(pos, vel, false, false); }
+  if (!hit_any) { return Bounce(pos, vel, false, false, vec3<f32>(0.0)); }
   let vn = dot(vel, best_n);
   let normal_part = best_n * vn;
   let v = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
@@ -406,29 +409,29 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<
     let h = push_collider(bitcast<u32>(collider_word(l.y + k)), p, 0.0);
     if (h.hit) { p = h.p + h.n * skin; }
   }
-  return Bounce(p, v, true, (-vn) > IMPACT_SPEED);
+  return Bounce(p, v, true, (-vn) > IMPACT_SPEED, best_n);
 }
 
 // A world step from `before` to `pos` at `vel` against the depth prepass:
 // the surface it went behind, within a thickness, bounces it.
 fn bounce_off_depth(col: vec4<f32>, before: vec3<f32>, pos: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
   let clip = view.view_proj * vec4<f32>(pos, 1.0);
-  if (clip.w <= 0.0) { return Bounce(pos, vel, false, false); }
+  if (clip.w <= 0.0) { return Bounce(pos, vel, false, false, vec3<f32>(0.0)); }
   let ndc = clip.xy / clip.w;
   let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-  if (any(uv < vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return Bounce(pos, vel, false, false); }
+  if (any(uv < vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return Bounce(pos, vel, false, false, vec3<f32>(0.0)); }
   let size = vec2<i32>(textureDimensions(scene_depth));
   let px = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
   let surface = textureLoad(scene_depth, px, 0).r;
   let depth = dot(pos - view.cam_pos.xyz, view.cam_forward.xyz);
   let thickness = max(0.25, length(vel) * dt * 2.0);
-  if (depth <= surface || depth >= surface + thickness) { return Bounce(pos, vel, false, false); }
+  if (depth <= surface || depth >= surface + thickness) { return Bounce(pos, vel, false, false, vec3<f32>(0.0)); }
   let nrm = oct_decode(textureLoad(scene_gbuffer, px, 0).xy);
   let vn = dot(vel, nrm);
-  if (vn >= 0.0) { return Bounce(pos, vel, false, false); }
+  if (vn >= 0.0) { return Bounce(pos, vel, false, false, vec3<f32>(0.0)); }
   let normal_part = nrm * vn;
   let v = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
-  return Bounce(before + v * dt, v, true, (-vn) > IMPACT_SPEED);
+  return Bounce(before + v * dt, v, true, (-vn) > IMPACT_SPEED, nrm);
 }
 
 // The inverse of an affine `m` (a local space's placement in the world).
@@ -456,7 +459,7 @@ fn affine_inverse(m: mat4x4<f32>) -> mat4x4<f32> {
 // collides with, and where that leaves the particle there.
 fn meet(ei: u32, s: Step) -> Bounce {
   let col = sim_entries[ei].collision;
-  let still = Bounce(s.pos, s.vel, false, false);
+  let still = Bounce(s.pos, s.vel, false, false, vec3<f32>(0.0));
   let local = sim_entries[ei].ranges2.z > 0.5;
   let m = sim_entries[ei].transform;
   if (col.x == 0.0) { return still; }
@@ -480,7 +483,7 @@ fn meet(ei: u32, s: Step) -> Bounce {
   if (!local) { return b; }
   if (!b.touched) { return still; }
   let back = affine_inverse(m);
-  return Bounce((back * vec4<f32>(b.pos, 1.0)).xyz, (back * vec4<f32>(b.vel, 0.0)).xyz, true, b.impact);
+  return Bounce((back * vec4<f32>(b.pos, 1.0)).xyz, (back * vec4<f32>(b.vel, 0.0)).xyz, true, b.impact, b.n);
 }
 
 // `carry` in particles/cpu.rs: where a particle at `p` is after what it
@@ -514,11 +517,102 @@ fn seek(goal: vec4<f32>, pos: vec3<f32>, age: f32, life: f32, dt: f32) -> Sought
   return Sought((goal.xyz - pos) * ((1.0 - left) / dt), k * k * (3.0 - 2.0 * k));
 }
 
+// A leaf's fall (particles/blade.rs, which says what it is and whose: MIT
+// License, Copyright (c) 2026 tuzumi minami, third_party/symplect3d/LICENSE).
+const BLADE_AIR: f32 = 1.2;
+const BLADE_MASS: vec2<f32> = vec2<f32>(0.1, 0.3);
+const BLADE_THROUGH: f32 = 1.2;
+const BLADE_ALONG: f32 = 0.12;
+const BLADE_LIFT: f32 = 1.1;
+const BLADE_RIM: f32 = 0.679;
+const BLADE_WAKE: f32 = 0.1;
+const BLADE_STEP: f32 = 0.0028;
+const BLADE_STEPS: f32 = 12.0;
+const BLADE_LIES: vec2<f32> = vec2<f32>(4.0, 8.0);
+const BLADE_STIRS: f32 = 0.5;
+
+fn blade_fall(ei: u32, p: Particle, v0: vec3<f32>, air: vec3<f32>, dt: f32) -> Step {
+  let at = p.pos_age.xyz;
+  if (p.misc.z == 0.0) {
+    let rests = vec3<f32>(0.0, -1.0, 0.0);
+    return Step(at, at + rests * dt, rests, dt, p.misc.yz);
+  }
+  let g = -sim_entries[ei].forces.y;
+  let b = 0.5 * sim_entries[ei].attract_axis.w;
+  let per = BLADE_AIR / mix(BLADE_MASS.x, BLADE_MASS.y, fract(p.misc.w * 91.17));
+  let added = 0.84883 * b * per;
+  let mass = 1.0 + added;
+  let own = 0.25 * b * b;
+  let inertia = own + 0.11318 * b * b * b * per;
+  let n = clamp(ceil(dt / BLADE_STEP), 1.0, BLADE_STEPS);
+  let h = dt / n;
+  let through = 0.5 * BLADE_THROUGH * per * h;
+  let along = 0.5 * BLADE_ALONG * per * h;
+  let lift = 0.5 * BLADE_LIFT * per * b * h;
+  let ahead = blade_heading(p.misc.w, at.y - sim_entries[ei].transform[3].y);
+  let side = vec3<f32>(-ahead.z, 0.0, ahead.x);
+  var turn = p.misc.y;
+  var spin = p.misc.z;
+  let v = v0 - air;
+  // Ahead, up and aside.
+  var u = vec3<f32>(dot(v, ahead), v.y, dot(v, side));
+  var way = vec3<f32>(0.0);
+  for (var i = 0u; i < u32(n); i++) {
+    let s = sin(turn);
+    let c = cos(turn);
+    u.y -= g * h;
+    var slips = u.x * c + u.y * s;
+    var sinks = u.y * c - u.x * s + g * h * c * (added / mass);
+    let k = lift * spin;
+    let r = mass * sinks + k * slips;
+    let q = slips - k * sinks;
+    let d = 1.0 / (mass + k * k);
+    sinks = (r + k * q) * d;
+    slips = (mass * q - k * r) * d;
+    let torque = inertia * spin - h * added * sinks * slips;
+    let speed = length(vec3<f32>(slips, sinks, u.z));
+    let slows = 1.0 / (1.0 + along * speed);
+    slips *= slows;
+    u.z *= slows;
+    sinks = mass * sinks / (mass + through * speed);
+    spin = torque / (inertia + through * own * (BLADE_WAKE * speed + BLADE_RIM * b * abs(spin)));
+    let ds = sin(h * spin);
+    let dc = cos(h * spin);
+    let along_it = slips * dc + mass * sinks * ds;
+    let across = (mass * sinks * dc - slips * ds) / mass;
+    turn += h * spin;
+    let s1 = sin(turn);
+    let c1 = cos(turn);
+    u.x = along_it * c1 - across * s1;
+    u.y = along_it * s1 + across * c1;
+    way += (ahead * u.x + vec3<f32>(0.0, u.y, 0.0) + side * u.z + air) * h;
+  }
+  return Step(at, at + way, ahead * u.x + vec3<f32>(0.0, u.y, 0.0) + side * u.z + air, dt, vec2<f32>(turn, spin));
+}
+
+// `land` in particles/blade.rs: `p` after its step, met `b`.
+fn blade_land(ei: u32, p0: Particle, b: Bounce) -> Particle {
+  var p = p0;
+  if (!b.touched || b.n.y <= 0.5) {
+    if (p.misc.z == 0.0) { p.misc.z = BLADE_STIRS; }
+    return p;
+  }
+  let lies = -atan(dot(b.n, blade_heading(p.misc.w, p.pos_age.y - sim_entries[ei].transform[3].y)) / b.n.y);
+  let flat = lies + PI * round((p.misc.y - lies) / PI);
+  p.misc.y += 0.3 * (flat - p.misc.y);
+  if (p.misc.z != 0.0) {
+    p.vel_life.w = min(p.vel_life.w, p.pos_age.w + mix(BLADE_LIES.x, BLADE_LIES.y, fract(p.misc.w * 17.31)));
+  }
+  p.misc.z = 0.0;
+  return p;
+}
+
 fn integrate(ei: u32, p: Particle) -> Step {
   let dt = sim_entries[ei].ranges2.w;
   var pos = p.pos_age.xyz;
   var vel = p.vel_life.xyz;
-  vel += sim_entries[ei].forces.xyz * dt;
+  let blade = sim_entries[ei].attract_axis.w > 0.0;
+  if (!blade) { vel += sim_entries[ei].forces.xyz * dt; }
   let push = sim_entries[ei].air.w;
   if (push != 0.0) {
     vel += force_field_at(pos) * (push * dt);
@@ -561,6 +655,7 @@ fn integrate(ei: u32, p: Particle) -> Step {
     air *= wind.w;
     if (local && !flat) { air = (affine_inverse(m) * vec4f(air, 0.0)).xyz; }
   }
+  if (blade) { return blade_fall(ei, p, vel, air, dt); }
   vel = air + (vel - air) * (1.0 / (1.0 + max(sim_entries[ei].forces.w, 0.0) * dt));
   let before = pos;
   var speed_scale = 1.0;
@@ -573,7 +668,7 @@ fn integrate(ei: u32, p: Particle) -> Step {
   vel = mix(vel, to.vel, to.turned);
   speed_scale = mix(speed_scale, 1.0, to.turned);
   pos += vel * (dt * speed_scale);
-  return Step(before, pos, vel, dt);
+  return Step(before, pos, vel, dt, p.misc.yz);
 }
 
 // ---------------------------------------------------------------------------
@@ -707,13 +802,21 @@ fn simulate(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id)
       let share = select(1.0, since / max(sim_entries[ei].ranges2.w, 1e-9), born);
       let begun = carried(ei, start, sim_entries[ei].collision.w * share);
       p.pos_age = vec4<f32>(before_pos + (begun - start), p.pos_age.w);
-      var way = Step(begun, p.pos_age.xyz, p.vel_life.xyz, since);
+      var way = Step(begun, p.pos_age.xyz, p.vel_life.xyz, since, p.misc.yz);
       if (!born) { way = integrate(ei, p); }
-      var b = Bounce(way.pos, way.vel, false, false);
+      var b = Bounce(way.pos, way.vel, false, false, vec3<f32>(0.0));
       if (!born || way.dt > 0.0) { b = meet(ei, way); }
       let age = before_age + way.dt;
       p.pos_age = vec4<f32>(b.pos, select(age, p.vel_life.w, b.touched && sim_entries[ei].counts.w > 0.5));
       p.vel_life = vec4<f32>(b.vel, p.vel_life.w);
+      if (sim_entries[ei].attract_axis.w > 0.0 && !born) {
+        // One that lies does not creep down a slope.
+        if (b.touched && way.turn.y == 0.0) {
+          p.pos_age = vec4<f32>(way.before + b.n * dot(b.pos - way.before, b.n), p.pos_age.w);
+        }
+        p.misc = vec4<f32>(p.misc.x, way.turn, p.misc.w);
+        p = blade_land(ei, p, b);
+      }
       particles_pool[p_idx] = p;
       let alive = p.pos_age.w < p.vel_life.w;
       let t_count = sim_entries[ei].pool.w;
