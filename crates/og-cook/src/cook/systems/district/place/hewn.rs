@@ -76,8 +76,9 @@ impl Chamber {
 type Cell = [i32; 2];
 
 /// Its parts by label, and what is solid of it.
-#[derive(Default)]
 pub(super) struct Mass {
+    /// The form its stones are drawn in.
+    pub form: Form,
     pub parts: BTreeMap<&'static str, Mesh>,
     pub solid: Mesh,
 }
@@ -108,6 +109,14 @@ pub(super) fn block(lo: DVec3, hi: DVec3) -> Mesh {
 }
 
 impl Mass {
+    fn new(form: Form) -> Self {
+        Mass {
+            form,
+            parts: BTreeMap::new(),
+            solid: Mesh::default(),
+        }
+    }
+
     fn add(&mut self, label: &'static str, m: &Mesh, solid: bool) {
         join(self.parts.entry(label).or_default(), m);
         if solid {
@@ -161,6 +170,8 @@ impl Mass {
             let e = plain(way(a, b));
             DVec2::new(e.y, -e.x)
         };
+        // Past the mortar of both, which a style lays deeper.
+        let far = WALL - LET - 2.0 * vault::recess(self.form, 0.0);
         let mut faces = Vec::new();
         for (a, (b, beyond)) in &edges {
             let e = plain(way(*a, *b));
@@ -173,7 +184,7 @@ impl Mass {
                 // The rock stands out into the room: mitred.
                 Some(o) if turn([*o, *a], [*a, *b]) > 0.0 => corners[0] = Some(into(*o, *a)),
                 Some(_) => {}
-                None => start += e * (WALL - LET),
+                None => start += e * far,
             }
             match edges.get(b) {
                 Some((c, _)) if turn([*a, *b], [*b, *c]) > 0.0 => {
@@ -181,7 +192,7 @@ impl Mass {
                 }
                 // It goes on behind the end of the next.
                 Some(_) => end += e * WALL,
-                None => end -= e * (WALL - LET),
+                None => end -= e * far,
             }
             let middle = (at.plane(*a).distance(at.plane(*b))) / 2.0;
             let cuts = (cuts.iter())
@@ -199,9 +210,13 @@ impl Mass {
                 broken: Vec::new(),
             });
         }
-        let levels = masonry::courses(&faces, [-DEPTH - SLAB, top], &BLOCKS, seed)?;
+        let blocks = Masonry {
+            form: self.form,
+            ..BLOCKS
+        };
+        let levels = masonry::courses(&faces, [-DEPTH - SLAB, top], &blocks, seed)?;
         for (n, f) in faces.iter().enumerate() {
-            let laid = masonry::lay(f, WALL, &levels, &BLOCKS, seed ^ ((n as u64) << 40))?;
+            let laid = masonry::lay(f, WALL, &levels, &blocks, seed ^ ((n as u64) << 40))?;
             self.add("masonry", &laid.stones, false);
             self.add("break", &laid.breaks, false);
             self.add("mortar", &laid.core, false);
@@ -328,6 +343,8 @@ fn floors(
     ways: &[[DVec2; 2]],
     seed: u64,
 ) {
+    let form = mass.form;
+    let behind = vault::recess(form, 0.012);
     let to3 = |p: DVec2, y: f64| DVec3::new(p.x, y, p.y);
     let own = |n: usize| og_core::hash::splitmix64(seed ^ (n as u64) << 32);
     let slab = |[lo, hi]: [DVec2; 2], y: [f64; 2]| block(to3(lo, y[0]), to3(hi, y[1]));
@@ -336,7 +353,7 @@ fn floors(
         join(&mut mass.solid, &slab(floor, [-DEPTH - SLAB, -DEPTH]));
         mass.add(
             "mortar",
-            &slab(floor, [-DEPTH - SLAB, -DEPTH - 0.012]),
+            &slab(floor, [-DEPTH - SLAB, -DEPTH - behind]),
             false,
         );
         for (n, q) in vault::slabs(lo, hi, FLAG, own(a)).into_iter().enumerate() {
@@ -348,26 +365,35 @@ fn floors(
             });
             let part = mass.parts.entry(if trodden { "trodden" } else { "flags" });
             let q = q.map(|p| to3(p, -DEPTH));
-            vault::set(part.or_default(), q, DVec3::Y, FLAGS, own(a) ^ n as u64);
+            vault::set(
+                part.or_default(),
+                q,
+                DVec3::Y,
+                FLAGS,
+                form,
+                own(a) ^ n as u64,
+            );
         }
         let under = height - DEPTH;
-        mass.add("mortar", &slab(over, [under + 0.012, under + SLAB]), true);
+        mass.add("mortar", &slab(over, [under + behind, under + SLAB]), true);
         if vault.is_none() {
             let part = mass.parts.entry("vaulting").or_default();
             let slabs = vault::slabs(over[0], over[1], SLABS, own(a + 100));
             for (n, q) in slabs.into_iter().enumerate() {
                 let q = q.map(|p| to3(p, under));
-                vault::set(part, q, DVec3::NEG_Y, FLAGS, own(a + 100) ^ n as u64);
+                let key = own(a + 100) ^ n as u64;
+                vault::set(part, q, DVec3::NEG_Y, FLAGS, form, key);
             }
         }
     }
     if let Some(v) = vault {
         let (mut stones, mut mortar) = (Mesh::default(), Mesh::default());
-        v.lay(&mut stones, &mut mortar, own(200));
+        v.lay(&mut stones, &mut mortar, form, own(200));
         for (n, (p, yaw)) in v.corbels().into_iter().enumerate() {
             vault::corbel(
                 &mut stones,
                 &Place::new(to3(p, v.spring), yaw),
+                form,
                 own(300 + n),
             );
         }
@@ -375,7 +401,7 @@ fn floors(
         mass.add("mortar", &mortar, false);
         for (n, p) in v.pillars().enumerate() {
             let part = mass.parts.entry("pillar").or_default();
-            vault::pillar(part, to3(p, -DEPTH), v.spring + DEPTH, own(400 + n));
+            vault::pillar(part, to3(p, -DEPTH), v.spring + DEPTH, form, own(400 + n));
             for (wide, y) in [
                 (vault::PILLAR[0], [0.0, 0.4]),
                 (vault::PILLAR[1], [0.4, height]),
@@ -392,12 +418,12 @@ fn floors(
 
 /// The stairs' steps, the land round their hole and the bounds of the
 /// rock under it.
-fn stairs(plan: &Plan, at: &Frame) -> Result<(Mass, DVec2, DVec2), String> {
+fn stairs(plan: &Plan, at: &Frame, form: Form) -> Result<(Mass, DVec2, DVec2), String> {
     const RISER: f64 = 0.19;
     let own: Vec<Cell> = plan.stairs.iter().map(|c| cell(*c)).collect();
     let (first, last) = (at.middle(own[0]), at.middle(own[own.len() - 1]));
     let out = (last - first).normalize();
-    let mut mass = Mass::default();
+    let mut mass = Mass::new(form);
     let steps = (DEPTH / RISER).round();
     let tread = own.len() as f64 * CELL / steps;
     let foot = first - out * (CELL / 2.0);
@@ -414,7 +440,8 @@ fn stairs(plan: &Plan, at: &Frame) -> Result<(Mass, DVec2, DVec2), String> {
         let part = mass.parts.entry("flight").or_default();
         // One stone a step, its foot under the next.
         let lo = lo.with_y((top - 0.4).max(-DEPTH - 0.1));
-        vault::cut(part, &Place::new(DVec3::ZERO, 0.0), lo, hi, 0.018, n as u64);
+        let here = Place::new(DVec3::ZERO, 0.0);
+        vault::cut(part, &here, lo, hi, 0.018, form, n as u64);
     }
     // The land, in four about the hole.
     let end = foot + out * (own.len() as f64 * CELL);
@@ -509,7 +536,7 @@ pub(super) fn build(
     let mut entities = Vec::new();
     let mut hung: Vec<(&str, DVec3, f64)> = Vec::new();
 
-    let (mut mass, mouth, out) = stairs(&plan, &at)?;
+    let (mut mass, mouth, out) = stairs(&plan, &at, form)?;
     let flight: BTreeSet<Cell> = plan.stairs.iter().map(|c| cell(*c)).collect();
     let top = cell(plan.stairs[plan.stairs.len() - 1]);
     let past = [top[0] + out.x as i32, top[1] + out.y as i32];
@@ -531,7 +558,7 @@ pub(super) fn build(
     };
 
     for (i, c) in plan.chambers.iter().enumerate() {
-        let mut mass = Mass::default();
+        let mut mass = Mass::new(form);
         let (inside, height) = (cells(c), c.of.height());
         let mut cuts: Vec<(Cell, Cut)> = Vec::new();
         for p in &plan.passages {
@@ -678,7 +705,7 @@ pub(super) fn build(
     }
 
     for (n, p) in plan.passages.iter().enumerate() {
-        let mut mass = Mass::default();
+        let mut mass = Mass::new(form);
         let inside: BTreeSet<Cell> = p.cells.iter().map(|c| cell(*c)).collect();
         let gap: Vec<Cell> = [p.a, p.b]
             .iter()

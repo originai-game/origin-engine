@@ -22,6 +22,7 @@ pub(super) fn furnish(
     room: &Room,
     seed: u64,
 ) -> Vec<(&'static str, DVec3, f64)> {
+    let form = mass.form;
     let long = room.size.x >= room.size.y;
     let half = (if long {
         room.size
@@ -78,7 +79,7 @@ pub(super) fn furnish(
                 }
                 for (k, [p, q]) in walls.into_iter().enumerate() {
                     let tall = if k == 3 { 2.15 } else { tall };
-                    vault::bars(iron, p, q, tall);
+                    vault::bars(iron, p, q, tall, form);
                     let thick = DVec3::new(0.03, 0.0, 0.03);
                     let (lo, hi) = (p.min(q) - thick, p.max(q) + thick);
                     join(&mut mass.solid, &block(lo, hi + DVec3::Y * tall));
@@ -103,7 +104,7 @@ pub(super) fn furnish(
                 let foot = at(sa * half.x * 0.56, sb * (half.y - 0.85), 0.0);
                 let place = Place::new(foot, turned);
                 let stone = mass.parts.entry("pillar").or_default();
-                vault::coffin(stone, &place, splitmix64(seed ^ (n as u64 + 70)));
+                vault::coffin(stone, &place, form, splitmix64(seed ^ (n as u64 + 70)));
                 let size = plane(1.18, 0.5);
                 let reach = DVec3::new(size.x, 0.0, size.y);
                 join(
@@ -142,7 +143,7 @@ pub(super) fn furnish(
             let yaw = facing(-a, -b);
             let place = Place::new(foot, yaw);
             let stone = mass.parts.entry("pillar").or_default();
-            vault::altar(stone, &place, splitmix64(seed ^ 90));
+            vault::altar(stone, &place, form, splitmix64(seed ^ 90));
             for (wide, deep, y) in [
                 (1.35, 0.85, [0.0, 0.15]),
                 (0.92, 0.45, [0.15, vault::ALTAR]),

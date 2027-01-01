@@ -5,6 +5,7 @@
 use super::*;
 use og_core::hash::splitmix64;
 use og_core::math::double::{cos, sin};
+use og_shape::generators::lathe::{Lathe, lathe};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 /// How stones are set side by side: the joint between two, the width of an
@@ -21,6 +22,18 @@ pub(super) struct Set {
 const TONE: f64 = 0.32;
 const HUE: f64 = 0.1;
 
+/// How wide `form` eases the edges of a stone whose least side is `small`,
+/// where life's are `ease` wide.
+fn eased(form: Form, ease: f64, small: f64) -> f64 {
+    ease.max(0.35 * small.min(0.3) * form.roundness)
+}
+
+/// How far behind its stones' faces `form` lays the mortar, `life` in life:
+/// under the round of their edges.
+pub(super) fn recess(form: Form, life: f64) -> f64 {
+    life.max(0.8 * eased(form, 0.0, 0.3))
+}
+
 /// 0 to 1, of `key`'s `n`th.
 fn roll(key: u64, n: u64) -> f64 {
     (splitmix64(key ^ n.wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 11) as f64 / (1u64 << 53) as f64
@@ -35,19 +48,28 @@ fn inset(c: [DVec3; 4], n: DVec3, by: f64) -> [DVec3; 4] {
     })
 }
 
+/// The colour of the stone `key`: a style has three tones of it.
+fn shade(key: u64, form: Form) -> [f32; 4] {
+    let dark = match roll(key, 1) {
+        share if form.simplicity > 0.0 => (3.0 * share).floor() / 2.0,
+        share => share,
+    };
+    let shade = 1.0 - TONE * dark;
+    let warm = HUE * (roll(key, 2) - 0.5);
+    [shade * (1.0 + warm), shade, shade * (1.0 - warm), 1.0].map(|v| v as f32)
+}
+
 /// Appends the face `c` of a stone, seen from the side `out` is on, and its
 /// sides: `rings` are how far in from its edges and how deep each lies, the
-/// face's own first.
-fn dress(m: &mut Mesh, c: [DVec3; 4], out: DVec3, rings: &[[f64; 2]], key: u64) {
+/// face's own first. A style shades its edge round.
+fn dress(m: &mut Mesh, c: [DVec3; 4], out: DVec3, rings: &[[f64; 2]], form: Form, key: u64) {
     let mut c = c;
     let mut n = (c[2] - c[0]).cross(c[3] - c[1]).normalize();
     if n.dot(out) < 0.0 {
         c.reverse();
         n = -n;
     }
-    let shade = 1.0 - TONE * roll(key, 1);
-    let warm = HUE * (roll(key, 2) - 0.5);
-    let color = [shade * (1.0 + warm), shade, shade * (1.0 - warm), 1.0].map(|v| v as f32);
+    let color = shade(key, form);
     // Its bed lies level, and the pattern begins elsewhere on each.
     let u = if n.y.abs() < 0.7 {
         DVec3::Y.cross(n).normalize()
@@ -56,9 +78,9 @@ fn dress(m: &mut Mesh, c: [DVec3; 4], out: DVec3, rings: &[[f64; 2]], key: u64) 
     };
     let v = n.cross(u);
     let from = DVec2::new(roll(key, 3), roll(key, 4)) * 7.0;
-    let mut quad = |q: [DVec3; 4], facing: DVec3| {
+    let mut quad = |q: [DVec3; 4], facing: [DVec3; 4]| {
         let first = m.positions.len() as u32;
-        for p in q {
+        for (p, facing) in q.into_iter().zip(facing) {
             // Down its sides the pattern goes on by their depth.
             let down = (c[0] - p).dot(n).abs();
             let uv = from + DVec2::new(p.dot(u) + down, -p.dot(v));
@@ -70,27 +92,50 @@ fn dress(m: &mut Mesh, c: [DVec3; 4], out: DVec3, rings: &[[f64; 2]], key: u64) 
         m.indices.extend([0, 1, 2, 0, 2, 3].map(|i: u32| first + i));
     };
     let ring = |[by, deep]: [f64; 2]| inset(c, n, by).map(|p| p - n * deep);
-    quad(ring(rings[0]), n);
-    for w in rings.windows(2) {
+    quad(ring(rings[0]), [n; 4]);
+    for (k, w) in rings.windows(2).enumerate() {
         let (over, under) = (ring(w[0]), ring(w[1]));
         for i in 0..4 {
             let j = (i + 1) % 4;
             let q = [under[i], under[j], over[j], over[i]];
             let side = (q[2] - q[0]).cross(q[3] - q[1]).normalize_or(n);
-            quad(q, side);
+            let facing = if k > 0 || form.roundness == 0.0 {
+                [side; 4]
+            } else {
+                // Round from the face to the side, or to the middle of an
+                // edge that the next face goes on with.
+                let under = if rings.len() > 2 {
+                    (side * (2.0 * side.dot(n)) - n).normalize()
+                } else {
+                    side
+                };
+                [under, under, n, n]
+            };
+            quad(q, facing);
         }
     }
 }
 
 /// Appends a stone set among others, its corners at the middles of its joints.
-pub(super) fn set(m: &mut Mesh, c: [DVec3; 4], out: DVec3, how: Set, key: u64) {
-    let (g, e) = (how.joint / 2.0, how.ease);
-    dress(m, c, out, &[[g + e, 0.0], [g, e * 0.8], [g, how.deep]], key);
+pub(super) fn set(m: &mut Mesh, c: [DVec3; 4], out: DVec3, how: Set, form: Form, key: u64) {
+    let small = c[0].distance(c[1]).min(c[1].distance(c[2]));
+    let (g, e) = (how.joint / 2.0, eased(form, how.ease, small));
+    let deep = how.deep.max(how.deep - how.ease + e);
+    dress(
+        m,
+        c,
+        out,
+        &[[g + e, 0.0], [g, e * 0.8], [g, deep]],
+        form,
+        key,
+    );
 }
 
 /// Appends a cut block between two corners, turned `yaw` about `middle`.
-pub(super) fn cut(m: &mut Mesh, at: &Place, lo: DVec3, hi: DVec3, ease: f64, key: u64) {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn cut(m: &mut Mesh, at: &Place, lo: DVec3, hi: DVec3, ease: f64, form: Form, key: u64) {
     let (c, half) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
+    let ease = eased(form, ease, 2.0 * half.min_element());
     let rings = [[ease, 0.0], [ease / 2.0, ease / 2.0]];
     for (n, u) in [
         (DVec3::X, DVec3::Z),
@@ -108,7 +153,7 @@ pub(super) fn cut(m: &mut Mesh, at: &Place, lo: DVec3, hi: DVec3, ease: f64, key
             corner(1.0, 1.0),
             corner(-1.0, 1.0),
         ];
-        dress(m, q, at.turn * n, &rings, key);
+        dress(m, q, at.turn * n, &rings, form, key);
     }
 }
 
@@ -250,8 +295,9 @@ impl Vault {
     }
 
     /// Appends its stones, and the mortar behind them.
-    pub fn lay(&self, stones: &mut Mesh, mortar: &mut Mesh, key: u64) {
+    pub fn lay(&self, stones: &mut Mesh, mortar: &mut Mesh, form: Form, key: u64) {
         let rise = self.crown - self.spring;
+        let behind = recess(form, RECESS);
         let mut n = key;
         let mut next = || {
             n = splitmix64(n);
@@ -307,15 +353,15 @@ impl Vault {
                                     at(b, cut_at(e, from[1]), 0.0),
                                     at(b, cut_at(s, from[1]), 0.0),
                                 ];
-                                set(stones, q, out, WEB, next());
+                                set(stones, q, out, WEB, form, next());
                             }
                             let q = [
-                                at(a, from[0], RECESS),
-                                at(a, to, RECESS),
-                                at(b, to, RECESS),
-                                at(b, from[1], RECESS),
+                                at(a, from[0], behind),
+                                at(a, to, behind),
+                                at(b, to, behind),
+                                at(b, from[1], behind),
                             ];
-                            dress(mortar, q, out, &[[0.0, 0.0]], 0);
+                            dress(mortar, q, out, &[[0.0, 0.0]], Form::LIFE, 0);
                         }
                     }
                 }
@@ -324,19 +370,26 @@ impl Vault {
         for &x in &self.x[1..self.x.len() - 1] {
             for z in self.z.windows(2) {
                 let ends = [z[0], z[1]].map(|z| DVec2::new(x, z));
-                self.rib(stones, mortar, ends, next());
+                self.rib(stones, mortar, ends, form, next());
             }
         }
         for &z in &self.z[1..self.z.len() - 1] {
             for x in self.x.windows(2) {
                 let ends = [x[0], x[1]].map(|x| DVec2::new(x, z));
-                self.rib(stones, mortar, ends, next());
+                self.rib(stones, mortar, ends, form, next());
             }
         }
     }
 
     /// An arch of wedges from one support to the next.
-    fn rib(&self, stones: &mut Mesh, mortar: &mut Mesh, [from, to]: [DVec2; 2], key: u64) {
+    fn rib(
+        &self,
+        stones: &mut Mesh,
+        mortar: &mut Mesh,
+        [from, to]: [DVec2; 2],
+        form: Form,
+        key: u64,
+    ) {
         let (middle, way) = ((from + to) / 2.0, (to - from).normalize());
         let (half, rise) = (from.distance(to) / 2.0, self.crown - self.spring);
         let side = way.perp();
@@ -349,6 +402,7 @@ impl Vault {
         };
         let [deep, wide] = [RIB[0], RIB[1] / 2.0];
         let how = Set { ease: 0.014, ..WEB };
+        let behind = recess(form, RECESS);
         for k in 0..count {
             let (a, b) = (f64::from(k), f64::from(k + 1));
             let own = splitmix64(key ^ k as u64);
@@ -356,12 +410,13 @@ impl Vault {
             let down = at(mid, deep, 0.0) - at(mid, 0.0, 0.0);
             let under =
                 |in_: f64, w: f64| [at(a, in_, -w), at(b, in_, -w), at(b, in_, w), at(a, in_, w)];
-            set(stones, under(deep, wide), down, how, own);
+            set(stones, under(deep, wide), down, how, form, own);
             dress(
                 mortar,
-                under(deep - RECESS, wide - RECESS),
+                under(deep - behind, wide - behind),
                 down,
                 &[[0.0, 0.0]],
+                Form::LIFE,
                 0,
             );
             for s in [-1.0, 1.0] {
@@ -374,8 +429,9 @@ impl Vault {
                     ]
                 };
                 let out = DVec3::new(side.x, 0.0, side.y) * s;
-                set(stones, flank(wide, -0.04), out, how, own);
-                dress(mortar, flank(wide - RECESS, -0.04), out, &[[0.0, 0.0]], 0);
+                set(stones, flank(wide, -0.04), out, how, form, own);
+                let face = flank(wide - behind, -0.04);
+                dress(mortar, face, out, &[[0.0, 0.0]], Form::LIFE, 0);
             }
         }
     }
@@ -385,9 +441,7 @@ impl Vault {
 /// heights. `worn`: how much its corners have lost.
 fn turned(m: &mut Mesh, foot: DVec3, profile: &[[f64; 2]], worn: f64, key: u64) {
     const SIDES: usize = 8;
-    let shade = 1.0 - TONE * roll(key, 1);
-    let warm = HUE * (roll(key, 2) - 0.5);
-    let color = [shade * (1.0 + warm), shade, shade * (1.0 - warm), 1.0].map(|v| v as f32);
+    let color = shade(key, Form::LIFE);
     let start = 7.0 * roll(key, 3);
     // Each corner is a narrow face of its own, and has lost its own much.
     let ring: Vec<(DVec2, f64)> = (0..2 * SIDES)
@@ -433,12 +487,33 @@ fn turned(m: &mut Mesh, foot: DVec3, profile: &[[f64; 2]], worn: f64, key: u64) 
     }
 }
 
+/// Appends a stone turned smooth about `foot`: its radii at its heights.
+fn round(m: &mut Mesh, foot: DVec3, profile: &[[f64; 2]], form: Form, key: u64) {
+    const SIDES: u32 = 14;
+    let (wide, [_, low], [_, high]) = (profile[0][0], profile[0], profile[profile.len() - 1]);
+    let mut stone = lathe(&Lathe {
+        points: profile.iter().map(|p| DVec2::from(*p)).collect(),
+        segments: SIDES,
+        ..Lathe::default()
+    });
+    for p in &mut stone.positions {
+        *p = (foot + Vec3::from(*p).as_dvec3()).as_vec3().to_array();
+    }
+    let start = 7.0 * roll(key, 3);
+    for uv in &mut stone.uvs {
+        let along = start + f64::from(uv[0]) * TAU * wide;
+        *uv = [along as f32, uv[1] * (high - low) as f32];
+    }
+    stone.colors = vec![shade(key, form); stone.positions.len()];
+    super::hewn::join(m, &stone);
+}
+
 /// The width of a pillar's plinth and of its shaft.
 pub(super) const PILLAR: [f64; 2] = [1.0, 0.76];
 
 /// Appends a pillar `tall` high: a plinth, a moulded base, a shaft in courses
 /// and a capital that spreads to what it carries.
-pub(super) fn pillar(m: &mut Mesh, foot: DVec3, tall: f64, key: u64) {
+pub(super) fn pillar(m: &mut Mesh, foot: DVec3, tall: f64, form: Form, key: u64) {
     let own = |n: u64| splitmix64(key ^ n.wrapping_mul(0x5851_f42d_4c95_7f2d));
     let at = Place::new(foot, 0.0);
     let (wide, r) = (PILLAR[0] / 2.0, PILLAR[1] / 2.0);
@@ -449,8 +524,54 @@ pub(super) fn pillar(m: &mut Mesh, foot: DVec3, tall: f64, key: u64) {
         DVec3::new(-wide, 0.0, -wide),
         DVec3::new(wide, plinth, wide),
         0.022,
+        form,
         own(1),
     );
+    let head = 0.46;
+    let (from, to) = (plinth + 0.26, tall - head);
+    let up = foot + DVec3::Y * to;
+    let top = DVec3::new(wide, head, wide);
+    if !form.is_life() {
+        // A swollen ring, a few drums that belly, and a bowl under a slab.
+        let r = form.push(r, 1.25 * r);
+        let base = [
+            [0.94, 0.0],
+            [1.0, 0.05],
+            [1.0, 0.11],
+            [0.92, 0.17],
+            [0.8, 0.2],
+            [0.8, 0.27],
+        ];
+        let base = base.map(|[x, y]| [x * wide, y]);
+        round(m, foot + DVec3::Y * plinth, &base, form, own(2));
+        let size = 0.44 * (1.0 + form.simplicity);
+        for (i, y) in lengths(from, to, size, own(3)).windows(2).enumerate() {
+            let e = eased(form, 0.014, 0.3);
+            let drum = [
+                [r - e, y[0]],
+                [r - 0.3 * e, y[0] + 0.5 * e],
+                [r, y[0] + 1.4 * e],
+                [1.02 * r, (y[0] + y[1]) / 2.0],
+                [r, y[1] - 1.4 * e],
+                [r - 0.3 * e, y[1] - 0.5 * e],
+                [r - e, y[1]],
+            ];
+            round(m, foot, &drum, form, own(10 + i as u64));
+        }
+        let bowl = [
+            [0.96, 0.0],
+            [1.12, 0.03],
+            [1.12, 0.09],
+            [1.02, 0.12],
+            [1.12, 0.2],
+            [1.3, 0.27],
+            [1.3, 0.29],
+        ];
+        round(m, up, &bowl.map(|[x, y]| [x * r, y]), form, own(4));
+        let lo = DVec3::new(-wide, 0.28, -wide);
+        cut(m, &Place::new(up, 0.0), lo, top, 0.016, form, own(5));
+        return;
+    }
     let base = [
         [wide * 0.6, 0.0],
         [wide * 0.96, 0.004],
@@ -466,8 +587,6 @@ pub(super) fn pillar(m: &mut Mesh, foot: DVec3, tall: f64, key: u64) {
         [r * 0.97, 0.26],
     ];
     turned(m, foot + DVec3::Y * plinth, &base, 0.01, own(2));
-    let head = 0.46;
-    let (from, to) = (plinth + 0.26, tall - head);
     let courses = lengths(from, to, 0.44, own(3));
     for (i, y) in courses.windows(2).enumerate() {
         let (e, g) = (0.014, 0.004);
@@ -481,7 +600,6 @@ pub(super) fn pillar(m: &mut Mesh, foot: DVec3, tall: f64, key: u64) {
         ];
         turned(m, foot, &shaft, 0.045, own(10 + i as u64));
     }
-    let up = foot + DVec3::Y * to;
     let capital = [
         [r - 0.03, 0.004],
         [r * 1.06, 0.006],
@@ -499,14 +617,15 @@ pub(super) fn pillar(m: &mut Mesh, foot: DVec3, tall: f64, key: u64) {
         m,
         &Place::new(up, 0.0),
         DVec3::new(-wide, 0.31, -wide),
-        DVec3::new(wide, head, wide),
+        top,
         0.016,
+        form,
         own(5),
     );
 }
 
 /// Appends the stone in a wall that a rib comes down on, its top at `at`.
-pub(super) fn corbel(m: &mut Mesh, at: &Place, key: u64) {
+pub(super) fn corbel(m: &mut Mesh, at: &Place, form: Form, key: u64) {
     let steps = [
         [0.27, -0.14, 0.0],
         [0.21, -0.26, -0.14],
@@ -520,6 +639,7 @@ pub(super) fn corbel(m: &mut Mesh, at: &Place, key: u64) {
             DVec3::new(-w, lo, -0.1),
             DVec3::new(w, hi, out),
             0.012,
+            form,
             key ^ (n as u64 / 2),
         );
     }
@@ -549,12 +669,14 @@ fn rod(m: &mut Mesh, a: DVec3, b: DVec3, r: f64) {
 }
 
 /// Appends iron bars from `a` to `b` on the floor, `tall` high.
-pub(super) fn bars(m: &mut Mesh, a: DVec3, b: DVec3, tall: f64) {
+/// A style has fewer and thicker ones.
+pub(super) fn bars(m: &mut Mesh, a: DVec3, b: DVec3, tall: f64, form: Form) {
     let long = a.distance(b);
-    let count = (long / 0.13).round().max(1.0) as usize;
+    let count = (long / 0.13).round().max(1.0) as u32;
+    let count = form.count(count, count.div_ceil(2));
     for i in 0..=count {
-        let p = a.lerp(b, i as f64 / count as f64);
-        rod(m, p, p + DVec3::Y * tall, 0.011);
+        let p = a.lerp(b, f64::from(i) / f64::from(count));
+        rod(m, p, p + DVec3::Y * tall, form.push(0.011, 0.05));
     }
     for y in [0.12, tall * 0.42, tall * 0.8] {
         let at = Place::new((a + b) / 2.0 + DVec3::Y * y, 0.0);
@@ -604,11 +726,12 @@ pub(super) fn chain(m: &mut Mesh, top: DVec3, foot: f64) {
 }
 
 /// Appends a stone coffin along z, its lid coped to a ridge.
-pub(super) fn coffin(m: &mut Mesh, at: &Place, key: u64) {
+pub(super) fn coffin(m: &mut Mesh, at: &Place, form: Form, key: u64) {
     let own = |n: u64| splitmix64(key ^ n);
     let mut block = |half: [f64; 2], y: [f64; 2], ease, n| {
         let lo = DVec3::new(-half[0], y[0], -half[1]);
-        cut(m, at, lo, DVec3::new(half[0], y[1], half[1]), ease, own(n));
+        let hi = DVec3::new(half[0], y[1], half[1]);
+        cut(m, at, lo, hi, ease, form, own(n));
     };
     block([0.5, 1.18], [0.0, 0.12], 0.018, 1);
     block([0.46, 1.14], [0.12, 0.17], 0.02, 1);
@@ -619,12 +742,14 @@ pub(super) fn coffin(m: &mut Mesh, at: &Place, key: u64) {
             let c = DVec3::new(x * 0.375, 0.0, z * 0.99);
             let half = DVec3::new(0.035, 0.0, 0.075);
             let (lo, hi) = (c - half, c + half);
-            cut(m, at, lo.with_y(0.17), hi.with_y(0.6), 0.01, own(2));
+            let (lo, hi) = (lo.with_y(0.17), hi.with_y(0.6));
+            cut(m, at, lo, hi, 0.01, form, own(2));
         }
     }
     let mut block = |half: [f64; 2], y: [f64; 2], ease, n| {
         let lo = DVec3::new(-half[0], y[0], -half[1]);
-        cut(m, at, lo, DVec3::new(half[0], y[1], half[1]), ease, own(n));
+        let hi = DVec3::new(half[0], y[1], half[1]);
+        cut(m, at, lo, hi, ease, form, own(n));
     };
     block([0.44, 1.12], [0.6, 0.65], 0.016, 2);
     block([0.48, 1.16], [0.655, 0.75], 0.016, 3);
@@ -638,24 +763,38 @@ pub(super) fn coffin(m: &mut Mesh, at: &Place, key: u64) {
             p(ridge, s, 1.0),
             p(ridge, s, -1.0),
         ];
-        dress(m, slope, at.turn * DVec3::new(s, 1.0, 0.0), &rings, own(3));
+        dress(
+            m,
+            slope,
+            at.turn * DVec3::new(s, 1.0, 0.0),
+            &rings,
+            form,
+            own(3),
+        );
         let hip = [
             p(eave, -1.0, s),
             p(eave, 1.0, s),
             p(ridge, 1.0, s),
             p(ridge, -1.0, s),
         ];
-        dress(m, hip, at.turn * DVec3::new(0.0, 1.0, s), &rings, own(3));
+        dress(
+            m,
+            hip,
+            at.turn * DVec3::new(0.0, 1.0, s),
+            &rings,
+            form,
+            own(3),
+        );
     }
     let top = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| p(ridge, x, z));
-    dress(m, top, DVec3::Y, &rings, own(3));
+    dress(m, top, DVec3::Y, &rings, form, own(3));
 }
 
 /// An altar's top over the floor.
 pub(super) const ALTAR: f64 = 1.08;
 
 /// Appends an altar that faces +z, on a step.
-pub(super) fn altar(m: &mut Mesh, at: &Place, key: u64) {
+pub(super) fn altar(m: &mut Mesh, at: &Place, form: Form, key: u64) {
     let own = |n: u64| splitmix64(key ^ n);
     for (n, (half, y, ease)) in [
         ([1.35, 0.85], [0.0, 0.15], 0.02),
@@ -674,6 +813,7 @@ pub(super) fn altar(m: &mut Mesh, at: &Place, key: u64) {
             lo,
             DVec3::new(half[0], y[1], half[1]),
             ease,
+            form,
             own(n as u64),
         );
     }
@@ -686,6 +826,7 @@ pub(super) fn altar(m: &mut Mesh, at: &Place, key: u64) {
             (c - half).with_y(0.27),
             (c + half).with_y(0.92),
             0.01,
+            form,
             own(2),
         );
     }
