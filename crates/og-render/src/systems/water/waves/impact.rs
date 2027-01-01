@@ -31,6 +31,7 @@ struct Hit {
     at: Vec3,
     outward: Vec3,
     force: f32,
+    up: f32,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -414,20 +415,16 @@ impl WaveSystem {
                                 impacts.flying.push((end, body.throws(system)));
                             }
                         }
-                        let peak = run
-                            .iter()
-                            .max_by(|a, b| a.force.total_cmp(&b.force))
-                            .unwrap();
+                        let peak = run.iter().max_by(|a, b| a.up.total_cmp(&b.up)).unwrap();
                         let wind = sea.state.wind.extend(0.).xzy();
                         let veil = (120. * sheet.much * share * sea.mist).round() as u32;
                         if veil > 0 && birth + 1.55 > seconds {
-                            let dir = Vec3::Y * peak.up() + wind * 0.12 + peak.outward;
-                            let mut emitter =
-                                spray::spindrift((birth % 2.) as f32, veil, peak.up());
+                            let dir = Vec3::Y * peak.up + wind * 0.12 + peak.outward;
+                            let mut emitter = spray::spindrift((birth % 2.) as f32, veil, peak.up);
                             emitter.size = [0.08, 0.24];
                             emitter.color[3] = 0.12;
                             emitter.gravity += wind * 0.22;
-                            emitter.speed = [0.36 * peak.up(), 0.82 * peak.up()];
+                            emitter.speed = [0.36 * peak.up, 0.82 * peak.up];
                             emitter.shape = crate::EmitterShape::Cone {
                                 angle_degrees: 24.,
                                 radius: 0.38,
@@ -467,7 +464,7 @@ impl WaveSystem {
             let birth = (*k as f64 + 0.5) / HZ as f64;
             let age = (seconds - birth) as f32;
             let strength = hit.force;
-            let height = hit.up().powi(2) / (2. * GRAVITY);
+            let height = hit.up.powi(2) / (2. * GRAVITY);
             let radius = (0.65 + height * 0.65) * (1. - age / 5.).max(0.).sqrt();
             let center = hit.at + Vec3::Y * (0.42 * radius);
             if count < 8
@@ -498,12 +495,6 @@ impl WaveSystem {
     }
 }
 
-impl Hit {
-    fn up(&self) -> f32 {
-        2.1 + 5.6 * self.force.sqrt()
-    }
-}
-
 fn front(run: &[Hit], seed: u64) -> Sheet {
     let foot = run[0].at;
     let mut from = Vec::new();
@@ -515,7 +506,7 @@ fn front(run: &[Hit], seed: u64) -> Sheet {
         }
         for j in -3..=3 {
             let t = j as f32 / 3.;
-            let v = h.up() * (1. - 0.19 * t * t);
+            let v = h.up * (1. - 0.19 * t * t);
             from.push((
                 h.at - foot + h.outward * 0.14 + along * t * 0.44,
                 Vec3::Y * v + h.outward * (0.4 + 0.12 * v) + along * t * 0.54,
@@ -586,10 +577,21 @@ fn survey<'a>(
         }
         let force = (((speed - 0.35) / 2.2).min(1.) * body.splash).min(1.);
         let at = face.p.with_y(level + exact.height);
+        // Approximate the standing crest at a wall by incident plus reflected
+        // elevation. Scale reflection by the horizontal normal's power, then
+        // add the normal velocity head and project the jet up the slope.
+        let slope = face.normal.xz().length_squared();
+        let head = exact.height * (1. + slope) + speed * speed / (2. * GRAVITY);
+        // Keep the whole flight inside the four seconds replayed above
+        // (Sheet::flies plus the quarter-second release).
+        let up = (2. * GRAVITY * head * slope * body.splash)
+            .sqrt()
+            .min(3.4 * GRAVITY / 2.4);
         hits.push(Hit {
             at,
             outward: outward.extend(0.).xzy(),
             force,
+            up,
         });
     }
     hits
@@ -616,6 +618,7 @@ fn moving_the_eye_or_a_distant_object_keeps_live_hits() {
         at: Vec3::Y,
         outward: Vec3::Z,
         force: 1.,
+        up: 4.,
     };
     state.history.push_back((100, vec![hit]));
     scene.objects.previous_transforms = vec![Mat4::IDENTITY; 2];
@@ -660,5 +663,22 @@ fn a_wave_must_reach_and_push_into_the_face() {
     assert_eq!(front.len(), 2);
     let hit = front[0];
     assert_eq!(hit.outward, Vec3::Z);
-    assert!(hits(0.52, -Vec3::Z * 2.)[0].force > hit.force);
+    let faster = hits(0.52, -Vec3::Z * 2.)[0];
+    assert!(faster.force > hit.force && faster.up > hit.up);
+    assert!(hits(1.52, -Vec3::Z)[0].up > hit.up);
+    // Same crest and same normal speed, but only the steep face turns
+    // the full jet vertically. The slope must not change the water amount.
+    let bank = vec![Face {
+        p: hit.at,
+        normal: Vec3::new(0., 0.8, 0.6),
+    }];
+    let sloping = survey(std::iter::once(&bank), &body, 0., |_| {
+        og_env::ocean::SurfacePoint {
+            height: 0.52,
+            velocity: -Vec3::Z / 0.6,
+            ..Default::default()
+        }
+    });
+    assert!((sloping[0].force - hit.force).abs() < 1e-6);
+    assert!(sloping[0].up < hit.up);
 }
