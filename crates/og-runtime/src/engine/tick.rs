@@ -727,6 +727,9 @@ fn render(
     // A lost device is replaced before the frame is extracted, and what the
     // new one takes in other encodings is decoded again for it first.
     if let Some(b) = eng.render.borrow_mut().backend.as_mut() {
+        if b.skip_display() {
+            return Ok(false);
+        }
         b.recover()?;
     }
     if std::mem::take(&mut eng.assets.borrow_mut().stream.deferred_images) {

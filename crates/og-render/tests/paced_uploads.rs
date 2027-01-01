@@ -20,6 +20,97 @@ fn texture(size: u32) -> TextureData {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn a_missed_sunset_still_lights_new_geometry_on_the_next_draw() {
+    use glam::{Mat4, Vec3};
+    let night = |covered: bool| {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 480,
+            height: 270,
+            ..Default::default()
+        })
+        .unwrap();
+        renderer.set_pass_clock(Some(|| 0.0), false);
+        let mut scene = RenderScene::new();
+        scene.lighting.environment.sky.sun_direction = og_render::sun_at_hour(10.0, 0.3, 0.0);
+        let ground = scene.add_mesh(og_render::shapes::cuboid(Vec3::new(12., 0.1, 12.)));
+        let stone = scene.add_material(Default::default());
+        scene.add_instance(ground, stone, Mat4::from_translation(-Vec3::Y));
+        renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+
+        scene.lighting.environment.sky.sun_direction = og_render::sun_at_hour(22.0, 0.3, 0.0);
+        scene.lighting.light.intensity = 0.0;
+        let mut pixels = texture(4);
+        for (i, texel) in pixels.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if (i + i / 4) % 2 == 0 {
+                *texel = [255, 20, 10, 255];
+            }
+        }
+        let map = scene.add_texture(pixels);
+        let mesh = scene.add_mesh(og_render::shapes::cuboid(Vec3::splat(2.0)));
+        let material = scene.add_material(og_render::Material {
+            emissive: [0.00002; 3],
+            emissive_texture: Some(map),
+            ..Default::default()
+        });
+        scene.add_instance(mesh, material, Mat4::IDENTITY);
+        // The first successful draw must still capture the changed sky,
+        // even when several earlier frames saw the same night settings.
+        if covered {
+            for tick in 1..=24 {
+                scene.frame.tick = tick;
+                assert!(matches!(
+                    renderer.render(&scene, &RenderTarget::Surface),
+                    Err(og_render::RenderError::Unsupported(_))
+                ));
+            }
+        }
+        scene.frame.tick = 25;
+        let stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        assert!(renderer.texture_uploaded(&scene, map));
+        let sky = renderer.pass_timings().iter().any(|p| p.name == "live-sky");
+        (sky, stats.instances)
+    };
+    let visible = night(false);
+    assert_eq!(visible, (true, 2));
+    assert_eq!(night(true), visible);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn an_unavailable_surface_never_queues_texture_revisions() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 32,
+        height: 32,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut scene = RenderScene::new();
+    scene.frame.display = true;
+    let map = scene.add_texture(texture(4));
+    for _ in 0..2 {
+        let frame = renderer.history().0;
+        for value in 0..64 {
+            scene.frame.tick += 1;
+            let mut pixels = texture(4);
+            pixels.rgba[0] = value;
+            scene.set_texture(map, pixels);
+            // A headless renderer always fails at surface acquisition.
+            assert!(matches!(
+                renderer.render(&scene, &RenderTarget::Surface),
+                Err(og_render::RenderError::Unsupported(_))
+            ));
+            assert!(!renderer.texture_uploaded(&scene, map));
+            assert_eq!(renderer.history().0, frame);
+        }
+        renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        assert!(renderer.texture_uploaded(&scene, map));
+    }
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn a_texture_is_awaited_until_texels_of_its_own_are_on_the_gpu() {

@@ -97,7 +97,9 @@ export function main(game: GameToken, provider?: ShellProviderFactory): void {
       if (answer.fullscreen !== undefined && answer.fullscreen !== fullscreen) __og_window_fullscreen((fullscreen = answer.fullscreen));
       if (++drawn === SETTLE) binding.abi.og_engine_perf(engine.id, true, true);
     }
-    return answer.nextMs;
+    // A hidden window has no vsync to pace the loop. Keep pumping input
+    // and simulation, respecting a slower frame cap if one was requested.
+    return answer.rendered === false ? Math.max(nowMs + 16, answer.nextMs) : answer.nextMs;
   };
   g.__og_close = () => engine.destroy();
   g.__og_report = () => {

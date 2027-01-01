@@ -127,6 +127,7 @@ impl Renderer {
         self.graph.invalidate();
         self.reset_history();
         if let Some((surface, config)) = &mut self.surface {
+            self.pending_surface = None;
             config.width = width;
             config.height = height;
             surface.configure(&self.device, config);

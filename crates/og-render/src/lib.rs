@@ -500,6 +500,12 @@ use shadow_atlas::{
 use shadow_fit::Cascade;
 use sprites::{RunSource, SPRITE_LAYOUT, SPRITE_STRIDE};
 
+type SurfaceFrame = (
+    wgpu::SurfaceTexture,
+    wgpu::TextureView,
+    Option<wgpu::TextureView>,
+);
+
 /// The renderer. Create it once per output, call [`Renderer::render`] per frame.
 pub struct Renderer {
     adapter: wgpu::Adapter,
@@ -534,6 +540,9 @@ pub struct Renderer {
     offscreen_linear: Option<wgpu::TextureFormat>,
     /// The offscreen target's plain view format ([`encoded_view_format`]).
     offscreen_encoded: Option<wgpu::TextureFormat>,
+    /// Acquired before uploads, consumed only by a frame that submits.
+    /// Drop before the surface when replacing a lost device.
+    pending_surface: Option<SurfaceFrame>,
     surface: Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
     /// Set when `get_current_texture()` returned `Suboptimal` so the next
     /// acquire reconfigures the swapchain before drawing.

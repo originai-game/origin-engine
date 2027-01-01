@@ -68,7 +68,7 @@ impl Renderer {
         // screen it is retried as a browser's instead, and waits for none.
         let first = cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0;
         let planning = first && self.awaiting_display;
-        if first && !planning {
+        if first && !planning && !self.planned_display {
             // It plans for all of the scene, so all of it is uploaded first,
             // but for what a lost device held: that comes back in slices.
             self.awaiting_display = true;
@@ -200,6 +200,18 @@ impl Renderer {
         }
         stages.end("wait for frame N-2");
         self.keep_loading();
+        // Queue writes live until the next submit. Acquire before even the
+        // first sync. Vulkan cannot discard an acquired image, so reuse it
+        // across planning and recovery slices until a draw presents it.
+        if cfg!(not(target_arch = "wasm32"))
+            && matches!(target, RenderTarget::Surface)
+            && self.pending_surface.is_none()
+        {
+            self.pending_surface = self.acquire_surface_frame(target, false).inspect_err(|_| {
+                self.forget_frames();
+            })?;
+            stages.end("acquire surface");
+        }
         #[cfg(target_arch = "wasm32")]
         if blocked && !self.planned_display {
             // The browser cannot run the scheduler microtask until sync and

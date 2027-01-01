@@ -196,6 +196,8 @@ struct App {
     window: Option<Arc<Window>>,
     error: Option<String>,
     closed: bool,
+    occluded: bool,
+    zero_size: bool,
     /// `InjectedInput`s, oldest first, handed to the engine after the pump.
     input: Vec<Value>,
     /// The surface's new size in device pixels and its scale.
@@ -369,6 +371,11 @@ impl ApplicationHandler for App {
 }
 
 impl App {
+    fn resize(&mut self, size: PhysicalSize<u32>) {
+        self.zero_size = size.width == 0 || size.height == 0;
+        self.resized = Some((size, self.scale));
+    }
+
     /// One window event as the engine hears it: its input, a resize, a close.
     fn translate(&mut self, event: WindowEvent) {
         let s = self.scale.max(f64::MIN_POSITIVE);
@@ -387,11 +394,12 @@ impl App {
                 }
                 self.closed = true;
             }
-            WindowEvent::Resized(size) => self.resized = Some((size, self.scale)),
+            WindowEvent::Occluded(on) => self.occluded = on,
+            WindowEvent::Resized(size) => self.resize(size),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.scale = scale_factor;
                 if let Some(w) = &self.window {
-                    self.resized = Some((w.inner_size(), scale_factor));
+                    self.resize(w.inner_size());
                 }
             }
             WindowEvent::Focused(false) => {
@@ -613,6 +621,23 @@ impl RenderBackend for WindowBackend {
     }
     fn size(&self) -> (u32, u32) {
         self.renderer.size()
+    }
+    fn skip_display(&mut self) -> bool {
+        // Loading still draws offscreen to finish uploads and compilation.
+        if LOADING.get().is_some() {
+            return false;
+        }
+        let hidden = SHELL.with_borrow(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.app.occluded || s.app.zero_size)
+        });
+        // Win32 doesn't send winit's Occluded event on minimize.
+        #[cfg(windows)]
+        let hidden = hidden || self.window.is_minimized() == Some(true);
+        if hidden {
+            self.renderer.forget_frames();
+        }
+        hidden
     }
     fn antialias(&self) -> String {
         og_runtime::antialias_name(self.renderer.info().antialias).into()
@@ -846,6 +871,8 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
         window: None,
         error: None,
         closed: false,
+        occluded: false,
+        zero_size: false,
         input: Vec::new(),
         resized: None,
         scale: 1.0,
@@ -1153,6 +1180,8 @@ mod tests {
             window: None,
             error: None,
             closed: false,
+            occluded: false,
+            zero_size: false,
             input: Vec::new(),
             resized: None,
             scale,
