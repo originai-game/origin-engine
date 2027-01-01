@@ -217,7 +217,9 @@ impl Camera {
     #[og::aliases(
         "world to screen, project to screen, screen position, Unity WorldToScreenPoint, Godot unproject_position, three.js Vector3.project"
     )]
-    #[og::returns("CSS pixels, or null behind the camera.")]
+    #[og::returns(
+        "CSS pixels, or null behind the camera. The UI lays out in units of og.ui.theme(world).unit CSS pixels: divide by it to start or end a line of the interface there. What only follows the point is a `WorldAnchor`."
+    )]
     pub fn worldToScreen(
         /// A world point.
         point: Vector3,

@@ -24,7 +24,7 @@ The interface is made for this game: one idea from its world, a face or two for 
 og brief uiScreen "<the idea of this game's interface>: <each element and its words>"
 ```
 
-It prints the request for an image model, then how the pieces are drawn from the picture, put together and looked at over the running game.
+It prints the request for an image model, then how the pieces are drawn from the picture, put together and looked at over the running game. A phone's buttons and stick are drawn with it, in a picture of their own: the engine shows none by itself. A line that tells the player what to press names the action, never the key: `"Press <key=jump/> to jump"`, drawn by `<RichText markup={...} />`.
 
 What is not seen is the engine's: `defineScreenStack` connects title, play, pause and result, holds the world under a menu and begins a new game; `defineSettings` applies volume, text size, motion and language and keeps them.
 

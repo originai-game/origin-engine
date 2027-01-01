@@ -109,7 +109,7 @@ export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
  *
  * **2. An idea.** Say in a line what the interface is in this game's world: a co-driver's pace notes, a harbour's painted boards, a thief's cut paper, light on a visor, bare numerals in one fine face. Its lettering, shapes, colours and motion follow from that line; a game of another kind has another.
  *
- * **3. The whole screen.** `og brief uiScreen "<each element and its words>" --reference og-out/play.png` writes the request for an image model, which takes the frame with it; without `--reference` it asks for a scene of this game behind. Draw two or three that differ in idea, look at them, keep one in the project and name it in `designs` (`playing: "design/hud.png"`). The pause menu, the title, the settings and the result are drawn the same way, with the kept one as a further `--reference`, and named there too. A game may start with its pieces instead: the first one kept is the `--reference` of the others, so that they are one set. With no image model, lay the screen out over the frame as shapes and lettering (an SVG) and look at that.
+ * **3. The whole screen.** `og brief uiScreen "<each element and its words>" --reference og-out/play.png` writes the request for an image model, which takes the frame with it; without `--reference` it asks for a scene of this game behind. Draw two or three that differ in idea, look at them, keep one in the project and name it in `designs` (`playing: "design/hud.png"`): `og preview ui --screen playing` then lays it over the game. The pause menu, the title, the settings and the result are drawn the same way, with the kept one as a further `--reference`, and named there too. A game played on phones has the same moment drawn again for a phone held sideways, with `--aspect 13:6`, the kept one as `--reference` and its controls among the elements: the stick, a button for each action, the pause, in the same set (`"playing/phoneLandscape": "design/hud-phone.png"`). The engine draws none of them by itself. Each is drawn before any of its pieces: it decides their places and sizes and what has a plate at all, and as their `--reference` it makes them one set. With no image model, lay the screen out over the frame as shapes and lettering (an SVG) and look at that.
  *
  * **4. Its pieces.** Take the design apart. Each piece is made in the way that suits it, and one skin mixes them. Painted, for ornament, wear and illustration: `og brief uiPart "<piece>" --reference design/hud.png`, its other states with `og brief uiState`, then `og process cut` trims them alike. Built, for plates, rails, sockets, dials and keys: `file:ui-part` makes them at cook from solids of metal, wood, stone, paper, leather, cloth, glass or enamel, with no image model. Drawn by classes, for flat shapes, gradients, lines and lettering, with `Path` and `file:uiMaterial` for what classes cannot say.
  *
@@ -117,7 +117,7 @@ export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
  *
  * **6. The parts.** A picture is an asset (`file.import({ kind: "texture", source: "assets/ui/plate.png" })`), named by a part's `art` (drawn whole, for a `Plate`), its `frame` and `states` (stretched round its content) or a piece's `image`. `og preview ui --skin` draws them all at the sizes they stretch to.
  *
- * Write the pause menu's and the settings' parts with the HUD's: `scrim`, `menu-entry`, `page`, `row`, `slider`, `switch`, `select` (its open list is `menu` and `menu-item`) and `key`. Without them those screens are the engine's plain look: words on flat black, with no shape, colour or lettering of the game's. Each control says at its `part` prop what there is to draw (`og api show MenuEntry`): its pieces, and the states it tells. Text of the HUD wears a dark halo that keeps it readable over the scene; on a plate of its own `text-shadow-none` takes it off. Shapes that lean, turn or are cut are classes: `class:transform`, `class:corner`.
+ * Write the pause menu's and the settings' parts with the HUD's: `scrim`, `menu-entry`, `page`, `row`, `slider`, `switch`, `select` (its open list is `menu` and `menu-item`) and `key`. What a thumb holds on a phone is a part like any other: `VirtualJoystick`, `TouchButton` and `TouchPause` join a part of yours to an action, in the `touch` of `Hud`, where you place them (`og api show Hud`). Without them those screens are the engine's plain look: words on flat black, with no shape, colour or lettering of the game's. Each control says at its `part` prop what there is to draw (`og api show MenuEntry`): its pieces, and the states it tells. Text of the HUD wears a dark halo that keeps it readable over the scene; on a plate of its own `text-shadow-none` takes it off. Shapes that lean, turn or are cut are classes: `class:transform`, `class:corner`.
  *
  * A face of the game's own is an asset, given its role when the game starts: `font-display`, `font-title`, and `font` for the rest.
  *
@@ -128,7 +128,7 @@ export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
  * og.ui.configure(world, { displayFont: must(og.load.font(world, "base/fonts/game")) });
  * ```
  *
- * **7. The comparison.** `og preview ui --screen playing` writes `compare-playing.png`, the design over the screen as it is now (`--screen 'playing=<commands>'` plays to the moment drawn). Look at it and change what differs until they agree: places, sizes, what has a plate and what has none. Then `--breakpoints phoneLandscape,phonePortrait`: a phone draws the parts `touch-pause`, `touch-button` and `stick` too. Do it for every screen, and once more when the game is finished.
+ * **7. The comparison.** `og preview ui --screen playing` writes `compare-playing.png`, the design over the screen as it is now (`--screen 'playing=<commands>'` plays to the moment drawn). Look at it and change what differs until they agree: places, sizes, what has a plate and what has none. Then `--breakpoints phoneLandscape`, which lays the phone's own design over the phone (`compare-playing-phoneLandscape.png`), and `phonePortrait` if it is played upright. Do it for every screen, and once more when the game is finished.
  *
  * A modern or minimal interface is designed by the same steps, and needs them more: with few pieces, each one shows. What carries it is lettering (a face chosen for the game, and few sizes far apart: a large figure, a small label), one shape repeated everywhere (a slant, a notch, a ring, a hairline), one colour kept for what matters now, one grid for every edge, and exact motion. Text on a see-through strip is what is left when none of that was chosen.
  *
@@ -151,8 +151,10 @@ export interface Skin {
   /**
    * The picture each screen is made from, by the screen's name: `playing:
    * "design/hud.png"`, a PNG of the project, from its root. The game does not
-   * ship it. `og preview ui` lays each over the screen as it is now
-   * (`compare-playing.png`).
+   * ship it. One drawn for a breakpoint has it after the name:
+   * `"playing/phoneLandscape": "design/hud-phone.png"`. `og preview ui` lays
+   * each over the screen as it is now (`compare-playing.png`,
+   * `compare-playing-phoneLandscape.png`).
    */
   designs?: Readonly<Record<string, string>> | undefined;
 }

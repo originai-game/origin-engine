@@ -61,7 +61,7 @@ export function touchText(without: Readonly<Record<string, readonly string[]>>):
 /** The screens shown that the skin names no design of. */
 export function designText(designs: Readonly<Record<string, string | null>>): string {
   const without = Object.entries(designs).filter(([, d]) => d === null).map(([screen]) => screen);
-  if (without.length === 0) return "each screen's design is laid over it in compare-<screen>.png: look at both and change what differs";
+  if (without.length === 0) return "each screen's design is laid over it in its compare-*.png: look at both and change what differs";
   return `no design to compare with: ${without.join(", ")}. A screen drawn whole before it is written, and named in the skin's \`designs\`, is laid over what the game shows (\`og api show Skin\`)`;
 }
 
