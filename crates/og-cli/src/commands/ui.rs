@@ -139,7 +139,7 @@ pub struct PreviewUiReq {
     /// Every breakpoint in the game's locale, the pseudo-locale, a CJK and a right-to-left one; without it a screen is one cell, the desktop in the game's locale.
     #[serde(default)]
     pub all: bool,
-    /// Comma-separated breakpoints; default `desktop`.
+    /// Comma-separated surfaces to draw each screen on: `desktop` (the default), `desktopHd`, `ultrawide`, `tablet`, `phonePortrait` (390x844) and `phoneLandscape` (844x390), the last three with their safe area and the touch controls.
     #[serde(default)]
     pub breakpoints: Option<String>,
     /// Comma-separated locales; default `game`.
@@ -179,8 +179,7 @@ impl Action for PreviewUiAction {
 
     const NAME: &'static str = "preview.ui";
     const CLI_PATH: &'static str = "preview ui";
-    const SUMMARY: &'static str =
-        "Render UI contact sheets or a timed filmstrip, on save with --live";
+    const SUMMARY: &'static str = "Screenshots of the UI's screens on a desktop, a phone or a tablet (--breakpoints), or a timed filmstrip, on save with --live";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",

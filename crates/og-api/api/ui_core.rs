@@ -439,7 +439,7 @@ pub fn setHaptics(
 /// Frames the UI has built: its clock, for animations by the tick.
 pub fn tick() -> u32 {}
 
-/// Lay the UI out for another play surface (a phone in portrait at 3x, a notch) until cleared with null: for headless previews and playtests of responsive layouts. Render at width x dpr by height x dpr (`og run --size`).
+/// Lay the UI out for another play surface (a phone in portrait at 3x, a notch) until cleared with null: for a playtest that plays on a phone. Render at width x dpr by height x dpr (`og run --size`). A screenshot of a phone needs no playtest: `og preview ui --screen 'playing=<commands>' --breakpoints phoneLandscape` plays to the moment and draws it as a phone with its touch controls.
 pub fn previewViewport(
     /// The world.
     world: World,

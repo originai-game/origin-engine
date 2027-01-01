@@ -91,7 +91,7 @@ pub struct RunReq {
     /// Output directory (default `<project>/og-out`).
     #[serde(default)]
     pub out: Option<String>,
-    /// Frame size `WxH`, as a monitor: a playtest lays the game out as a phone with `og.ui.previewViewport`.
+    /// Frame size `WxH`, as a monitor. A phone's picture, with its touch controls, is `og preview ui --screen 'playing=<commands>' --breakpoints phoneLandscape`; a playtest plays on one with `og.ui.previewViewport`.
     #[serde(default)]
     pub size: Option<String>,
     /// Repeatable setup actions (`action[:arg]`).
