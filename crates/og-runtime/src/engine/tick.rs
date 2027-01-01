@@ -708,8 +708,13 @@ fn drain_completed_frame(eng: &Engine) -> Result<(), String> {
     }
 }
 
-/// The longest the last picture stands for what a cut shows, in ms.
-const CUT_MS: f64 = 100.0;
+/// The longest the last picture stands for what a cut shows, in ms. A page's
+/// textures come from its Workers, which none of its frames can wait for.
+const CUT_MS: f64 = if cfg!(target_arch = "wasm32") {
+    1000.0
+} else {
+    100.0
+};
 /// The longest a frame of a cut waits for the models its cells just spawned,
 /// which decode in the background, in ms.
 const DECODE_MS: f64 = 50.0;
@@ -779,18 +784,21 @@ fn cut_waits(eng: &Engine, paused: bool) {
     let more = crate::world::stream::cells::spawning(eng, &world)
         || coming
         || (displayed && crate::world::stream::cells::decoding(eng, &world));
+    // The clock holds for a cell's file (a page reads it from the network): the
+    // wait for what it brings starts once it is there.
+    let held = displayed && crate::world::stream::cells::waiting(eng, &world).is_some();
     let ticks = ((CUT_MS / tick_ms) as u64).max(1);
     let waits = more
         && !paused
         && cut.is_some()
         && if displayed {
-            waited + tick_ms <= CUT_MS
+            held || waited + tick_ms <= CUT_MS
         } else {
             (at..at + ticks).contains(&tick)
         };
     let interp = &mut eng.render.borrow_mut().interp;
     if waits {
-        interp.cut_waits(at, now);
+        interp.cut_waits(at, now, held);
     } else {
         // With more on its way, past the next frame: that one may run several ticks.
         interp.arrives(at, if more { at + ARRIVAL_TICKS } else { tick });

@@ -277,9 +277,10 @@ impl InterpState {
     }
 
     /// The last picture stands past the cut of tick `at`: this frame is drawn
-    /// unseen, and a later one shows the cut.
-    pub(crate) fn cut_waits(&mut self, at: u64, now_ms: f64) {
-        if self.unshown.is_none() {
+    /// unseen, and a later one shows the cut. `held`: none of the wait has
+    /// passed yet.
+    pub(crate) fn cut_waits(&mut self, at: u64, now_ms: f64, held: bool) {
+        if held || self.unshown.is_none() {
             self.waits_since = now_ms;
         }
         (self.unshown, self.unseen) = (Some(at), true);
