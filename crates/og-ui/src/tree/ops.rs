@@ -143,8 +143,26 @@ impl Tree {
                         && (self.classes.has_container(old)
                             || self.classes.groups(old).next().is_some());
                     let new = self.classes.with(old, class, text);
+                    let shows = |t: &Tree| t.els[e as usize].record.skin.opacity > 0.0;
+                    let (was, showed) = (self.place_of(e), shows(self));
+                    let placed = !self.classes.declarations(old).0.is_empty();
                     self.swap_class(e, new);
                     self.restyle(e);
+                    let moved = self.place_of(e) != was;
+                    let first = !class && !self.input.per[e as usize].styled;
+                    if !class {
+                        self.input.per[e as usize].styled = super::placed::places(text);
+                    }
+                    // What fits is asked again: a shift lays nothing out.
+                    if !self.shrinkers.is_empty() && (moved || shows(self) != showed) {
+                        self.arena.remeasure_one(self.els[e as usize].node);
+                    }
+                    if moved && (placed || !class) {
+                        self.moved(e);
+                    }
+                    if first {
+                        self.input.per[e as usize].moves = 0;
+                    }
                     if class {
                         if old_desc {
                             self.mark_data_subtree(e);
@@ -405,6 +423,12 @@ impl Tree {
                                 self.shrinkers.push(e);
                             }
                             self.inherit(e);
+                        }
+                        "shrinkPlaced" => {
+                            let now = self.time;
+                            let p = &mut self.input.per[e as usize];
+                            p.shrink_placed = !matches!(value, "" | "false" | "0" | "null");
+                            p.moved_at = now;
                         }
                         "edgeRotate" => {
                             let v = value.trim();

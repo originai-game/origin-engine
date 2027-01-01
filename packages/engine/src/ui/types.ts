@@ -404,6 +404,8 @@ export interface HostProps {
   anchorSafeArea?: "safe" | "hud" | "none" | undefined;
   /** Draws it smaller when what it lays out in its flow is larger than its parent's box, down to this share of its size, 0 to 1; it scrolls when even that is too large. It is laid out as much larger as it is drawn smaller. For a box that fills its parent (`size-full`), as `Screen` does its content. */
   shrinkTo?: number | undefined;
+  /** With `shrinkTo`, for a layer whose pieces are placed by hand (`absolute`), as `Hud` holds its `children`: it is drawn smaller for words and controls past its edge. A picture may reach over it, and so may what moves: what a class or a `style` changed from frame to frame carries, wherever it stops, what a transform prop places, what hangs on a `WorldAnchor`, and what lies wholly outside. It never scrolls. */
+  shrinkPlaced?: boolean | undefined;
   /** Rotates this element (or an arrow child inside an edge-clamped anchor) smoothly toward the offscreen target's continuous bearing angle (`0°` = up, clockwise). Pass `true` for an upward-pointing icon, or a degree offset (e.g. `-90` for a right-pointing icon). */
   edgeRotate?: boolean | number | undefined;
   /** World distance (in world units) at which the anchored element draws at 1× scale; 0 disables distance scaling. */
