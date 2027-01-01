@@ -151,6 +151,12 @@ impl Renderer {
                 scene.atmosphere.wind.as_ref(),
                 scene.frame.camera.position,
             ),
+            wet_faces: self
+                .world
+                .water
+                .get()
+                .filter(|_| !scene_water.is_empty())
+                .map_or([[0.; 4]; 8], water::WaterRenderer::wet_faces),
             river_shores: water::river_shores(scene_water, scene.frame.camera.position),
             shadow: {
                 let (softness, fill, cone) = light.shadow_penumbra_and_fill();

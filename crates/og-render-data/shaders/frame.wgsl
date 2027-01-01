@@ -94,6 +94,7 @@ struct Frame {
   // [2i] x the body's rest level, y how high above it its shore is wet (m), z how high its swash's film glosses it (m),
   // w 1 gated by shore_mask (the seabed sea), 2 by the rectangle alone, 0 none; [2i + 1] the xz rectangle: xy min, zw max.
   shores: array<vec4<f32>, 8>,
+  wet_faces: array<vec4<f32>, 8>, // xyz: wave impact, w: remaining wet radius
   // The rivers' banks the water wets (water/shore.rs river_shores), three rows a reach of a course: [3i] xy where it
   // starts (xz), zw where it ends; [3i + 1] xy the water's level at its start and its end, z half its width (0: none),
   // w how high its middle runs up what stands in it (m); [3i + 2] x the water's depth (m), y 1 where it ends at a

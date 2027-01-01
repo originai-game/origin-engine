@@ -30,6 +30,7 @@ mod fft;
 mod fft_cpu;
 mod field;
 mod fill;
+mod impact;
 mod spectrum;
 mod spray;
 
@@ -105,6 +106,7 @@ pub(crate) struct WaveSystem {
     /// the frame each was last used in.
     oceans: Vec<(SeaState, Option<ShoaledOcean>, u64)>,
     spray: spray::Spray,
+    impacts: impact::Impacts,
     indices: Option<ClipIndices>,
     /// Per body, its displaced grid (with compute).
     grids: Vec<Option<ClipGrid>>,
@@ -164,6 +166,7 @@ impl WaveSystem {
             fields: Vec::new(),
             oceans: Vec::new(),
             spray: spray::Spray::default(),
+            impacts: impact::Impacts::default(),
             indices: None,
             grids: Vec::new(),
             jobs: Vec::new(),

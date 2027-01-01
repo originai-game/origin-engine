@@ -48,17 +48,17 @@ const PULSES: usize = 4;
 const RISES: usize = 3;
 
 /// The water that leaves over a moment, from everywhere it does.
-struct Sheet {
+pub(super) struct Sheet {
     /// When it leaves (s after the thing touched), and how long it goes on (s).
-    left: f32,
-    lasts: f32,
+    pub left: f32,
+    pub lasts: f32,
     /// The middle of where from (frame).
-    foot: Vec3,
+    pub foot: Vec3,
     /// The places round that, each with its water's velocity (m/s).
-    from: Vec<(Vec3, Vec3)>,
+    pub from: Vec<(Vec3, Vec3)>,
     /// How much water it is, as metres of a full one's edge.
-    much: f32,
-    seed: u64,
+    pub much: f32,
+    pub seed: u64,
 }
 
 impl Sheet {
@@ -345,7 +345,7 @@ impl WaterRenderer {
                 for sheet in &sheets {
                     let back = sheet.left + sheet.lasts + sheet.flies();
                     if back > age {
-                        let thrown = t.water(sheet, from, share, white);
+                        let thrown = sheet.water(from, share, white, t.size());
                         k.systems.extend(thrown.map(|d| (back, body.throws(d))));
                     }
                 }
@@ -503,28 +503,29 @@ impl Thrown<'_> {
     fn size(&self) -> f32 {
         self.radius.sqrt().clamp(0.4, 1.4)
     }
+}
 
+impl Sheet {
     /// The water of a sheet: the mist most of it is, and few drops.
-    fn water(
+    pub fn water(
         &self,
-        sheet: &Sheet,
         from: f64,
         share: f32,
         white: f32,
+        size: f32,
     ) -> impl Iterator<Item = InternalSystem> {
-        let size = self.size();
-        let (fastest, flies) = (sheet.fastest(), sheet.flies());
-        let radius = sheet.from.iter().map(|(p, _)| p.length());
+        let (fastest, flies) = (self.fastest(), self.flies());
+        let radius = self.from.iter().map(|(p, _)| p.length());
         let radius = radius.fold(0.0, f32::max);
-        let points: Arc<[_]> = (sheet.from.iter())
+        let points: Arc<[_]> = (self.from.iter())
             .flat_map(|(p, v)| [p.extend(1.0), (*v / fastest).extend(0.0)])
             .map(|v| v.to_array())
             .collect();
         let system = |kind: u64, many: f32, emitter: ParticleEmitter| {
-            let each = ((many * sheet.much * share / PULSES as f32).ceil() as u32).max(1);
-            let seed = splitmix64(sheet.seed ^ kind);
+            let each = ((many * self.much * share / PULSES as f32).ceil() as u32).max(1);
+            let seed = splitmix64(self.seed ^ kind);
             let burst = |k: usize| {
-                let at = sheet.left + sheet.lasts * k as f32 / PULSES as f32;
+                let at = self.left + self.lasts * k as f32 / PULSES as f32;
                 let at = (from + f64::from(at)).rem_euclid(CYCLE) as f32;
                 Burst::once(at, each)
             };
@@ -533,7 +534,7 @@ impl Thrown<'_> {
                 points: Some(points.clone()),
                 id: ID_TAG | (seed & 0x0000_ffff_ffff_ffff),
                 seed,
-                transform: Mat4::from_translation(sheet.foot),
+                transform: Mat4::from_translation(self.foot),
                 emitter: ParticleEmitter {
                     duration: CYCLE as f32,
                     max_particles: each * PULSES as u32,

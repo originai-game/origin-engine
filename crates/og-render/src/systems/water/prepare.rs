@@ -287,6 +287,8 @@ impl WaterRenderer {
         );
         self.waves
             .spray(scene, eye, quality.spray, &mut self.falls_frame.spray);
+        self.waves
+            .impact(scene, eye, quality.spray, &mut self.falls_frame);
         self.splash(scene, quality.spray);
         self.part(scene, eye, quality.spray);
         self.plunge(scene, eye, quality.spray);
@@ -297,6 +299,10 @@ impl WaterRenderer {
     pub(crate) fn no_spray(&mut self) -> &[crate::particles::InternalSystem] {
         self.falls_frame = FallsFrame::default();
         &[]
+    }
+
+    pub(crate) fn wet_faces(&self) -> [[f32; 4]; 8] {
+        self.waves.wet_faces()
     }
 
     /// The water the wind drives at the lens out of the falls' mist this

@@ -192,6 +192,21 @@ fn swash_bared(at: vec2<f32>, h: f32, slope: f32, rises: f32, film: f32) -> f32 
 // the hollows between its stones are wet, and hold the film, above where their crests are dry.
 fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec3<f32> {
   var o = vec3<f32>(0.0);
+  var margin = -1.0;
+  for (var i = 0u; i < 8u; i++) {
+    let hit = frame.wet_faces[i];
+    if (hit.w <= 0.0) { break; }
+    let d = p - hit.xyz;
+    // A film runs farther down the face than the jet reaches up it.
+    let reach = max(abs(d.x) + abs(d.z) * 0.35, abs(d.z) + abs(d.x) * 0.35);
+    margin = max(margin, hit.w - max(reach, max(d.y, -0.55 * d.y)));
+  }
+  if (margin > -0.35) {
+    let world = p + frame.origin.xyz;
+    let broken = weather_fbm(world.xz * 2.7 + world.y * vec2f(0.62, -0.39)) - 0.5;
+    let wet = margin + 0.7 * broken + 0.12 * (0.5 - cavity);
+    o = vec3f(smoothstep(-0.1, 0.16, wet), smoothstep(0.02, 0.32, wet), 0.0);
+  }
   for (var i = 0u; i < 4u; i++) {
     let e = frame.shores[2u * i];
     if (e.w <= 0.0) { break; }

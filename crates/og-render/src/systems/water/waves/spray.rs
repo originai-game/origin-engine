@@ -297,7 +297,7 @@ fn emitter(time: f32, count: u32, speed: f32, torn: f32) -> ParticleEmitter {
 // The veil a wind of `wind` m/s tears off a crest at `time` of the cycle: `count`
 // fine drops that stream along it in streaks and sink into the troughs. Each is a
 // drop, not a puff of them: a cloud a metre wide is smoke.
-fn spindrift(time: f32, count: u32, wind: f32) -> ParticleEmitter {
+pub(super) fn spindrift(time: f32, count: u32, wind: f32) -> ParticleEmitter {
     ParticleEmitter {
         shape: EmitterShape::Cone {
             angle_degrees: 16.0,

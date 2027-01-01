@@ -70,6 +70,8 @@ pub(crate) struct FrameUniform {
     /// The shores the water wets (`water::shores`, weather_surface.wgsl
     /// `shore_wetness`): two rows each, for the bodies nearest the eye.
     pub shores: [[f32; 4]; 2 * SHORES],
+    /// Recent sea impacts: centre in frame coordinates and drying radius.
+    pub wet_faces: [[f32; 4]; 8],
     /// The rivers' banks the water wets (`water::river_shores`,
     /// weather_surface.wgsl `shore_wetness`): three rows each, for the
     /// reaches nearest the eye.
