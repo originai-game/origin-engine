@@ -261,7 +261,8 @@ impl Shell {
                 self.casting = self.indices.len() as u32;
             }
         }
-        self.beds.settle(wanted);
+        self.beds
+            .settle(wanted, scene.frame.display && !scene.frame.loading);
     }
 
     /// How far out beds lie, each its distance and its points, with `room` for
