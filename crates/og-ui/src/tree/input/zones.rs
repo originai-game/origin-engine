@@ -51,7 +51,8 @@ impl Tree {
                     continue;
                 }
                 let synthetic = p.zone_input.map(|v| [v.x, v.y]);
-                let rect = Rect::new(x, y, b.w, b.h);
+                let (rect, scale) = self.shrunk_box(e as u32, Rect::new(x, y, b.w, b.h));
+                let reach = reach * scale;
                 let same = |z: &UiTouchZone| {
                     z.node_id == e as u32
                         && z.kind == *kind
@@ -255,14 +256,20 @@ impl Tree {
         for k in 0..self.input.zone_from.len() {
             let e = self.input.zone_from[k];
             let zone = &self.input.zones[k];
+            // Its knob moves in its own space, before what shrinks it.
+            let rest = self.ring_centre(e);
+            let (rest, drawn) = self.shrunk_box(e, Rect::new(rest[0], rest[1], 0.0, 0.0));
+            let scale = scale * drawn;
             let (held, knob, value, centre, marks) = match iter.next() {
                 Some(s) => (
                     s.held || s.pointer.is_some() || zone.synthetic_input.is_some(),
                     [s.knob_css[0] / scale, s.knob_css[1] / scale],
                     s.value_norm,
                     if s.pointer.is_some() && zone.floating {
-                        let [rx, ry] = self.ring_centre(e);
-                        [s.centre_css[0] / scale - rx, s.centre_css[1] / scale - ry]
+                        [
+                            s.centre_css[0] / scale - rest.x / drawn,
+                            s.centre_css[1] / scale - rest.y / drawn,
+                        ]
                     } else {
                         [0.0; 2]
                     },

@@ -146,7 +146,27 @@ pub struct UiTouchZone {
     pub synthetic_input: Option<[f32; 2]>,
 }
 
+/// The side, CSS px, a control's box is grown to for a finger on a touch
+/// screen: WCAG 2.5.8's enhanced target, Apple's 44 pt and the design's
+/// `--size-touch`.
+pub const TOUCH_TARGET: f32 = 44.0;
+
 impl UiTouchZone {
+    /// How far, squared, `(x, y)` lies outside the zone's box, when the box
+    /// grown to [`TOUCH_TARGET`] round its centre holds it.
+    pub fn near(&self, x: f32, y: f32) -> Option<f32> {
+        let (cx, cy) = self.rect.center();
+        let past = |at: f32, c: f32, side: f32| {
+            let off = (at - c).abs();
+            (off <= side.max(TOUCH_TARGET) / 2.0).then_some((off - side / 2.0).max(0.0))
+        };
+        let (dx, dy) = (
+            past(x, cx, self.rect.width)?,
+            past(y, cy, self.rect.height)?,
+        );
+        Some(dx * dx + dy * dy)
+    }
+
     /// Whether `(x, y)` (surface CSS px) lies inside the zone's box.
     #[inline]
     pub fn contains(&self, x: f32, y: f32) -> bool {
