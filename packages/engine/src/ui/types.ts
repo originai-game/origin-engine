@@ -231,6 +231,8 @@ export interface HostProps {
   touchButton?: string | undefined;
   /** A `touchButton`'s aim: its drag feeds this two-axis action (from its centre, y up, past `deadZone`) out to the ring its `knob` node rides in. Held, it carries `data-aiming`, and `data-cancel` while the finger is over a `touchCancel`. */
   touchAim?: string | undefined;
+  /** What a `touchButton` gives a one-axis action while it is held: 1, or -1 for the other way (steering left). */
+  touchValue?: number | undefined;
   /** A cancel target for aimed buttons: an aimed `touchButton` let go over its box releases as cancelled (`ActionState.cancelled`) and aims nothing while over it. It carries `data-aiming` while any aimed button is held and `data-cancel` while one's finger is over it. The value names it; it feeds no action. */
   touchCancel?: string | undefined;
   /** A `touchStick`'s or a `touchAim`'s dead zone, a ratio of its reach (the ring its `knob` node rides in, else its radius) from 0 to 0.95; 0 is the default 0.15. */

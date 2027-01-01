@@ -53,6 +53,11 @@ impl Tree {
                 let synthetic = p.zone_input.map(|v| [v.x, v.y]);
                 let (rect, scale) = self.shrunk_box(e as u32, Rect::new(x, y, b.w, b.h));
                 let reach = reach * scale;
+                let value = if p.zone_value == 0.0 {
+                    1.0
+                } else {
+                    p.zone_value
+                };
                 let same = |z: &UiTouchZone| {
                     z.node_id == e as u32
                         && z.kind == *kind
@@ -61,7 +66,7 @@ impl Tree {
                         && z.synthetic_input == synthetic
                         && *z.aim_action == *p.aim
                         && z.rect == rect
-                        && [z.dead_zone, z.reach] == [p.dead_zone, reach]
+                        && [z.dead_zone, z.reach, z.value] == [p.dead_zone, reach, value]
                 };
                 let next = || UiTouchZone {
                     node_id: e as u32,
@@ -74,6 +79,7 @@ impl Tree {
                     rect,
                     dead_zone: p.dead_zone,
                     reach,
+                    value,
                     floating: p.floating_stick,
                     synthetic_input: synthetic,
                 };

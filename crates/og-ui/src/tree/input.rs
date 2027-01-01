@@ -106,6 +106,8 @@ pub(super) struct Per {
     /// exported via [`og_ui_model::UiTouchZone`] to `HostInputRouter`.
     pub zone: Option<(og_ui_model::UiZoneKind, Box<str>)>,
     pub dead_zone: f32,
+    /// `touchValue`: what a touch button gives a one-axis action (0: 1).
+    pub zone_value: f32,
     /// `touchAim`: a touch button's drag feeds this two-axis action,
     /// og-input's aimed button.
     pub aim: Box<str>,
