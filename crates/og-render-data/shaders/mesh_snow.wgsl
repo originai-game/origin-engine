@@ -3,15 +3,20 @@
 struct SnowPoint {
   point: vec4f, // frame position, weathering (0 at the foot of a skirt)
   // Normal; for a settled bed the share of the full depth lying there (below 0
-  // past its edge, which passes between the points), for a
-  // draped surface how far from the eye it reaches (m). Once accumulated,
+  // past its edge, which passes between the points). Once accumulated,
   // how much of what lies round it stands over it (snow_surroundings).
   geo: vec4f,
   // xyz previous position; w 0 the foot of a skirt, from 1 a draped surface,
   // past it how far apart its points lie (m), 2 a settled bed (bed.rs)
   previous: vec4f,
 };
+// What lies there, written where it changes (laid.rs), and for each page of it
+// how much of a bed there is, or how far from the eye a draped surface
+// reaches (m); and where that stands.
+const SNOW_PAGE: u32 = 16u;
 @group(0) @binding(24) var<storage, read_write> snow_points: array<SnowPoint>;
+@group(0) @binding(25) var<storage, read> snow_laid: array<SnowPoint>;
+@group(0) @binding(26) var<storage, read> snow_shares: array<f32>;
 
 fn snow_drift(pw: vec3f) -> f32 {
   return weather_fbm(pw.xz * 0.6 + pw.y * 0.7) * 0.6 + weather_noise(pw.xz * 7.1 + pw.y * 5.3 + 7.0) * 0.4;
@@ -89,7 +94,9 @@ fn snow_evened(p: vec3f, n: vec3f) -> vec4f {
 @compute @workgroup_size(64)
 fn accumulate(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= arrayLength(&snow_points)) { return; }
-  let base = snow_points[id.x];
+  var base = snow_laid[id.x];
+  let lies = snow_shares[id.x / SNOW_PAGE];
+  base.geo.w = select(lies, base.geo.w * lies, base.previous.w >= 2.0);
   let p = base.point.xyz;
   let pw = p + frame.origin.xyz;
   let fall = frame.weather.z * base.point.w;
@@ -145,12 +152,14 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
       normal = normalize(n - tilt + vec3f(around.y, 0.0, around.z) * 0.9);
     }
   }
-  snow_points[id.x].geo = vec4f(normal, around.x);
+  var stands = base;
+  stands.geo = vec4f(normal, around.x);
   // (Below 0 it goes on down through the surface: held up on it, what stood
   // between the last of the snow and the next point hung over the ground there
   // and drew a dark line round the edge.)
-  snow_points[id.x].point = vec4f(p.x, p.y + rise, p.z, rise);
-  snow_points[id.x].previous.y += rise;
+  stands.point = vec4f(p.x, p.y + rise, p.z, rise);
+  stands.previous.y += rise;
+  snow_points[id.x] = stands;
 }
 
 struct SnowOut {

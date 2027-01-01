@@ -4,11 +4,12 @@
 //! carry a skirt down where that surface ends.
 
 use super::bed::{Beds, Carried, Lies, Lying, upright};
-use super::settle::{Bed, FULL};
+use super::laid::{Laid, Name, Piece, Snow, paged};
 use super::top::Top;
 use super::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use std::collections::hash_map::Entry;
+use std::hash::BuildHasher;
 use std::sync::Arc;
 
 pub(super) type Point = [[f32; 4]; 3];
@@ -41,9 +42,7 @@ const LAID: usize = 12;
 
 #[derive(Default)]
 pub(super) struct Shell {
-    pub points: Vec<Point>,
-    pub indices: Vec<u32>,
-    pub casting: u32,
+    pub laid: Laid,
     pub beds: Beds,
     /// How much nearer than [`RADIUS`] beds end, there being points for no
     /// more (m).
@@ -53,14 +52,14 @@ pub(super) struct Shell {
     stood: Option<Vec3>,
     arrived: bool,
     /// The surfaces draped lately, by the instance that carries them.
-    draped: FxHashMap<usize, Draped>,
+    draped: FxHashMap<Name, Draped>,
     /// How much draping this frame has left to do.
     work: usize,
 }
 
 /// A surface as it was draped, kept while the object and the eye stay.
 struct Draped {
-    whole: Draping,
+    whole: Arc<Draping>,
     /// The same for where the eye has gone since, on its way.
     next: Option<Draping>,
     /// How far out from the eye it lies: all of `whole`'s radius once the eye
@@ -82,15 +81,15 @@ struct Lie {
 }
 
 /// Snow being draped over a surface.
-struct Draping {
+pub(super) struct Draping {
     lie: Lie,
     eye: Vec3,
     /// How far out from the eye it reaches for its points.
     radius: f32,
     /// How many times as coarsely it is split for them.
     coarse: f32,
-    points: Vec<Point>,
-    indices: Vec<u32>,
+    pub points: Vec<Point>,
+    pub indices: Vec<u32>,
     /// The surface's own points, the middles of edges split and the feet of
     /// skirts, by where they are among `points`.
     placed: Vec<u32>,
@@ -101,12 +100,13 @@ struct Draping {
     left: Vec<([u32; 3], u8)>,
 }
 
-/// Where the eye stands for how finely instance `k` is split: the middle of
+/// Where the eye stands for how finely the instance `name` is split: the middle of
 /// its cell of a grid [`STRIDE`] wide, which lies elsewhere for each, so that
 /// a walk past many splits them one after another.
-fn stand(eye: Vec3, k: usize) -> Vec3 {
-    let part = |by: f32| STRIDE * (k as f32 * by).fract();
-    let off = Vec3::new(part(0.754_877_7), part(0.569_840_3), part(0.380_967_1));
+fn stand(eye: Vec3, name: Name) -> Vec3 {
+    let hash = FxBuildHasher.hash_one(name);
+    let part = |n: u32| STRIDE * (hash >> (16 * n) & 0xffff) as f32 / 65536.0;
+    let off = Vec3::new(part(0), part(1), part(2));
     ((eye - off) / STRIDE).round() * STRIDE + off
 }
 
@@ -125,9 +125,6 @@ fn reach_of(beds: &mut [(f32, usize)], room: usize) -> f32 {
 
 impl Shell {
     pub fn build(&mut self, scene: &RenderScene, eye: Vec3, meshes: &[GpuMesh]) {
-        self.points.clear();
-        self.indices.clear();
-        self.casting = 0;
         self.work = WORK;
         self.beds.turn();
         self.draped
@@ -141,6 +138,9 @@ impl Shell {
         // The supporting surfaces come before detailed props. The latter use
         // their full-resolution topology, independent of LOD.
         let mut candidates = Vec::new();
+        let names = &objects.instance_keys;
+        let named = names.len() == objects.instances.len();
+        let mut alike = FxHashMap::<_, u32>::default();
         for (k, instance) in objects.instances.iter().enumerate() {
             if !instance.receive_shadows
                 || instance.fx.reveal < 1.0
@@ -171,6 +171,7 @@ impl Shell {
             let model = instance.transform;
             let mut distance = 0.0;
             let mut snow = None;
+            let mut name = Name::default();
             if let Some((centre, half)) = meshes.get(instance.mesh.index()).and_then(|m| m.bounds) {
                 let centre = model.transform_point3(centre);
                 let span = glam::Mat3::from_mat4(model).abs() * half;
@@ -180,13 +181,17 @@ impl Shell {
                 if distance >= RADIUS * RADIUS {
                     continue;
                 }
+                let (of, part) = if named { names[k] } else { (k as u64, 0) };
+                let same = alike.entry((of, part, instance.mesh.index())).or_default();
+                name = (of, part, instance.mesh.index() as u32, *same);
+                *same += 1;
                 if let Some(mesh) = scene.mesh(instance.mesh) {
                     let revision = scene.mesh_revisions()[instance.mesh.index()];
                     let clustered = scene.meshlet_drawable(instance.mesh, instance.material);
                     let turn = glam::Mat3::from_mat4(model);
                     let lean = upright(turn);
                     let lying = Lying {
-                        instance: k,
+                        name,
                         mesh: (instance.mesh.index(), revision),
                         data: mesh,
                         turn,
@@ -200,21 +205,21 @@ impl Shell {
                 }
             }
             if let Some(snow) = snow {
-                candidates.push((distance.sqrt(), k, m, snow));
+                candidates.push((distance.sqrt(), (k, name), m, snow));
             }
         }
-        // One prefix for the shadow draws; a non-caster still receives snow.
+        // Who casts a shadow is given room first, and the nearest of those.
         candidates.sort_by(|a, b| {
-            let bed = |snow: &Carried| matches!(snow.lies, Lies::InBed(..));
             let still = |k: usize| !objects.instances[k].cast_shadows;
-            let first = (still(a.1), bed(&a.3)).cmp(&(still(b.1), bed(&b.3)));
+            let first = still(a.1.0).cmp(&still(b.1.0));
             first.then_with(|| a.0.total_cmp(&b.0))
         });
         let mut room = DRAPED;
+        let mut taken = 0;
         let mut lain = Vec::new();
-        for (distance, k, m, snow) in &candidates {
+        for (distance, (k, name), m, snow) in &candidates {
             match &snow.lies {
-                Lies::InBed(bed, _) => lain.push((*distance, bed.points.len())),
+                Lies::InBed(bed, _) => lain.push((*distance, paged(bed.points.len()))),
                 Lies::OnTop(_) if snow.left <= 0.0 => {}
                 Lies::OnTop(top) => {
                     let origin = objects.instances[*k].transform.w_axis.truncate();
@@ -227,40 +232,47 @@ impl Shell {
                         // one that asks for more is draped less far out.
                         room: room.min(DRAPED / 2),
                     };
-                    room -= self.drape(*k, lie, eye);
+                    let points = self.drape(*name, lie, eye);
+                    room -= points;
+                    taken += paged(points);
                 }
             }
         }
         let settles = !wanted.is_empty() || self.beds.settles();
-        self.end_beds(&mut lain, MAX_POINTS - (DRAPED - room));
+        self.end_beds(&mut lain, MAX_POINTS.saturating_sub(taken));
         self.arrived &= settles;
         let beds_to = RADIUS - self.short;
-        for (distance, k, m, snow) in candidates {
+        let mut pieces = Vec::with_capacity(candidates.len());
+        for (distance, (k, name), m, carried) in candidates {
             let model = objects.instances[k].transform;
-            let before = if history {
-                objects.previous_transforms[k]
-            } else {
-                model
+            let prev = match objects.previous_transforms.get(k) {
+                Some(before) if history && *before != model => *before * model.inverse(),
+                _ => glam::Mat4::IDENTITY,
             };
-            let prev = before * model.inverse();
-            let Carried { lies, turned, left } = snow;
-            match lies {
+            let Carried { lies, turned, left } = carried;
+            let (snow, share) = match lies {
                 Lies::InBed(bed, low) => {
                     // (It thins away over the last fifth, as a draped surface does.)
                     let fade = (5.0 * (1.0 - distance / beds_to)).clamp(0.0, 1.0);
-                    if fade * left > 0.0 {
-                        let place = (model.w_axis.truncate(), turned, low);
-                        let amount = m.weathering.clamp(0.0, 1.0);
-                        self.lay(&bed, place, prev, amount, fade * left);
-                    }
+                    let snow = Snow::InBed {
+                        bed,
+                        place: (model.w_axis.truncate(), turned, low),
+                        amount: m.weathering.clamp(0.0, 1.0),
+                    };
+                    (snow, fade * left)
                 }
-                Lies::OnTop(_) if left <= 0.0 => {}
-                Lies::OnTop(_) => self.cover(k, prev),
-            }
-            if objects.instances[k].cast_shadows {
-                self.casting = self.indices.len() as u32;
+                Lies::OnTop(_) if left <= 0.0 => continue,
+                Lies::OnTop(_) => {
+                    let Draped { whole, reach, .. } = &self.draped[&name];
+                    (Snow::Draped(whole.clone()), *reach)
+                }
+            };
+            if share > 0.0 {
+                let casts = objects.instances[k].cast_shadows;
+                pieces.push((name, Piece { snow, prev, casts }, share));
             }
         }
+        self.laid.place(pieces);
         self.beds
             .settle(wanted, scene.frame.display && !scene.frame.loading);
     }
@@ -269,7 +281,7 @@ impl Shell {
     /// so many: a little further or less far each frame, and at once where the
     /// eye has just arrived. Never as far as one there are no points for.
     fn end_beds(&mut self, beds: &mut [(f32, usize)], room: usize) {
-        let ends = RADIUS - reach_of(beds, room - SPARE);
+        let ends = RADIUS - reach_of(beds, room.saturating_sub(SPARE));
         if self.arrived || (ends - self.short).abs() <= BEDS_SPREAD {
             self.short = ends;
         } else {
@@ -279,36 +291,11 @@ impl Shell {
         self.beds.waiting |= self.short != ends;
     }
 
-    /// Lays `bed` on the object it settled on.
-    fn lay(
-        &mut self,
-        bed: &Bed,
-        (origin, turned, low): (Vec3, glam::Mat3, Vec3),
-        prev: glam::Mat4,
-        amount: f32,
-        fade: f32,
-    ) {
-        if self.points.len() + bed.points.len() > MAX_POINTS {
-            return;
-        }
-        let first = self.points.len() as u32;
-        for &(at, n, depth) in &bed.points {
-            let p = origin + turned * (low + at);
-            let n = (turned * n).normalize_or(Vec3::Y);
-            self.points.push([
-                p.extend(amount).to_array(),
-                n.extend(depth / FULL * fade).to_array(),
-                prev.transform_point3(p).extend(2.0).to_array(),
-            ]);
-        }
-        self.indices.extend(bed.indices.iter().map(|i| first + i));
-    }
-
-    /// Drapes the surface of instance `k`, anew where it or the eye has moved,
+    /// Drapes the surface of the instance `name`, anew where it or the eye has moved,
     /// and says how many points that has.
-    fn drape(&mut self, k: usize, lie: Lie, view: Vec3) -> usize {
-        let eye = stand(view, k);
-        let d = match self.draped.entry(k) {
+    fn drape(&mut self, name: Name, lie: Lie, view: Vec3) -> usize {
+        let eye = stand(view, name);
+        let d = match self.draped.entry(name) {
             Entry::Occupied(d) if d.get().whole.serves(&lie, eye) => d.into_mut(),
             mut d => {
                 // An eye that outran the draping waits for the rest of it.
@@ -320,7 +307,7 @@ impl Shell {
                 let mut whole = next.unwrap_or_else(|| Draping::new(lie.clone(), eye));
                 whole.go_on(&mut usize::MAX.clone());
                 d.insert_entry(Draped {
-                    whole,
+                    whole: Arc::new(whole),
                     next: None,
                     reach: f32::INFINITY,
                     used: true,
@@ -340,11 +327,11 @@ impl Shell {
             if next.go_on(&mut work) {
                 // (There may be less room by now than it was begun with.)
                 let next = d.next.take().filter(|next| next.serves(&lie, eye));
-                d.whole = next.unwrap_or_else(|| {
+                d.whole = Arc::new(next.unwrap_or_else(|| {
                     let mut whole = Draping::new(lie, eye);
                     whole.go_on(&mut usize::MAX.clone());
                     whole
-                });
+                }));
             }
             self.beds.waiting |= d.whole.eye != eye;
             self.work = work / hurry;
@@ -355,27 +342,6 @@ impl Shell {
         d.reach = reach;
         self.beds.waiting |= reach < d.whole.radius;
         d.whole.points.len()
-    }
-
-    /// Lays what instance `k` was draped with on it.
-    fn cover(&mut self, k: usize, prev: glam::Mat4) {
-        let Draped {
-            whole: d, reach, ..
-        } = &self.draped[&k];
-        let first = self.points.len() as u32;
-        self.points.extend_from_slice(&d.points);
-        if *reach < d.radius {
-            for p in &mut self.points[first as usize..] {
-                p[1][3] = *reach;
-            }
-        }
-        if prev != glam::Mat4::IDENTITY {
-            for p in &mut self.points[first as usize..] {
-                let was = prev.transform_point3(Vec3::from_slice(&p[2]));
-                p[2][..3].copy_from_slice(&was.to_array());
-            }
-        }
-        self.indices.extend(d.indices.iter().map(|i| first + i));
     }
 }
 
