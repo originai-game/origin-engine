@@ -102,6 +102,15 @@ impl Renderer {
         };
         // One that left something out is not kept for the next probe.
         let whole = self.sky.sky_look_pipeline.cell().poll().is_some();
+        // A capture holds its light as it is, but for what undoes the meter: a
+        // flame or a lit pane is as bright in it, next to the walls, as in the
+        // picture, by night too.
+        if let Some((buffer, stride)) = &self.probes.uniforms {
+            let row = std::mem::offset_of!(crate::frame::FrameUniform, exposure) as u64;
+            for face in 0..6 * probe_frame.due.len() as u64 {
+                (self.post.exposure.pre).encode_weight(encoder, buffer, face * stride + row);
+            }
+        }
         for (d, &(slot, _)) in probe_frame.due.iter().enumerate() {
             let s = &self.probes.slots[slot];
             let faces = probe_frame.faces[d].clone();

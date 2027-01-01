@@ -152,7 +152,7 @@ impl Renderer {
         self.post
             .exposure
             .pre
-            .encode_before(encoder, &self.lights.frame_buffer, frame_row);
+            .encode_weight(encoder, &self.lights.frame_buffer, frame_row);
         if exposure_prepared {
             prepare_exposure(encoder);
         }

@@ -59,6 +59,8 @@ pub(crate) struct PreExposure {
     /// Whether the frame before left its exposure to this one; `None` under
     /// a manual exposure, which undoes no meter.
     follows: Cell<Option<bool>>,
+    /// Whether the frame whose uniform is written has its scale.
+    encoded: Cell<bool>,
 }
 
 impl PreExposure {
@@ -146,6 +148,7 @@ impl PreExposure {
             pipeline,
             manual: Cell::new(None),
             follows: Cell::new(None),
+            encoded: Cell::new(false),
         }
     }
 
@@ -179,6 +182,7 @@ impl PreExposure {
         adapted: bool,
         background_luma: f32,
     ) {
+        self.encoded.set(false);
         self.follows
             .set(matches!(exposure, crate::Exposure::Auto { .. }).then_some(adapted));
         let u = match exposure {
@@ -207,14 +211,18 @@ impl PreExposure {
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
     }
 
-    /// Copies what the frame before scaled a light of no exposure weight by
-    /// into the exposure row at `at` of the frame uniform `buffer`, for the
-    /// passes that light by it before [`Self::encode`] has this frame's: the
-    /// probes' trace and the incident meter (frame.wgsl `local_falloff`).
-    /// 0, no such light, on a first frame; the row's own 1 under a manual
-    /// exposure.
-    pub fn encode_before(&self, encoder: &mut crate::Encoder, buffer: &wgpu::Buffer, at: u64) {
-        match self.follows.get() {
+    /// Copies what a light of no exposure weight is scaled by into the
+    /// exposure row at `at` of the frame uniform `buffer`, which keeps its own
+    /// scale: this frame's once [`Self::encode`] has it, else the frame
+    /// before's, for the passes that light by it earlier: the probes' trace and
+    /// the incident meter (frame.wgsl `local_falloff`). 0, no such light,
+    /// before that on a first frame; the row's own 1 under a manual exposure.
+    pub fn encode_weight(&self, encoder: &mut crate::Encoder, buffer: &wgpu::Buffer, at: u64) {
+        match self
+            .follows
+            .get()
+            .map(|follows| follows || self.encoded.get())
+        {
             Some(true) => encoder.copy_buffer_to_buffer(&self.staging, 12, buffer, at + 12, 4),
             Some(false) => encoder.clear_buffer(buffer, at + 12, Some(4)),
             None => {}
@@ -241,6 +249,7 @@ impl PreExposure {
             Some(self.pipeline.wait()),
             &self.groups[slot],
         );
+        self.encoded.set(true);
         // Through a buffer of its own: a texel copied straight to an
         // offset that is not a multiple of 256 lands elsewhere on Metal.
         encoder.copy_texture_to_buffer(
