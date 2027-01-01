@@ -265,7 +265,7 @@ pub struct RenderOptions {
     pub output: DisplayOutput,
     /// HDR reference white; 0 means 203 nits. Clamped to 80..1000. On Apple EDR and web, absolute display nits are unavailable: white follows OS SDR white and peakNits/paperWhiteNits sets relative headroom. On DXGI/Vulkan scRGB this sets absolute paper white. Read once at renderer creation.
     pub paperWhiteNits: f32,
-    /// HDR target peak; 0 means 1000 nits. Clamped to 80..10000 and at least paperWhiteNits; the tone curves end at peakNits / paperWhiteNits over SDR white, no further than the headroom the display reports (Apple EDR, Windows). Read once at renderer creation.
+    /// HDR target peak. Clamped to 80..10000 and at least paperWhiteNits; the tone curves end at peakNits / paperWhiteNits over SDR white, no further than the headroom the display reports (Apple EDR, Windows). 0 means 1000 nits where the display reports its headroom; where it reports none (the web, Linux) the curves then end at 2 times SDR white, and a peakNits of your own takes them further. Read once at renderer creation.
     pub peakNits: f32,
     #[og::group("Shadows and reflections")]
     /// The side of each of the directional light's cascade maps (RenderSettings.shadowCascades of them), in texels.
