@@ -329,7 +329,7 @@ pub struct Garment {
     #[og::min(0)]
     #[og::tunable]
     pub stiffness: f32,
-    /// XPBD bending stiffness (0: off). Gameplay solves dihedral angles; visual approximates bending with distances across shared edges.
+    /// XPBD bending stiffness (0: off), as distances across shared edges.
     #[og::default(0.1)]
     #[og::min(0)]
     #[og::tunable]

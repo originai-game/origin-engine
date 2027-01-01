@@ -294,3 +294,48 @@ fn a_garment_drives_a_body_no_faster_than_it_falls() {
     let pushed = -support::velocity(&w, plate).linear.y;
     assert!(pushed > 1.0, "it was struck: {pushed}");
 }
+
+/// A skirt on a body that drops and stands up again: with one pass a step
+/// the links alone let it run out to several times its length.
+#[test]
+fn free_cloth_hangs_no_longer_than_it_is_however_few_the_passes() {
+    let (mut w, p) = world(Physics::default());
+    let (mut rig, rest) = cape();
+    let top = rest.iter().fold(f32::MIN, |m, p| m.max(p.y));
+    for (f, p) in rig.freedom.iter_mut().zip(&rest) {
+        *f = if p.y > top - 0.05 { 0.0 } else { 1.0 };
+    }
+    let e = w
+        .spawn((Garment {
+            pin_top: 0.0,
+            max_distance: 5.0,
+            iterations: 1,
+            substeps: 4,
+            ..Default::default()
+        },))
+        .unwrap();
+    p.set_garment_rig(e, 1, rig).unwrap();
+    for tick in 0..240u64 {
+        let down = 0.5 - 0.5 * og_core::math::cos(tick as f32 * 0.1);
+        let by = Vec3::new(0.0, -0.6 * down, 0.0);
+        p.set_garment_pose(
+            e,
+            GarmentPose {
+                targets: rest.iter().map(|p| *p + by).collect(),
+                normals: vec![Vec3::NEG_Z; rest.len()],
+                scale: 1.0,
+                capsules: vec![],
+            },
+        );
+        w.step().unwrap();
+        let now = p.garment_points(e).unwrap().points;
+        for (k, (now, rest)) in now.iter().zip(&rest).enumerate() {
+            let held = (rest.with_y(top) + by).distance(*now);
+            let long = top - rest.y;
+            assert!(
+                held < long * 1.02 + 0.005,
+                "point {k}: {held} m from its {long} m"
+            );
+        }
+    }
+}

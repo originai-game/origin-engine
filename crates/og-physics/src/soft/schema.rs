@@ -122,7 +122,7 @@ impl Default for SoftBody {
 /// stays within `maxDistance` of where its skin puts it (scaled by its
 /// vertex colour's red times its alpha; 0 and points within `pinTop` of the
 /// top stay on the skin), with spherical backstops, skeleton capsules and
-/// compliant stretch and dihedral bending. Solid contacts transfer momentum. The
+/// compliant stretch and bending. Solid contacts transfer momentum. The
 /// runtime hands the skinned pose to [`crate::PhysicsSystem::set_garment_pose`]
 /// before each step; its points are world state (the og.physics block's
 /// trailer).

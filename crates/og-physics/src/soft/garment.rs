@@ -1,7 +1,7 @@
 //! Skinned XPBD garments, in world space. A host supplies targets, normals
 //! and tapered body capsules from its skeleton before the physics tick.
 use crate::schema::Garment;
-use crate::xpbd::{self, Bend, Solids};
+use crate::xpbd::{self, Solids};
 use og_core::capsule::Capsule;
 use og_core::glam::Vec3;
 use og_core::{Error, ErrorKind, Result};
@@ -56,7 +56,11 @@ pub(crate) struct GarmentState {
     capsules: Vec<Capsule>,
     reach: Vec<f32>,
     edges: Vec<(u32, u32, f32)>,
-    bends: Vec<Bend>,
+    /// The points across each shared edge, their distance at rest, and one
+    /// over the square of how far they stand off the edge.
+    bends: Vec<(u32, u32, f32, f32)>,
+    /// Per point: its nearest held point over the cloth, and how far.
+    tethers: Vec<Option<(u32, f32)>>,
     #[serde(default)]
     age: u64,
     #[serde(skip)]
@@ -90,7 +94,7 @@ impl GarmentState {
             }
         }
         let top = rig.rest.iter().fold(f32::MIN, |m, p| m.max(p.y));
-        let reach = rig
+        let reach: Vec<f32> = rig
             .rest
             .iter()
             .zip(&rig.freedom)
@@ -102,6 +106,10 @@ impl GarmentState {
                 }
             })
             .collect();
+        let length = |a: u32, b: u32| (rig.rest[b as usize] - rig.rest[a as usize]).length();
+        let edges: Vec<_> = (edges.into_iter())
+            .map(|(a, b)| (a, b, length(a, b)))
+            .collect();
         Self {
             key: (key, garment.pin_top.to_bits()),
             points: pose.targets.clone(),
@@ -109,12 +117,19 @@ impl GarmentState {
             inv_mass: og_core::math::inverse_vertex_areas(&rig.rest, &rig.triangles),
             targets: pose.targets.clone(),
             capsules: pose.capsules.clone(),
+            tethers: tethers(&reach, &edges),
             reach,
-            edges: edges
-                .into_iter()
-                .map(|(a, b)| (a, b, (rig.rest[b as usize] - rig.rest[a as usize]).length()))
+            edges,
+            bends: (xpbd::bends(&rig.rest, &rig.triangles).iter())
+                .map(|b| {
+                    let [a, b, c, d] = b.vertices;
+                    let p = |i: u32| rig.rest[i as usize];
+                    let off = |q: Vec3| {
+                        (q - og_core::math::closest_on_segment(q, p(a), p(b))).length_squared()
+                    };
+                    (c, d, length(c, d), 2.0 / (off(p(c)) + off(p(d))).max(1e-6))
+                })
                 .collect(),
-            bends: xpbd::bends(&rig.rest, &rig.triangles),
             age: 0,
             scratch: xpbd::ScratchCell::default(),
         }
@@ -274,15 +289,33 @@ impl GarmentState {
                         &mut scratch.lambda[k],
                     );
                 }
-                for (k, b) in self.bends.iter().enumerate() {
-                    xpbd::bend(
+                // A fold brings the points across an edge nearer: by distance
+                // it costs a fifth of what its angle does.
+                for (k, &(a, b, rest, lever)) in self.bends.iter().enumerate() {
+                    let (a, b) = (a as usize, b as usize);
+                    xpbd::link(
                         &mut self.points,
-                        &scratch.w,
+                        a,
                         b,
-                        g.bending,
+                        rest * scale,
+                        (scratch.w[a], scratch.w[b]),
+                        g.bending * lever / (scale * scale).max(1e-12),
                         h,
                         &mut scratch.bending[k],
                     );
+                }
+                // However few the passes, cloth hangs no longer than it is.
+                for (i, tether) in self.tethers.iter().enumerate() {
+                    if let &Some((pin, far)) = tether
+                        && scratch.w[i] > 0.0
+                    {
+                        let from = scratch.target[pin as usize];
+                        let off = self.points[i] - from;
+                        let (len, far) = (off.length(), far * scale);
+                        if len > far {
+                            self.points[i] = from + off * (far / len);
+                        }
+                    }
                 }
                 if record_contacts && g.thickness > 0. && scale > 0. {
                     xpbd::self_collide_with_scratch(
@@ -384,6 +417,35 @@ impl GarmentState {
         }
         self.capsules.clone_from(&pose.capsules);
     }
+}
+
+/// Each free point's nearest held one by way of the cloth, and how far it is.
+fn tethers(reach: &[f32], edges: &[(u32, u32, f32)]) -> Vec<Option<(u32, f32)>> {
+    let mut beside = vec![Vec::new(); reach.len()];
+    for &(a, b, length) in edges {
+        beside[a as usize].push((b, length));
+        beside[b as usize].push((a, length));
+    }
+    let mut out: Vec<Option<(u32, f32)>> = (reach.iter().enumerate())
+        .map(|(i, &r)| (r <= 0.0).then_some((i as u32, 0.0)))
+        .collect();
+    let mut open: Vec<u32> = (0..reach.len() as u32)
+        .filter(|&i| reach[i as usize] <= 0.0)
+        .collect();
+    while !open.is_empty() {
+        let mut next = BTreeSet::new();
+        for i in open {
+            let (pin, far) = out[i as usize].expect("reached");
+            for &(j, length) in &beside[i as usize] {
+                if out[j as usize].is_none_or(|(_, was)| far + length < was) {
+                    out[j as usize] = Some((pin, far + length));
+                    next.insert(j);
+                }
+            }
+        }
+        open = next.into_iter().collect();
+    }
+    out
 }
 
 pub(crate) type Job<'a> = (
