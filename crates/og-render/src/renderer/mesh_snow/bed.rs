@@ -4,6 +4,7 @@
 //! which way round ([`upright`]), and is kept while such an object is drawn. One
 //! that leans over carries it along ([`Beds::under`]).
 
+use super::laid::Name;
 use super::settle::{Bed, FULL, Settling};
 use super::top::Top;
 use super::*;
@@ -39,8 +40,8 @@ const SOON: usize = 240;
 pub(super) struct Beds {
     kept: FxHashMap<Key, Kept>,
     /// What each instance was last frame, and is in this one.
-    before: FxHashMap<usize, Key>,
-    now: FxHashMap<usize, Key>,
+    before: FxHashMap<Name, Key>,
+    now: FxHashMap<Name, Key>,
     /// The one whose snow is settling.
     settling: Option<Underway>,
     /// How much settling a frame nobody watches does.
@@ -64,7 +65,7 @@ struct Underway {
 /// An object snow may lie on.
 #[derive(Clone, Copy)]
 pub(super) struct Lying<'a> {
-    pub instance: usize,
+    pub name: Name,
     /// Its mesh, and that mesh's revision.
     pub mesh: (usize, u64),
     pub data: &'a MeshData,
@@ -187,8 +188,8 @@ impl Beds {
             return None;
         }
         let key = it.key();
-        self.now.insert(it.instance, key);
-        if let Some(was) = self.before.get(&it.instance)
+        self.now.insert(it.name, key);
+        if let Some(was) = self.before.get(&it.name)
             && *was != key
             && (was.0, was.1, was.3) == (key.0, key.1, key.3)
         {
@@ -277,7 +278,7 @@ impl Beds {
         }
         wanted.sort_by(|a, b| {
             let near = a.distance.total_cmp(&b.distance);
-            near.then(a.instance.cmp(&b.instance))
+            near.then(a.name.cmp(&b.name))
         });
         let mut keys = FxHashSet::default();
         wanted.retain(|it| keys.insert(it.key()));
@@ -417,7 +418,7 @@ mod tests {
                         _ => Mat3::from_rotation_y(k as f32),
                     };
                     let stone = Lying {
-                        instance: k,
+                        name: (k as u64, 0, 0, 0),
                         mesh: (0, 1),
                         data: &stone,
                         turn,
@@ -482,7 +483,7 @@ mod tests {
                 .map(|k| {
                     let turn = turns[k];
                     let stone = Lying {
-                        instance: k,
+                        name: (k as u64, 0, 0, 0),
                         mesh: (0, 1),
                         data: &stone,
                         turn,
