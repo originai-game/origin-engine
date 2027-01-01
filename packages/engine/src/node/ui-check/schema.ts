@@ -42,6 +42,8 @@ export interface UiElementFact {
   isVisual: boolean;
   draws: boolean;
   isTouchControl: boolean;
+  pointerOnly: boolean;
+  grows: boolean;
   hasInteractiveFeedback: boolean;
   hasTooltip: boolean;
   disabled: boolean;

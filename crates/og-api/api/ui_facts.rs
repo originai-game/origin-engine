@@ -90,6 +90,10 @@ pub struct UiElementFact {
     pub draws: bool,
     /// True when this element is a touch control zone.
     pub isTouchControl: bool,
+    /// True when its `tabIndex` is negative: a pointer's own control, which keys and a pad pass by.
+    pub pointerOnly: bool,
+    /// True when a finger reaches it 44 CSS px square at the least, however small it is drawn.
+    pub grows: bool,
     /// True when interactive hover/press visual feedback is declared.
     pub hasInteractiveFeedback: bool,
     /// True when a tooltip or description is attached.

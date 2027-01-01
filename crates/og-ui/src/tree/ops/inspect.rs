@@ -91,6 +91,14 @@ pub struct OpNode<'a> {
     pub radius: [f32; 4],
     /// It draws something itself: a ground, a text, a picture, a line.
     pub draws: bool,
+    /// A thumb's own control (a stick, a pad, a touch button, a look or
+    /// cancel zone), which feeds an input action.
+    pub touch: bool,
+    /// Its `tabIndex` is negative: a pointer's own, which the keys pass by.
+    pub pointer_only: bool,
+    /// It answers a press or a drag, so a finger reaches it [`og_ui_model::TOUCH_TARGET`]
+    /// square at the least, however small it is drawn.
+    pub grows: bool,
     /// Its place in the order the tree is painted in: a higher one is on top.
     pub rank: usize,
 }
@@ -294,6 +302,9 @@ impl Tree {
                         b.h,
                     ),
                     draws: self.draws(e),
+                    touch: self.input.zone_els.contains(&(e as u32)),
+                    pointer_only: self.sem.get(el.node).tab_index.is_some_and(|t| t < 0),
+                    grows: self.grows(e) || self.input.zone_els.contains(&(e as u32)),
                     rank: ranks[e],
                 })
             })

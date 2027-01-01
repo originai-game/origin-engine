@@ -274,8 +274,6 @@ pub fn ui_facts(engine: u32, params: &UiFactsParams) -> Result<UiFacts, String> 
                     .collect()
             })
             .unwrap_or_default();
-        let is_touch_control =
-            e.kind == "touch-zone" || class.split_whitespace().any(|t| t == "touch-control");
         let focusable =
             focus_set.contains(e.path.as_str()) || e.states.iter().any(|st| st == "focused");
         let focused = e.states.iter().any(|st| st == "focused");
@@ -346,7 +344,9 @@ pub fn ui_facts(engine: u32, params: &UiFactsParams) -> Result<UiFacts, String> 
                     &e.kind, &e.text, class, style_str, has_frame, e.opaque,
                 ),
                 draws: !e.detail.contains_key("draws"),
-                is_touch_control,
+                is_touch_control: e.detail.contains_key("touchControl"),
+                pointer_only: e.detail.contains_key("pointerOnly"),
+                grows: e.detail.contains_key("grows"),
                 has_interactive_feedback: has_interactive_classes(class, press),
                 has_tooltip: !e.name.is_empty() && e.name != e.text,
                 disabled: e.disabled,

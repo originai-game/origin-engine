@@ -26,7 +26,6 @@ export interface UiElementDump {
   modal?: boolean;
   modalDepth?: number;
   isVisual?: boolean;
-  isTouchControl?: boolean;
   hasInteractiveFeedback?: boolean;
   hasTooltip?: boolean;
   focusable?: boolean;

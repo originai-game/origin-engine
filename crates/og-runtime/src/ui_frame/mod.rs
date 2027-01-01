@@ -101,6 +101,8 @@ pub struct UiElementFact {
     pub is_visual: bool,
     pub draws: bool,
     pub is_touch_control: bool,
+    pub pointer_only: bool,
+    pub grows: bool,
     pub has_interactive_feedback: bool,
     pub has_tooltip: bool,
     pub disabled: bool,

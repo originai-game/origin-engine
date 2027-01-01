@@ -395,8 +395,15 @@ impl Ui {
                         if !presence.is_empty() {
                             d.insert("presence".into(), json!(presence));
                         }
-                        if n.modal {
-                            d.insert("modal".into(), json!(true));
+                        for (key, on) in [
+                            ("modal", n.modal),
+                            ("touchControl", n.touch),
+                            ("pointerOnly", n.pointer_only),
+                            ("grows", n.grows),
+                        ] {
+                            if on {
+                                d.insert(key.into(), json!(true));
+                            }
                         }
                         if !n.opening.is_empty() {
                             d.insert("opening".into(), json!(n.opening));

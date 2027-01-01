@@ -64,6 +64,9 @@ const INTERACTIVE = new Set([
   "menuitem",
 ]);
 
+/** The least a finger reaches of a control, across (og-ui's `TOUCH_TARGET`). */
+const TOUCH_TARGET = 44;
+
 /** Composite widgets focused as one stop that move an internal cursor. */
 const COMPOSITES = new Set(["listbox", "grid", "tree", "radiogroup", "spinbutton"]);
 
@@ -157,8 +160,7 @@ export function normalizeToUiFacts(frame: UiFacts | UiFrameSnapshot): UiFacts {
           /\b(bg-|border|ring|shadow|nine-|material-)/.test(cls) ||
           /background|border/.test(style),
       );
-    const isTouchControl =
-      e.isTouchControl ?? (tag === "touch-zone" || cls.split(/\s+/).includes("touch-control"));
+    const isTouchControl = e.detail?.touchControl === true;
     const focusable = e.focusable ?? (focusSet.has(path) || (e.states?.includes("focused") ?? false));
     const hasInteractiveFeedback =
       e.hasInteractiveFeedback ??
@@ -201,6 +203,8 @@ export function normalizeToUiFacts(frame: UiFacts | UiFrameSnapshot): UiFacts {
       isVisual,
       draws: e.detail?.draws !== false,
       isTouchControl,
+      pointerOnly: e.detail?.pointerOnly === true,
+      grows: e.detail?.grows === true,
       hasInteractiveFeedback,
       hasTooltip,
       disabled: Boolean(e.disabled),
@@ -572,7 +576,7 @@ export function checkUiFacts(facts: UiFacts, cell: UiCell, opts: CheckOptions = 
       continue;
     }
     const el = byPath.get(n.path);
-    if (el && (el.modalDepth < topModalDepth || el.isTouchControl)) continue;
+    if (el && (el.modalDepth < topModalDepth || el.isTouchControl || el.pointerOnly)) continue;
     if (composites.some((c) => c !== n.path && within(n.path, c))) continue;
     add("focus-reach", {
       paths: [n.path],
@@ -660,12 +664,15 @@ export function measureUiFacts(facts: UiFacts, cell: UiCell, opts: MeasureOption
   if (v.coarsePointer) {
     for (const el of facts.elements) {
       if (!INTERACTIVE.has(el.role) || el.disabled || el.clipped) continue;
+      // What a finger reaches, which for a small button is more than what is drawn.
+      const [w, h] = [el.rect[2], el.rect[3]].map((v) => (el.grows ? Math.max(v, TOUCH_TARGET) : v)) as [number, number];
+      const drawn = `${r1(el.rect[2])}×${r1(el.rect[3])}`;
       add("touch-target", {
         paths: [el.path],
         rect: el.rect,
-        value: r1(Math.min(el.rect[2], el.rect[3])),
+        value: r1(Math.min(w, h)),
         unit: "CSS px",
-        detail: `${r1(el.rect[2])}×${r1(el.rect[3])} CSS px`,
+        detail: w === el.rect[2] && h === el.rect[3] ? `${drawn} CSS px` : `${r1(w)}×${r1(h)} CSS px, drawn ${drawn}`,
         prop: `${el.path}: min-w / min-h / padding`,
       });
     }
