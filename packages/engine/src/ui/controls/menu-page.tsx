@@ -132,7 +132,9 @@ export function MenuPage(props: MenuPageProps): UiChild {
   const world = useWorld();
   const viewport = useViewport();
   const narrow = () => viewport().width < 900;
-  const compact = () => narrow() || viewport().height < 550;
+  // A phone held sideways has no height to spare: the description goes beside Back.
+  const low = () => viewport().height < 550;
+  const compact = () => narrow() || low();
   const internal = createSignal(untrack(() => props.section ?? props.defaultSection ?? props.sections?.[0]?.value ?? ""));
   const section = () => props.section ?? internal();
   const told = createSignal<{ row: Parameters<MenuPageCtx["describe"]>[0] } | null>(null);
@@ -171,6 +173,7 @@ export function MenuPage(props: MenuPageProps): UiChild {
     const status = typeof props.status === "function" ? props.status() : props.status;
     const aside = typeof props.aside === "function" ? props.aside() : props.aside;
     const hasAside = aside !== undefined && aside !== null && aside !== false;
+    const noteInFooter = () => narrow() && low() && !hasAside;
     return (
       <View
         modal={overlay() || undefined}
@@ -225,11 +228,11 @@ export function MenuPage(props: MenuPageProps): UiChild {
                 {rows()}
               </Scroll>
             ))}
-            <View class={`${narrow() ? "flex-none" : "flex-1 min-w-0 max-w-sm pt-2"} flex-col gap-y-3`}>
+            <View class={`${noteInFooter() ? "hidden" : narrow() ? "flex-none" : "flex-1 min-w-0 max-w-sm pt-2"} flex-col gap-y-3`}>
               <Show
                 when={hasAside}
                 fallback={
-                  <Show when={note()}>
+                  <Show when={!noteInFooter() && note()}>
                     <View class="flex-col gap-y-2.5">
                       <Show when={!narrow()}>
                         <Text class={look().piece("note-title")}>{note()?.label}</Text>
@@ -243,7 +246,10 @@ export function MenuPage(props: MenuPageProps): UiChild {
               </Show>
             </View>
           </View>
-          <View class="flex-none flex-row items-center justify-end gap-x-5 pt-3 min-h-9">
+          <View class={`flex-none flex-row items-center justify-end gap-x-5 min-h-9 ${low() ? "pt-2" : "pt-3"}`}>
+            <Show when={noteInFooter() && note()}>
+              <Text live="polite" class={`flex-1 min-w-0 ${look().piece("note")}`}>{note()?.text}</Text>
+            </Show>
             <Show when={props.hints && props.hints.length > 0}>
               <KeyHints hints={props.hints!} part="page-hints" />
             </Show>
@@ -338,7 +344,8 @@ export interface SettingRowProps {
 /**
  * One row of a settings list: its name at the start, its control at the end,
  * lit while the focus is in it. On a `MenuPage` its
- * description shows in the side column while it has the focus or the pointer.
+ * description shows in the side column while it has the focus or the pointer;
+ * on a phone under the rows, and held sideways beside Back.
  *
  * ```tsx
  * <SettingRow label={t("settings.reducedMotion")} description={t("settings.reducedMotion.about")}>

@@ -490,6 +490,10 @@ pub struct Input {
     /// The field whose text was last scrolled to its caret.
     caret_scrolled: Option<u32>,
     pub(super) focus: u32,
+    /// The `focusCursor` row the focus is in, and where it was in its
+    /// scroller when a frame last looked: its top and height in what scrolls,
+    /// and the height shown ([`Tree::keep_row`]).
+    row_kept: Option<(u32, [f32; 3])>,
     pub(super) modality: Modality,
     /// The open modals, innermost last, each with the focus it returns.
     pub(super) modals: Vec<(u32, u32)>,
@@ -1056,14 +1060,16 @@ impl Tree {
     }
 
     /// Whether `e` is, or is inside, a `focusCursor` element.
-    fn behind_cursor(&self, mut e: u32) -> bool {
-        while e != NONE {
-            if self.input.per(e).is_some_and(|p| p.cursor) {
-                return true;
-            }
+    fn behind_cursor(&self, e: u32) -> bool {
+        self.cursor_row(e) != NONE
+    }
+
+    /// The `focusCursor` element `e` is, or is inside; NONE outside any.
+    fn cursor_row(&self, mut e: u32) -> u32 {
+        while e != NONE && !self.input.per(e).is_some_and(|p| p.cursor) {
             e = self.els[e as usize].parent;
         }
-        false
+        e
     }
 
     /// Sets (or clears) interaction state `bit` on op element `e`, and

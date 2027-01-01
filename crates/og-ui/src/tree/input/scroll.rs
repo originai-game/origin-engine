@@ -508,6 +508,69 @@ impl Tree {
         }
     }
 
+    /// Keeps the `focusCursor` row in use whole in its scroller: when a finger
+    /// takes one that is partly out of view, and when it grows, moves, or its
+    /// scroller shrinks (larger text, a longer description under the list).
+    /// Otherwise it stays where the player scrolled it.
+    pub(in crate::tree) fn keep_row(&mut self) {
+        // A press ends on what it began on: nothing moves under it.
+        if self.input.held.is_some() {
+            return;
+        }
+        let row = self.cursor_row(self.input.focus);
+        let at = (row != NONE).then(|| self.place_in_scroller(row)).flatten();
+        let now = at.map(|(_, place)| (row, place));
+        let was = std::mem::replace(&mut self.input.row_kept, now);
+        let panning = matches!(&self.input.finger, Some(f) if matches!(f.mode, Touch::Pan { .. }));
+        let Some((s, place)) = at.filter(|_| was != now && !panning) else {
+            return;
+        };
+        let scroll = self.scroll_at(s, false);
+        let before = match was {
+            Some((r, place)) if r == row => place,
+            // The keys have brought theirs into view, and a mouse that only
+            // passes over the rows scrolls none of them.
+            _ if !self.input.touch => return,
+            _ => place,
+        };
+        let shows = |[y, h, view]: [f32; 3]| y + h > scroll && y < scroll + view;
+        if !shows(before) {
+            return;
+        }
+        // Of a row taller than the list, the control itself.
+        let [y, h, view] = match self.place_in_scroller(self.input.focus) {
+            Some((of, control)) if of == s && place[1] > place[2] => control,
+            _ => place,
+        };
+        if y >= scroll && y + h <= scroll + view {
+            return;
+        }
+        let pad = ((view - h) / 2.0).clamp(0.0, 8.0);
+        let to = if y < scroll {
+            y - pad
+        } else {
+            (y + h + pad - view).min(y)
+        };
+        self.scroll_to(s, false, to);
+    }
+
+    /// The scroller around `e`, and `e`'s top and height in what it scrolls
+    /// down and the height it shows, as last laid out.
+    fn place_in_scroller(&self, e: u32) -> Option<(u32, [f32; 3])> {
+        let own = self.arena.box_of(self.els[e as usize].node);
+        let (mut y, mut s) = (own.y, self.els[e as usize].arena_parent);
+        while s != NONE {
+            let b = self.arena.box_of(self.els[s as usize].node);
+            if self.scroll_axes(s)[1] {
+                let [_, top, _, bottom] = b.inset;
+                return Some((s, [y - top, own.h, (b.h - top - bottom).max(0.0)]));
+            }
+            y += b.y;
+            s = self.els[s as usize].arena_parent;
+        }
+        None
+    }
+
     /// Scrolls the scrollers around op element `e` so its box shows, as
     /// focus moved by the keys does (CSS's `scrollIntoView` nearest).
     pub(super) fn reveal(&mut self, e: u32) {

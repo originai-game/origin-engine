@@ -1246,6 +1246,7 @@ impl Tree {
         {
             self.clamp_scrolls();
         }
+        self.keep_row();
         let (w, h) = self.size;
         // A box that moved slides there when it transitions its layout.
         let arena = &self.arena;

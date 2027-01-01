@@ -410,6 +410,72 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
 }
 
 #[test]
+fn the_row_in_use_stays_whole_in_its_list_and_others_stay_where_they_were_scrolled() {
+    let (mut fonts, mut atlas, icons) = (face(), Atlas::default(), IconAtlas::default());
+    // A list 100 high of four rows 40 high, a slider in each, and under it
+    // what describes the row.
+    let mut tree = pack_tree();
+    tree.set_device(true, false);
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "flex-col w-[300px] h-[140px]");
+    b.create(2, UiHostTag::Scroll);
+    b.class(2, "flex-1 min-h-0");
+    b.create(3, UiHostTag::View);
+    b.class(3, "flex-none h-[40px]");
+    for row in [10, 20, 30, 40] {
+        b.create(row, UiHostTag::View);
+        b.class(row, "flex-none h-[40px]");
+        b.prop(row, "focusCursor", "true");
+        b.create(row + 1, UiHostTag::View);
+        b.class(row + 1, "w-full h-full");
+        b.prop(row + 1, "tabIndex", "0");
+        b.listen(row + 1, UiEventKind::PointerDown);
+        b.insert(row, row + 1);
+        b.insert(2, row);
+    }
+    for (parent, child) in [(1, 2), (1, 3), (0, 1)] {
+        b.insert(parent, child);
+    }
+    tree.apply(b.ops()).unwrap();
+    let mut frame = |tree: &mut Tree, class: &[(u32, &str)]| {
+        let mut b = Batch::default();
+        for &(id, class) in class {
+            b.class(id, class);
+        }
+        tree.apply(b.ops()).unwrap();
+        tree.present(&mut fonts, &mut atlas, &icons);
+    };
+    let row = |tree: &Tree, id: u32| {
+        let ops = tree.dump_ops();
+        let [_, y0, _, y1] = ops.iter().find(|n| n.id == id).unwrap().bounds;
+        [y0, y1].map(f32::round)
+    };
+    frame(&mut tree, &[]);
+    assert_eq!(row(&tree, 30), [80.0, 120.0], "half of it shows");
+    // A finger takes it: it comes into view.
+    tree.pointer(100.0, 90.0, true, false);
+    frame(&mut tree, &[]);
+    assert_eq!(tree.focused_id(), Some(31));
+    assert_eq!(row(&tree, 30), [52.0, 92.0]);
+    // The description grows by a line, then the rows before it do.
+    frame(&mut tree, &[(3, "flex-none h-[70px]")]);
+    assert_eq!(row(&tree, 30), [22.0, 62.0]);
+    let tall = "flex-none h-[60px]";
+    frame(&mut tree, &[(10, tall), (20, tall), (30, tall)]);
+    assert_eq!(row(&tree, 30), [5.0, 65.0]);
+    tree.pointer(100.0, 30.0, false, true);
+    // Scrolled half away by the player it stays there, whatever else moves.
+    tree.wheel(100.0, 30.0, 0.0, 35.0);
+    frame(&mut tree, &[(40, tall)]);
+    assert_eq!(row(&tree, 30), [-30.0, 30.0]);
+    // Out of sight, it is not brought back.
+    tree.wheel(100.0, 30.0, 0.0, -200.0);
+    frame(&mut tree, &[(3, "flex-none h-[40px]")]);
+    assert_eq!(row(&tree, 10), [0.0, 60.0]);
+}
+
+#[test]
 fn a_page_of_rows_focuses_its_first_row_and_a_cursor_row_rings_nothing_in_it() {
     // A menu page's list asks for the focus (`autofocus`) and takes none
     // itself: its first stop gets it. Each row is the focus's cursor
