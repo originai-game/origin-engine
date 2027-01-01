@@ -12,6 +12,7 @@ use og_core::glam::Vec3;
 
 #[test]
 #[ignore = "a measurement: needs RIVER_BEDS"]
+#[allow(clippy::disallowed_methods)] // Only the benchmark reads the clock, never the solver.
 fn all_rivers() {
     let mut rivers = Vec::new();
     let mut names: Vec<_> =
@@ -64,17 +65,31 @@ fn all_rivers() {
         assert_eq!(missed.get(), 0, "{path:?}");
         rivers.push(river);
     }
-    let mut times = Vec::new();
-    for tick in 0..7200 {
-        let t = std::time::Instant::now();
-        for r in &mut rivers {
-            r.advance(1. / 60.);
+    let advance = |r: &mut River| r.advance(1. / 60.);
+    let parallel = |rs: &mut [River]| og_lanes::for_each_mut(og_lanes::Site::Water, rs, 1, advance);
+    for _ in 0..3600 {
+        parallel(&mut rivers);
+    }
+    let mut original = rivers.clone();
+    let mut times = [Vec::new(), Vec::new()];
+    for tick in 0..3600 {
+        for schedule in [tick % 2, 1 - tick % 2] {
+            let t = std::time::Instant::now();
+            if schedule == 0 {
+                parallel(&mut rivers);
+            } else {
+                original.iter_mut().for_each(advance);
+            }
+            times[schedule].push(t.elapsed().as_secs_f64() * 1e3);
         }
-        if tick >= 3600 {
-            times.push(t.elapsed().as_secs_f64() * 1e3);
+        if tick % 60 == 59 {
+            assert!(
+                original == rivers,
+                "schedules diverged at tick {}",
+                tick + 3601
+            );
         }
     }
-    times.sort_by(f64::total_cmp);
     let high = rivers
         .iter()
         .flat_map(|r| &r.channels)
@@ -86,14 +101,23 @@ fn all_rivers() {
         })
         .fold(0., f32::max);
     eprintln!(
-        "ALL {} rivers, {} cells, made in {made:.0} ms (with lookups), highest {high:.2} m over a reach's start: median {:.3} ms, p95 {:.3} ms a tick",
+        "ALL {} rivers, {} cells, made in {made:.0} ms (with lookups), highest {high:.2} m over a reach's start, {} workers",
         rivers.len(),
         rivers
             .iter()
             .flat_map(|r| &r.channels)
             .map(|c| c.grid.cells.len())
             .sum::<usize>(),
-        times[1800],
-        times[3420]
+        og_lanes::threads()
     );
+    for (name, mut samples) in ["runtime schedule", "original schedule"]
+        .into_iter()
+        .zip(times)
+    {
+        samples.sort_by(f64::total_cmp);
+        eprintln!(
+            "advance only, {name}: median {:.3} ms, p95 {:.3} ms a tick",
+            samples[1800], samples[3420]
+        );
+    }
 }
