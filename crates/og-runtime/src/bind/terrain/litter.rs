@@ -20,6 +20,12 @@ const CARD: f32 = 0.3;
 const CARDS: f32 = 64.0;
 /// What part of a card its leaves cover.
 const COVERED: f32 = 0.62;
+/// Under a stylised look petals lie in even patches, of cards so wide (m), so
+/// many on a square metre where they lie thickest, half of them of a few petals
+/// apart, and a petal is drawn so much larger than it is.
+const PATCH: f32 = 0.5;
+const PATCHES: f32 = 16.0;
+const BOLD: f32 = 2.0;
 /// How many petals fall for a leaf that does, how heavy one is for its face
 /// against a leaf and how much light it lets through.
 const PETALS: [f32; 3] = [40.0, 0.2, 0.6];
@@ -34,7 +40,8 @@ const LEACHED: Vec3 = Vec3::new(0.135, 0.1, 0.07);
 /// The pictures of what each of the world's `sheds` dropped.
 #[derive(Default)]
 pub(crate) struct Litter {
-    pictures: Vec<TextureHandle>,
+    /// Each with whether it was drawn for a stylised look.
+    pictures: Vec<(TextureHandle, bool)>,
     /// A leaf of each.
     leaves: Vec<MeshHandle>,
 }
@@ -176,6 +183,7 @@ fn cards(s: &LeafSeason) -> [Herbs; 2] {
         // They lie at three quarters of their width and two thirds of a box.
         leaves: (COVERED / (0.5 * long * wide)).clamp(8.0, 160.0) as u32,
         fallen: true,
+        drawn: false,
         length: f64::from(long),
         width: f64::from(wide / long),
         droop: 0.0,
@@ -197,10 +205,29 @@ fn cards(s: &LeafSeason) -> [Herbs; 2] {
     ]
 }
 
+/// Petals as a drawn look strews them: heaps that close into one patch, and a
+/// few apart, all of one colour.
+fn patches(s: &LeafSeason) -> [Herbs; 2] {
+    let [single, _] = cards(s);
+    let apart = Herbs {
+        drawn: true,
+        stems: 0,
+        leaves: 6,
+        length: f64::from(BOLD * s.litter.size[0] / PATCH),
+        ..single
+    };
+    let heap = Herbs {
+        leaves: 90,
+        length: 0.2,
+        ..apart
+    };
+    [heap, apart]
+}
+
 /// Strews over each of `terrains` what the trees that stand have shed.
 pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
     rs.scene.world.leaf_falls.clear();
-    // A stylised look draws no litter, but lets petals fall.
+    // A stylised look strews no leaves, but petals.
     let stylised = rs.scene.look.stylise.is_active();
     let calendar = rs.scene.atmosphere.leaves;
     let still = |mesh: MeshHandle| LeafFall {
@@ -233,10 +260,8 @@ pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
         let at = match held {
             Some(at) => at,
             None if rs.scene.world.sheds.len() < SPECIES => {
-                let [strewn] = pictures(&mut rs.scene, [&cards(&season)], || {
-                    crate::present::extract::waiting(&mut rs.backend);
-                });
-                rs.terrain.litter.pictures.push(strewn);
+                let strewn = strewn(rs, &season, stylised);
+                rs.terrain.litter.pictures.push((strewn, stylised));
                 let leaf = rs.scene.add_mesh(leaf(&season));
                 rs.terrain.litter.leaves.push(leaf);
                 rs.scene.world.leaf_falls.push(still(leaf));
@@ -260,22 +285,36 @@ pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
             translucency,
             ..rs.scene.world.leaf_falls[at]
         };
-        if share <= 0.0 || stylised {
+        if share <= 0.0 {
             continue;
         }
+        let (mut picture, drawn_so) = rs.terrain.litter.pictures[at];
+        if drawn_so != stylised {
+            rs.scene.remove_texture(picture);
+            picture = strewn(rs, &season, stylised);
+            rs.terrain.litter.pictures[at] = (picture, stylised);
+        }
+        // Drawn, they lie flat in patches apart, of a fuller colour than in
+        // the air: against the ground a pale one is snow.
+        let (color, [card, cards, lean, drift, gaps]) = if stylised {
+            let full = color * color / color.max_element().max(1e-3);
+            (full, [PATCH, PATCHES, 40.0, 3.0, 0.5])
+        } else {
+            (color, [CARD, CARDS, 5.0, 1.7, 0.4])
+        };
         let grass = Grass {
             layers: 0,
             fallen: Some(at as u32),
             undergrowth: true,
-            density: CARDS * share * season.litter.amount,
-            height: CARD,
+            density: cards * share * season.litter.amount,
+            height: card,
             height_variation: 0.35,
-            width: CARD,
+            width: card,
             curve: 0.0,
-            lean: 5.0,
+            lean,
             // In drifts, with gaps between them.
-            noise_scale: 1.7,
-            noise_threshold: 0.4,
+            noise_scale: drift,
+            noise_threshold: gaps,
             clump_lean: 0.0,
             sway: 0.0,
             flutter: 0.0,
@@ -285,7 +324,7 @@ pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
             translucency: 0.2,
             base_color: color,
             tip_color: color,
-            texture: rs.terrain.litter.pictures.get(at).copied(),
+            texture: Some(picture),
             variants: 2 * PLANTS,
             // Off the water, thin where wheels run and off what is steep.
             water_depth: [f32::MIN, 0.0],
@@ -304,6 +343,19 @@ pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
             rs.ids.grass.push(rs.ids.terrains[terrain]);
         }
     }
+}
+
+/// The picture of what a species sheds, on cards.
+fn strewn(rs: &mut RenderState, season: &LeafSeason, stylised: bool) -> TextureHandle {
+    let herbs = if stylised {
+        patches(season)
+    } else {
+        cards(season)
+    };
+    let [strewn] = pictures(&mut rs.scene, [&herbs], || {
+        crate::present::extract::waiting(&mut rs.backend);
+    });
+    strewn
 }
 
 #[cfg(test)]

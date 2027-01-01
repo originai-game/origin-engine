@@ -551,7 +551,7 @@ impl CoverField {
             // The job's rules: the copies' in their order, then the
             // blades', which grow by the canopy every copy cover holds.
             let mut placed: Vec<usize> = (0..covers.len()).collect();
-            placed.sort_by_key(|&n| covers[n].reach == Reach::Blades);
+            placed.sort_by_key(|&n| matches!(covers[n].reach, Reach::Blades | Reach::Strewn));
             let rules: Vec<_> = placed.iter().map(|&n| covers[n].rule.clone()).collect();
             let shaded = super::edits::shaded(&rules);
             if shaded {

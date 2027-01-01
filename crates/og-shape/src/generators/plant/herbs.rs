@@ -27,6 +27,9 @@ pub struct Herbs {
     /// Leaves, and stems for twigs, that fell and lie strewn over the card,
     /// seen from above.
     pub fallen: bool,
+    /// What fell lies as it is drawn by hand: whole, all of `leaf_color`, and
+    /// heaped round the card's middle, so that many make one even shape.
+    pub drawn: bool,
     /// A leaf's length as a share of the plant's height, its width as a
     /// share of its length.
     pub length: f64,
@@ -66,7 +69,12 @@ pub fn herb_cards(d: &Herbs) -> Vec<u8> {
         leaf_mesh: None,
         ..Plant::default()
     });
-    let (side, rgba) = texture.expect("a blade has a texture");
+    let (side, mut rgba) = texture.expect("a blade has a texture");
+    if d.drawn {
+        for texel in rgba.as_chunks_mut::<4>().0 {
+            texel[..3].fill(255);
+        }
+    }
     let cut = Cut {
         side: side as usize,
         rgba: &rgba,
@@ -128,13 +136,24 @@ fn strew(d: &Herbs, rng: &mut Rng, quads: &mut Vec<Quad>) {
     let mut lay = |[long, half]: [f64; 2], uvs, [lit, up, tone]: [f64; 3], rng: &mut Rng| {
         let (sin, cos) = double::sin_cos(rng.range(0.0, double::TAU));
         let reach = 0.5 - 0.5 * long;
-        let (x, y) = (rng.range(-reach, reach), rng.range(-reach, reach) + 0.5);
+        let (x, y) = if d.drawn {
+            let (up, aside) = double::sin_cos(rng.range(0.0, double::TAU));
+            let out = reach * rng.next_f64().sqrt();
+            (out * aside, out * up + 0.5)
+        } else {
+            (rng.range(-reach, reach), rng.range(-reach, reach) + 0.5)
+        };
         let at = |along: f64, across: f64| {
             let (a, b) = (along * long, across * half);
             lies(x + a * cos - b * sin, y + a * sin + b * cos, up)
         };
         let corners = [at(-0.5, -1.0), at(-0.5, 1.0), at(0.5, 1.0), at(0.5, -1.0)];
-        quads.push((corners, uvs, [lit * rng.range(0.8, 1.0), lit], tone));
+        let near = if d.drawn {
+            lit
+        } else {
+            lit * rng.range(0.8, 1.0)
+        };
+        quads.push((corners, uvs, [near, lit], tone));
     };
     for i in 0..d.stems {
         let rib = variant_uv(i % 4, [0.5, 0.5]).map(f64::from);
@@ -146,10 +165,14 @@ fn strew(d: &Herbs, rng: &mut Rng, quads: &mut Vec<Quad>) {
         let uv = |x: f64, y: f64| variant_uv(picture, [x, y]).map(f64::from);
         let long = d.length * rng.range(0.7, 1.2);
         // Some lie on edge or curled, narrower than they are.
-        let half = 0.5 * d.width * long * rng.range(0.45, 1.0);
+        let open = if d.drawn { 1.0 } else { rng.range(0.45, 1.0) };
+        let half = 0.5 * d.width * long * open;
         let uvs = [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)];
         let up = 0.01 + 0.1 * f64::from(i) / f64::from(d.leaves);
-        let look = [rng.range(0.5, 1.0), up, rng.next_f64()];
+        let look = match d.drawn {
+            true => [1.0, up, 0.0],
+            false => [rng.range(0.5, 1.0), up, rng.next_f64()],
+        };
         lay([long, half], uvs, look, rng);
     }
 }
@@ -337,6 +360,7 @@ mod tests {
             stems: 0,
             leaves: 16,
             fallen: false,
+            drawn: false,
             length: 0.52,
             width: 0.55,
             droop: 0.6,
@@ -374,6 +398,7 @@ mod tests {
                 stems,
                 leaves: 9,
                 fallen: false,
+                drawn: false,
                 length: 0.4,
                 width: 0.6,
                 droop: 0.5,

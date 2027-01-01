@@ -164,7 +164,7 @@ pub fn chunks(g: &Grass, density: f32, distance: f32, v: &PlanView) -> Vec<Chunk
     let n = (end / layout.chunk).ceil();
     let lo = ((eye - reach) / layout.chunk).floor().max(Vec2::ZERO);
     let hi = ((eye + reach) / layout.chunk).ceil().min(n).max(Vec2::ZERO);
-    let tall = g.tallest() * (1.0 + g.lean.abs() + g.clump_lean.abs());
+    let tall = g.tallest() * (1.0 + g.lean.abs().min(1.0) + g.clump_lean.abs());
     let mut out = Vec::new();
     for cz in lo.y as u32..hi.y as u32 {
         for cx in lo.x as u32..hi.x as u32 {

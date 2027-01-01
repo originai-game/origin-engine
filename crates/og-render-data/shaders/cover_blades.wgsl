@@ -112,7 +112,7 @@ fn grass_normal(normal: vec3f, front: bool, resolved: f32, far: f32) -> vec3f {
   // authored cards at their full contrast.
   // An even sward's is the ground's already (cover_blades_vertex.wgsl).
   let up = vec3f(0.0, 1.0, 0.0);
-  if (grass.history.w > 0.5 && !grass_lies(grass.motion.w)) { return safe_normalize(normal, up); }
+  if (grass.history.w > 0.5 && (style_toon() || !grass_lies(grass.motion.w))) { return safe_normalize(normal, up); }
   let own = select(select(0.78, 1.0, grass.style.z > 0.5), 0.28, style_toon());
   let leaf = mix(0.08, own, resolved) * (1.0 - far);
   let face = safe_normalize(normal, up) * select(-1.0, 1.0, front);
@@ -385,8 +385,10 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   var transmitted = 0.0;
   let wrap_lit = made.wrap > 0.0 && dot(n, l) + made.wrap > 0.0;
   if (style_toon()) {
-    // What stands on the ground it grows from, and no blade of its own.
-    shadow = sun_visibility(p - in.local + vec3f(0.0, 0.1, 0.0), n, true);
+    // What stands on the ground it grows from, and no blade of its own:
+    // a shadow crosses what lies as it crosses the ground.
+    let foot = select(in.local - vec3f(0.0, 0.1, 0.0), vec3f(0.0), grass_lies(grass.motion.w));
+    shadow = sun_visibility(p - foot, n, true);
   } else if (n_dot_l > 0.0 || rim > 0.0 || wrap_lit) {
     // The field's own canopy over the blade; a far blade under the
     // field's mean, as the ground it stands on. So is a card wherever this

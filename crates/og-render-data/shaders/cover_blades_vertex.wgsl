@@ -333,6 +333,8 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
       from_root.y += dot(from_root.xz, slope);
       out.normal = normalize(out.normal - vec3f(slope.x, 0.0, slope.y) * out.normal.y);
       out.tangent = normalize(axis + vec3f(0.0, dot(axis.xz, slope), 0.0));
+      // Drawn, it is a mark on the ground, lit as the ground is.
+      if (grass.history.z < 0.5) { out.normal = normalize(vec3f(-slope.x, 1.0, -slope.y)); }
     } else {
       // The ground's, turned a little each blade's own way: a sward is one
       // surface, whose tones break up along their edges.

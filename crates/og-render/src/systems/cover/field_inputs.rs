@@ -15,12 +15,15 @@ pub(crate) const MAX_COVERS: usize = og_cover::gpu::MAX_RULES;
 /// The most density maps one terrain's field reads (its covers' first).
 pub(crate) const MAX_DENSITY_MAPS: usize = 4;
 
-/// What grows: blades, copies low on the ground, or a canopy over it.
+/// What grows: blades, copies low on the ground, or a canopy over it; and
+/// what a drawn look strews, as blades are and seen as copies: the ground
+/// between its cards is its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Reach {
     Blades,
     Ground,
     Canopy,
+    Strewn,
 }
 
 /// One cover as the field weighs it.
@@ -124,11 +127,16 @@ pub(crate) fn covers_of(
         // between them hidden as they thicken.
         let cover = g.density.max(0.0) * g.width.max(0.0) * g.area(scene) * g.height.max(0.0);
         let [extinction, height] = super::blades::canopy(g, scene);
+        let strewn = g.fallen.is_some() && scene.look.stylise.is_active();
         out.push(FieldCover {
-            reach: Reach::Blades,
+            reach: if strewn { Reach::Strewn } else { Reach::Blades },
             rule: g.rule(),
             color: g.base_color.lerp(g.tip_color, 0.6) * picture,
-            fill: 1.0 - (-2.0 * cover).exp(),
+            fill: if strewn {
+                cover
+            } else {
+                1.0 - (-2.0 * cover).exp()
+            },
             root_sky: (1.0 + 0.75 * extinction * height).powi(-2),
             dry: g.dry_color,
             dryness: g.dryness.clamp(0.0, 1.0),
@@ -136,7 +144,11 @@ pub(crate) fn covers_of(
             season: f32::from(u8::from(g.seasonal)),
             height: g.height,
             aspect: 0.0,
-            handoff: f32::MAX,
+            handoff: if strewn {
+                budget.undergrowth_reach(g, focal)
+            } else {
+                f32::MAX
+            },
             density_map: g.density_map,
         });
     }
@@ -260,7 +272,7 @@ impl FieldCover {
                 match self.reach {
                     Reach::Blades => 0.0,
                     Reach::Canopy => 1.0,
-                    Reach::Ground => 2.0,
+                    Reach::Ground | Reach::Strewn => 2.0,
                 },
                 self.season,
                 self.height,
