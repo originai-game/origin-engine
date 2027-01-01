@@ -173,6 +173,9 @@ fn snapshot_of(
         Some(og_cook::cook::source_schemas::project::Form::TwoD)
     );
     let mut startup = json!({"profile": if is_2d { "2d" } else { "3d" }});
+    if let Some(name) = input["name"].as_str() {
+        startup["name"] = json!(name);
+    }
     if let Some(tick) = project.input.tick {
         startup["tick"] = json!(tick);
     }
@@ -205,7 +208,22 @@ fn snapshot_of(
         .pointer("/publish/loading")
         .filter(|value| !value.is_null())
     {
-        startup["loading"] = value.clone();
+        // The component draws the cooked texture of the file the page and the
+        // window show before it.
+        // `page` is for the page alone.
+        if value.is_object() {
+            startup["loading"] = {
+                let mut look = serde_json::Map::new();
+                if let Some(image) = value["image"].as_str() {
+                    look.insert("image".into(), json!(og_cook::LOADING_IMAGE));
+                    look.insert("file".into(), json!(image));
+                }
+                if let Some(color) = value["color"].as_str() {
+                    look.insert("color".into(), json!(color));
+                }
+                serde_json::Value::Object(look)
+            };
+        }
     }
     if let Some(flow) = &project.input.flow {
         let mut value = json!({"dialogue": asset(&flow.source.id, "dialogue")?});

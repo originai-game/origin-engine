@@ -177,6 +177,7 @@ export function startWorker(game: GameToken): void {
     }
     if (data.type === "shared-host") sharedHost(engine, data.host);
     if (data.type === "shared-session") sharedSession(engine, data.request, data.grant);
+    if (data.type === "pressed") glue?.og_web_pressed(engine.id);
     if (data.type === "play") loop.play(data.on);
     if (data.type === "call") {
       try {

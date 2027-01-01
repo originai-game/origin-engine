@@ -580,6 +580,27 @@ fn camera(eng: &Engine) -> Option<glam::Vec3> {
     Some(camera.position).filter(|p| !p.is_nan())
 }
 
+/// The groups named that failed to load are read again: a failed pack is
+/// otherwise not, while it is wanted.
+pub(crate) fn retry(eng: &Engine, names: &[String]) {
+    let tick = eng.world_ref().map_or(0, |w| w.time().tick);
+    let mut a = eng.assets.borrow_mut();
+    for name in names {
+        if let Some(i) = a.stream.find(name)
+            && a.stream.groups[i].state == State::Failed
+        {
+            set_state(
+                &mut a.stream,
+                &eng.modules.stream,
+                i,
+                State::Unloaded,
+                tick,
+                "asked for again",
+            );
+        }
+    }
+}
+
 fn set_state(
     s: &mut Streams,
     events: &ModuleState,

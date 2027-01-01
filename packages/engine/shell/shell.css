@@ -4,7 +4,7 @@
 html, body {
   margin: 0;
   height: 100%;
-  background: var(--og-ink);
+  background: var(--og-ground);
   color: var(--color-fg);
   font: 14px/1.4 var(--font-sans);
   overscroll-behavior: none;
@@ -64,41 +64,22 @@ body { position: fixed; inset: 0; overflow: hidden; height: 100dvh; }
   white-space: nowrap;
 }
 #og-buffering span { font-variant-numeric: tabular-nums; opacity: 0.75; }
-#og-boot { background: var(--og-ink); color: var(--og-paper); transition: opacity 240ms var(--ease-out); }
-#og-boot[data-done] { opacity: 0; pointer-events: none; }
-/* The cover's 32 px derivative, upscaled behind the boot splash (a top-level platform page). */
-#og-backdrop { position: absolute; inset: 0; overflow: hidden; opacity: 0; transition: opacity 240ms var(--ease-out); pointer-events: none; }
-#og-backdrop[data-shown] { opacity: 0.45; }
-#og-backdrop img { width: 100%; height: 100%; object-fit: cover; filter: blur(24px) saturate(1.1); transform: scale(1.15); }
-#og-boot > :not(#og-backdrop) { position: relative; }
-.og-boot-mark { width: 72px; height: 72px; color: var(--og-paper); }
-.og-mark:not([data-motion="progress"]) :is([data-part="ghost"], [data-part="fill"]),
-.og-mark[data-motion="progress"] [data-part="arms"] { display: none; }
-.og-boot-label { min-height: 1.4em; color: var(--color-fg-muted); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
-/* The play gate is a title card's call to start, not a web page's button: the
-   game's first frame under a vignette, and the words pulsing at its foot. */
-#og-gate {
-  background: radial-gradient(ellipse at 50% 45%, rgb(20 22 27 / 0.1) 0%, rgb(20 22 27 / 0.45) 60%, rgb(20 22 27 / 0.82) 100%);
-  cursor: pointer;
-  justify-content: flex-end;
-  padding-bottom: max(12dvh, env(safe-area-inset-bottom));
-}
-#og-gate button {
-  appearance: none;
-  border: 0;
-  background: none;
-  color: var(--og-paper);
-  font: 700 clamp(15px, 2.4vmin, 24px)/1 var(--font-sans);
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 14px rgb(0 0 0 / 0.75);
-  padding: 18px 32px;
-  cursor: pointer;
-  animation: og-gate-call 1800ms ease-in-out infinite;
-}
-@keyframes og-gate-call { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-@media (prefers-reduced-motion: reduce) { #og-gate button { animation: none; } }
-#og-gate button:focus-visible { outline: 2px solid var(--og-paper); outline-offset: 3px; }
+/* Before the game can draw its loading screen: its own image and ground, and a
+   line where that screen's default has one (src/ui/loading-screen.tsx), so the
+   change from this to it is not seen. A window draws the same (og-render
+   gpu/opening.rs). */
+#og-boot { background: var(--og-ground); padding: 0; }
+.og-boot-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.og-boot-line { position: absolute; left: calc(48px + env(safe-area-inset-left)); bottom: calc(59px + env(safe-area-inset-bottom)); width: 256px; height: 2px; }
+.og-boot-line::before { content: ""; position: absolute; inset: 0; background: var(--og-on-ground); opacity: 0.25; }
+.og-boot-line > i { position: absolute; inset: 0; background: var(--og-on-ground); transform: scaleX(0); transform-origin: left; }
+@media (max-width: 599px), (max-height: 599px) { .og-boot-line { left: calc(24px + env(safe-area-inset-left)); bottom: calc(51px + env(safe-area-inset-bottom)); } }
+@media (max-height: 499px) { .og-boot-line { left: calc(32px + env(safe-area-inset-left)); bottom: calc(35px + env(safe-area-inset-bottom)); } }
+/* The play gate takes the press a browser asks for before it plays a sound. The
+   loading component says so (LoadingView.waiting); this draws nothing. */
+#og-gate { cursor: pointer; padding: 0; }
+#og-gate button { appearance: none; border: 0; background: none; width: 100%; height: 100%; padding: 0; cursor: pointer; }
+#og-gate button:focus-visible { outline: 2px solid var(--og-paper); outline-offset: -6px; }
 #og-error { z-index: 4; background: var(--og-ink); overflow: auto; justify-content: flex-start; padding-top: max(48px, env(safe-area-inset-top)); }
 .og-card {
   width: min(560px, 100%);
@@ -212,6 +193,6 @@ body { position: fixed; inset: 0; overflow: hidden; height: 100dvh; }
 @keyframes og-back-tuck { to { padding: 0 9px; } }
 @keyframes og-back-label { to { max-width: 0; margin-left: 0; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  #og-boot, #og-made-with, #og-backdrop, #og-back { transition: none; }
+  #og-made-with, #og-back { transition: none; }
   #og-back[data-playing], #og-back[data-playing] span { animation-duration: 1ms; }
 }

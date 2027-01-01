@@ -483,12 +483,17 @@ pub fn og_web_fonts_pending() -> u32 {
     og_runtime::fonts_pending()
 }
 
-/// the page's loading screen covers the canvas (on) or no longer
-/// does (off); a covered frame prepares without drawing (og-render
-/// `set_covered`).
+/// The page opens the game: its own bar stands at `from`, and its gate takes
+/// the player's first press before the loading screen comes off.
 #[wasm_bindgen]
-pub fn og_web_covered(on: bool) {
-    og_render::set_covered(on);
+pub fn og_web_gate(engine: u32, from: f32) {
+    og_runtime::set_loading_gate(engine, from);
+}
+
+/// The gate had its press.
+#[wasm_bindgen]
+pub fn og_web_pressed(engine: u32) {
+    og_runtime::loading_pressed(engine);
 }
 
 /// `og render`'s every-frame capture on the web, as the native host's

@@ -79,7 +79,7 @@ pub(crate) struct ProbeBakes {
     previous: IdMap<u64, og_render::CaptureView>,
     views: IdMap<u64, (og_render::CaptureView, u32, String)>,
     #[cfg(not(feature = "publish"))]
-    pub at_done: Option<(u64, u64)>,
+    pub at_reveal: Option<(u64, u64)>,
     incident: BTreeMap<String, Option<f32>>,
     /// The rooms first shown while loading that the disk cache lacks, with
     /// their keys: each is written once its capture is one to keep, which may

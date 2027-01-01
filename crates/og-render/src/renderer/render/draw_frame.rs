@@ -52,19 +52,6 @@ impl Renderer {
         if self.rw.cache.scene_id == scene.id() && kept.list != 0 {
             self.rw.cache.stale_checked = Some((kept.list, rem, inst_len));
         }
-        // Early COVERED bailout before CPU sync & GPU uploads.
-        if matches!(target, RenderTarget::Surface)
-            && COVERED.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
-                gc.dropped();
-            }
-            return Ok(FrameStats {
-                covered_skipped: true,
-                ..Default::default()
-            });
-        }
-
         // A native first frame waits for every pipeline it draws with. It is
         // planned once beforehand, as a browser's is, so that all of them
         // are asked for together and the wait is as long as the slowest,
@@ -313,7 +300,7 @@ impl Renderer {
             self.planned_display = true;
             // What the frame's later stages would ask for only once these
             // are made: a second wait as long as its slowest pipeline.
-            self.upload_paint(scene, target);
+            self.upload_paint(scene, &scene.ui.paint, target);
             PuffDepthPass::plan(
                 self,
                 PuffDepthInputs {

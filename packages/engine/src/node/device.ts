@@ -733,8 +733,8 @@ async function until<T>(d: Driver, expression: string, ms: number): Promise<T | 
 const mark = (name: string) => `(performance.getEntriesByName(${JSON.stringify(name)})[0] || {}).startTime || 0`;
 const FAILED = `(() => { const c = document.getElementById("og-error"); return c && !c.hidden ? (c.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 1500) : ""; })()`;
 
-/** What the page shows of its loading: how far the bar is and the step's caption ("65 %, Preparing graphics 41/96"). */
-const LOADING = `(() => { const at = (id) => document.getElementById(id); return ((at("og-boot") && at("og-boot").getAttribute("aria-valuenow")) || 0) + " %, " + ((at("og-boot-label") && at("og-boot-label").textContent) || "no caption"); })()`;
+/** What the page shows of its loading: how far the bar is ("65 %"). */
+const LOADING = `(() => { const at = (id) => document.getElementById(id); return ((at("og-boot") && at("og-boot").getAttribute("aria-valuenow")) || 0) + " %"; })()`;
 /** How long the loading may show no change before the run gives up: longer than the page itself waits for a silent Worker (120 s), whose card says more. */
 const LOADING_STALL_MS = 130_000;
 

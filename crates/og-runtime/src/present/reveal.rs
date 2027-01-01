@@ -46,7 +46,7 @@
 //! intervals of those the renderer drew: only they upload, and one it
 //! passes over (its last is still being read back) shows nothing. No fade
 //! above starts or ends by it, so neither StreamStatus.ready nor
-//! og.loading.idle waits for it, a capture does not read it, and it is not
+//! the loading screen waits for it, a capture does not read it, and it is not
 //! hashed.
 //!
 //! Stepped by the tick, never by the frames: [`step`] compares the world
@@ -652,7 +652,7 @@ impl Reveal {
             || (stepping && self.hidden.binary_search(&handle).is_ok())
     }
 
-    /// Whether anything is fading in at tick `now` (og.loading.idle waits
+    /// Whether anything is fading in at tick `now` (the loading screen waits
     /// for it).
     pub(crate) fn active(&self, now: f64) -> bool {
         let busy = |f: &Fade| f.busy(now, self.drawn);

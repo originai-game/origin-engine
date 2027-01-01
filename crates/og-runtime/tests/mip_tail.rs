@@ -223,15 +223,12 @@ fn a_model_waits_unseen_for_its_textures_uploads() {
     };
     let load = |name: &str| {
         let model = og_load_gltf(engine, format!("base/{name}"), None).unwrap() as f64;
-        // Decoded, which hides a model on its own account.
-        for _ in 0..2000 {
+        // Decoded, which hides a model on its own account: a texture of a few
+        // pixels, in half a second.
+        for _ in 0..100 {
             frames(1);
-            if og_loading_idle(engine) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert!(og_loading_idle(engine), "{name} is never decoded");
         model
     };
     let place = |model: f64| og_world_instantiate(engine, model, None).unwrap();
@@ -247,7 +244,6 @@ fn a_model_waits_unseen_for_its_textures_uploads() {
     for _ in 0..50 {
         assert_eq!(frames(1), Some(0.0), "drawn with its stand-ins");
         assert_eq!(display.shown.borrow().len(), 2, "not in the scene");
-        assert!(og_loading_idle(engine), "loading waits for the upload");
     }
     display.compiling.set(true);
     frames(1);

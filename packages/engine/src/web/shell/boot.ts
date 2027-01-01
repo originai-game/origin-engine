@@ -120,8 +120,8 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
       if (m.type === "progress") options.onProgress?.(m.value ?? 0, m.stage ?? "", m.fraction);
       // og.loading's stages from GameDesc.start and the boot scene, before ready.
       else if (m.type === "og-stage") {
-        const s = m as unknown as { id?: string; fraction?: number; label?: string };
-        options.onStage?.(s.id ?? "", s.fraction ?? 0, s.label ?? "");
+        const s = m as unknown as { fraction?: number; label?: string };
+        options.onStage?.(s.fraction ?? 0, s.label ?? "");
       } else if (m.type === "ready") {
         if (typeof m.rate !== "number") return failed("the Worker did not report its tick rate");
         settle();
@@ -187,7 +187,6 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
       ...(options.prime ? { prime: true } : {}),
       ...(options.trace ? { trace: true } : {}),
       ...(options.telemetry ? { telemetry: true } : {}),
-      ...(options.cover ? { stages: true } : {}),
       ...(options.pipelines ? { pipelines: options.pipelines } : {}),
       viewport: { width: canvas.clientWidth || canvas.width / dpr, height: canvas.clientHeight || canvas.height / dpr, dpr, coarsePointer: globalThis.matchMedia?.("(pointer: coarse)").matches ?? false, ...pagePreferences() },
     },

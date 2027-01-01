@@ -23,9 +23,6 @@ export const Bench = defineResource("Bench", {
   light: str(16, "day"),
   shot: str(16, "street"),
   clip: str(16, "walk"),
-  /** The first tick og.loading.idle answered true: the frames before it draw less than the scene. */
-  idleTick: u32(0),
-  idle: bool(false),
   /** How far the courier has walked along the pavement. */
   walked: f32(0),
 });
@@ -178,15 +175,6 @@ const Walk = defineSystem("Walk", { reads: [og.Transform], writes: [og.Transform
   }
 });
 
-const Ready = defineSystem("Ready", { reads: [], writes: [Bench] }, (_q, time, world) => {
-  const bench = must(world.resource(Bench));
-  if (!bench.idle && og.loading.idle(world)) {
-    bench.idle = true;
-    bench.idleTick = time.tick;
-    og.loading.done(world);
-  }
-});
-
 function setClip(world: World, clip: string): void {
   const bench = must(world.resource(Bench));
   bench.clip = clip in CLIPS ? clip : "walk";
@@ -201,7 +189,7 @@ const WITHOUT = ENV.QB_WITHOUT === "gi" ? (["gi"] as const) : [];
 
 export default og.game({
   resources: [Bench],
-  systems: [Walk, Ready],
+  systems: [Walk],
   commands: {
     light: (world, [preset = "day"]) => { must(world.resource(Bench)).light = preset; light(world, preset); },
     shot: (world, [name = "street"]) => { must(world.resource(Bench)).shot = name; shot(world, name); },

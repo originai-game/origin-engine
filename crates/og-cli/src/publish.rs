@@ -40,6 +40,28 @@ pub fn normalize(input: &Value) -> Result<Value, String> {
             );
         }
     }
+    if let Some(look) = publish.get("loading").filter(|v| v.is_object()) {
+        if let Some(color) = look["color"].as_str()
+            && !(color.len() == 7
+                && color.starts_with('#')
+                && color[1..].bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(format!(
+                "project.ts publish.loading.color is \"{color}\"; write #rrggbb, such as #10202b"
+            ));
+        }
+        if let Some(image) = look["image"].as_str()
+            && !(image.starts_with("assets/")
+                && !image.contains("..")
+                && [".png", ".jpg", ".jpeg", ".webp"]
+                    .iter()
+                    .any(|e| image.ends_with(e)))
+        {
+            return Err(format!(
+                "project.ts publish.loading.image is \"{image}\"; give a PNG, JPEG or WebP under assets/, such as assets/ui/key-art.png"
+            ));
+        }
+    }
     let mut ratios = std::collections::BTreeMap::new();
     for key in ["aspect", "aspectMin", "aspectMax"] {
         if let Some(value) = publish.get(key) {

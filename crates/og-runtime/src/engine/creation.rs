@@ -119,6 +119,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         ui_warned: BTreeSet::new(),
         ui_answers: Default::default(),
         ui_frame: Default::default(),
+        ui_held_ms: 0.0,
         a11y_mirror: options.a11y,
         cursor_sent: None,
         undeclared_logged: BTreeSet::new(),

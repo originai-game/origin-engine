@@ -63,8 +63,6 @@ export class Run {
   playing = false;
   /** The files the engine asked for after the boot and got (boot.ts `installFetcher`). */
   fetched: ReadonlySet<string> = new Set();
-  /** The page's loading screen covers the canvas: a frame for it prepares and draws nothing (og-render `set_covered`). */
-  covered = false;
   /** A manual clock has taken over; the play gate no longer has idle time. */
   driven = false;
   /** The engine whose first scripted frame had its pipelines prepared (worker/calls.ts `frame`). */
@@ -120,12 +118,7 @@ export class Run {
     const ready = () => (this.playing ? whole() : this.prepared?.engine === engine && this.prepared.device === device);
     if (ready()) return true;
     if (pipelineStats(this.glue).framePending > 0 || this.presentBusy()) return false;
-    const draw = () => {
-      if (this.covered) this.glue!.og_web_covered?.(false);
-      const answered = engine.frame(0);
-      if (this.covered) this.glue!.og_web_covered?.(true);
-      return answered;
-    };
+    const draw = () => engine.frame(0);
     const answered = this.playing ? draw() : this.withFrameKind("prepare", draw);
     if (!answered.ok) throw new Error(answered.reason ?? "the engine refused a frame");
     this.relay(answered);

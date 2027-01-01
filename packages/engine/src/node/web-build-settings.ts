@@ -39,14 +39,10 @@ export interface PublishSettings {
    */
   readonly pipelines: "auto" | "sync" | "async" | "prewarm";
   /**
-   * Who draws the loading screen (og.loading): `engine` (the default) the splash until the first frame;
-   * `game` the splash while the engine boots, then the game's own frames
-   * until og.loading.done; `page` the hosting page, the canvas hidden
-   * until og.loading.done.
+   * What shows before the game can draw its loading screen (mountLoading): its `image` (a file of the
+   * project) over its `color`. `page`: the hosting page draws the whole of it, over a hidden canvas.
    */
-  readonly loading: "engine" | "game" | "page";
-  /** The splash's caption per boot stage (`fetch`, `transcode`, `prime`, `present`); null: "Loading". */
-  readonly loadingLabels: Readonly<Record<string, string>> | null;
+  readonly loading: { readonly image?: string; readonly color?: string } | "page" | null;
   /**
    * The asset base: the URL whose
    * `cooked/` the page boots from instead of its own directory, an https
@@ -99,8 +95,7 @@ export const DEFAULT_PUBLISH: PublishSettings = {
   shortName: null,
   telemetry: "on",
   pipelines: "auto",
-  loading: "engine",
-  loadingLabels: null,
+  loading: null,
   assets: null,
   content: null,
   modules: "cdn",

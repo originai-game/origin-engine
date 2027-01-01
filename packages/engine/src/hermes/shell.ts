@@ -29,7 +29,6 @@ declare const __og_provider: (path: string) => Uint8Array;
 declare const __og_provider_call: (request: Uint8Array) => Uint8Array;
 declare const __og_print: (text: string) => void;
 declare const __og_window_open: (engine: number, width: number, height: number, title: string, keep: boolean) => Uint8Array;
-declare const __og_window_loading: (done: number) => void;
 declare const __og_window_fullscreen: (on: boolean) => void;
 
 /** Drawn frames before the report's record starts: pipelines compile and assets land in the first ones. */
@@ -69,33 +68,17 @@ export function main(game: GameToken, provider?: ShellProviderFactory): void {
   const started = engine.advance(0);
   if (!started.ok) throw new Error(`the game's start: ${started.reason}`);
 
-  /**
-   * Behind the loading screen the window opened with: a frame with the clock held, until the opening scene is whole.
-   * Whether the screen still stands.
-   */
-  let loading = true;
-  const load = (): boolean => {
-    const answer = engine.frame(0);
-    if (!answer.ok) throw new Error(`the first frame: ${answer.reason}`);
-    const opening = engine.opening();
-    if (!opening.ok) throw new Error(`the first tick: ${opening.reason}`);
-    const { whole, made, left } = opening.value;
-    __og_window_loading(whole ? -1 : made / Math.max(1, made + left));
-    return !whole;
-  };
-
   let drawn = 0;
   let fullscreen = false;
   const g = globalThis as unknown as Record<string, unknown>;
   g.__og_frame = (nowMs: number): number => {
-    // (A window that is covered or minimised paces nothing, and the compiler wants the cores.)
-    if (loading && (loading = load())) return nowMs + 16;
     const answer = engine.present(nowMs);
     if (!answer.ok) throw new Error(`frame ${drawn}: ${answer.reason}`);
     if (answer.drawn) {
       // The player's settings ask for fullscreen: the window carries it out and the next pump reports it.
       if (answer.fullscreen !== undefined && answer.fullscreen !== fullscreen) __og_window_fullscreen((fullscreen = answer.fullscreen));
-      if (++drawn === SETTLE) binding.abi.og_engine_perf(engine.id, true, true);
+      // (The record is of the game, not of its loading screen.)
+      if (!answer.loading && ++drawn === SETTLE) binding.abi.og_engine_perf(engine.id, true, true);
     }
     // A hidden window has no vsync to pace the loop. Keep pumping input
     // and simulation, respecting a slower frame cap if one was requested.

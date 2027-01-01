@@ -1,27 +1,20 @@
-//! og.render.compile (three.js compileAsync): behind a loading screen it
-//! makes every pipeline the world draws with, so once og.loading.idle says
-//! so a level never compiles in play; og.loading.status counts them.
+//! og.render.compile (three.js compileAsync) makes every pipeline the world
+//! draws with, so that a level never compiles in play.
 //!
 //! Ways this could fail, each caught below: compile makes only what the
 //! camera saw (turning around compiles), or only the variants of the
 //! features in use (a light switched on later compiles its full lit
-//! pipelines in play); idle turns true while it still has pipelines to
-//! make; or the counts go back or never meet (a loading bar that moves
-//! backwards or never fills). Natively a pipeline is a render or compute
-//! pipeline the device holds, so the compute a dispatch would make at its
-//! use is covered too.
-//!
-//! Where few compile at once (a browser), idle leaves out the lit variants
-//! for features not in use, which og.loading.done then makes one at a time:
-//! those could be made while the game still waits, turn idle false once it
-//! plays, or never be made.
+//! pipelines in play, also where few compile at once, as in a browser, and
+//! those are made last); or it never ends. Natively a pipeline is a render or
+//! compute pipeline the device holds, so the compute a dispatch would make at
+//! its use is covered too.
 
 use og_render::{RenderDesc, RenderScene, RenderTarget, Renderer, RgbaImage, wgpu};
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame,
-    og_engine_write_resource, og_game_game, og_host_begin_bundle, og_loading_done, og_loading_idle,
-    og_loading_status, og_render_box_geometry, og_render_compile, og_render_standard_material,
-    og_world_insert, og_world_spawn, render_desc, set_hooks, set_render_backend,
+    og_engine_write_resource, og_game_game, og_host_begin_bundle, og_render_box_geometry,
+    og_render_compile, og_render_standard_material, og_world_insert, og_world_spawn, render_desc,
+    set_hooks, set_render_backend,
 };
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -166,11 +159,7 @@ fn level(few: bool) {
     og_render::settle_pipelines();
     let drawn = held(&device);
     og_render_compile(engine);
-    assert!(
-        !og_loading_idle(engine),
-        "idle before compile made anything"
-    );
-    let mut last = (0u32, 0u32);
+    let (mut still, mut last) = (0, (0u32, 0u32));
     // Driver compilation runs in real time. Pace the loading screen at
     // the same 60 Hz as frame(), including the time spent rendering, for a
     // minute at most: after a shader changes, no cache holds its pipelines.
@@ -181,26 +170,21 @@ fn level(few: bool) {
     let start = std::time::Instant::now();
     for tick in 1..=3600 {
         frame(engine);
-        let s = og_loading_status(engine);
-        let now = (s.pipelines_requested, s.pipelines_ready);
-        assert!(
-            now.0 >= last.0 && now.1 >= last.1 && now.1 <= now.0,
-            "the counts went back or past each other: {last:?} then {now:?}"
-        );
+        let now = og_render::pipeline_counts();
+        // Each frame asks for more while any is left.
+        still = if now.0 == now.1 && now == last {
+            still + 1
+        } else {
+            0
+        };
         last = now;
-        if og_loading_idle(engine) {
+        if still == 10 {
             break;
         }
         let elapsed = std::time::Duration::from_secs_f64(tick as f64 / 60.0);
         std::thread::sleep(elapsed.saturating_sub(start.elapsed()));
     }
-    assert!(og_loading_idle(engine), "compile never finished: {last:?}");
-    let s = og_loading_status(engine);
-    assert_eq!(
-        s.pipelines_requested, s.pipelines_ready,
-        "idle with pipelines compiling"
-    );
-    assert!(s.pipelines_ready > 0, "nothing was compiled off the frame");
+    assert_eq!(still, 10, "compile never finished: {last:?}");
 
     og_render::settle_pipelines();
     let compiled = held(&device);
@@ -208,21 +192,6 @@ fn level(few: bool) {
         compiled.0 > drawn.0,
         "compile made no render pipeline the frames had not: {drawn:?} then {compiled:?}"
     );
-
-    if few {
-        for _ in 0..6 {
-            frame(engine);
-        }
-        og_render::settle_pipelines();
-        assert_eq!(held(&device), compiled, "made while the game still waits");
-        og_loading_done(engine).unwrap();
-        for _ in 0..600 {
-            frame(engine);
-            assert!(og_loading_idle(engine), "idle waits for what play makes");
-            og_render::settle_pipelines();
-        }
-        assert!(held(&device).0 > compiled.0, "play made none of the rest");
-    }
 
     // Play: the camera turns around and a lamp (a lit feature the frames
     // so far did not use) switches on. Nothing new compiles.

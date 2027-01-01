@@ -60,6 +60,7 @@
       "default": "./src/ui/rt.ts"
     },
     "./ui/hot": "./src/ui/hot.ts",
+    "./ui/loading": "./src/ui/loading.ts",
     "./ui/workbench": {
       "types": "./types/ui/workbench.d.ts",
       "default": "./src/ui/workbench.ts"

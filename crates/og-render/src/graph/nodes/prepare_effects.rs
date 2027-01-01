@@ -394,7 +394,7 @@ impl Renderer {
             )?),
             (None, _) => None,
         };
-        let paint_reads = self.prepare_frame_overlay(scene, &overlay_frame);
+        let paint_reads = self.prepare_frame_overlay(scene, &scene.ui.paint, &overlay_frame);
         let color_filter = scene
             .look
             .color_filter

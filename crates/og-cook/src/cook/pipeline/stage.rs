@@ -241,12 +241,10 @@ pub(crate) fn reachable_sources(
             roots.insert(source.rel.clone());
         }
     }
+    roots.extend(code.faces().into_iter().map(str::to_owned));
+    // The engine's loading screen draws it, whose code is no reached file.
+    roots.insert(crate::cook::LOADING_IMAGE.to_owned());
     if code.tsx {
-        roots.extend(
-            og_ui::pack::DEFAULT_FONT_ASSETS
-                .iter()
-                .map(|f| (*f).to_owned()),
-        );
         roots.extend(
             og_ui::pack::Layer::default_pack()
                 .assets()

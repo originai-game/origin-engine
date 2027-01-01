@@ -215,8 +215,8 @@ thread_local! {
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
     /// The engine the window draws.
     static ENGINE: Cell<u32> = const { Cell::new(0) };
-    /// How far the loading screen is (0 to 1), while the window shows it.
-    static LOADING: Cell<Option<f32>> = const { Cell::new(None) };
+    /// The loading screen covers the game: the last frame was drawn behind it.
+    static COVERED: Cell<bool> = const { Cell::new(false) };
     /// The size the window asked for since the last frame, taken by it.
     static RESIZE: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
     /// The last locale answer.
@@ -355,7 +355,9 @@ impl ApplicationHandler for App {
         match event_loop.create_window(
             Window::default_attributes()
                 .with_title(self.title.clone())
-                .with_inner_size(self.size),
+                .with_inner_size(self.size)
+                // Shown with its first picture ([`open`]).
+                .with_visible(false),
         ) {
             Ok(w) => {
                 self.scale = w.scale_factor();
@@ -585,11 +587,16 @@ fn take_events() {
 }
 
 impl WindowBackend {
-    /// The frame behind the loading screen, and the screen itself.
+    /// The frame behind the loading screen, and the screen itself: the game's,
+    /// or what a window opens with until that can be drawn.
     fn render_loading(&mut self, scene: &RenderScene, done: f32) -> Result<(), RenderError> {
-        self.stats = self.renderer.render(scene, &RenderTarget::Offscreen)?;
-        self.renderer
-            .present_loading(done, self.window.scale_factor() as f32)
+        let scale = self.window.scale_factor() as f32;
+        let target = match self.renderer.present_cover(scene, done, scale)? {
+            true => RenderTarget::Offscreen,
+            false => RenderTarget::Surface,
+        };
+        self.stats = self.renderer.render(scene, &target)?;
+        Ok(())
     }
 
     /// A lost device is replaced by a renderer on a new device, presenting
@@ -607,7 +614,7 @@ impl WindowBackend {
         let next = pollster::block_on(successor.make(Some((&self.instance, surface))))
             .map_err(|e| format!("the GPU device was {why}, and a new one failed: {e}"))?;
         self.renderer = WindowRenderer::new(next);
-        if LOADING.get().is_some() {
+        if COVERED.get() {
             self.renderer.retry_first(take_events);
         }
         self.losses += 1;
@@ -624,7 +631,7 @@ impl RenderBackend for WindowBackend {
     }
     fn skip_display(&mut self) -> bool {
         // Loading still draws offscreen to finish uploads and compilation.
-        if LOADING.get().is_some() {
+        if COVERED.get() {
             return false;
         }
         let hidden = SHELL.with_borrow(|s| {
@@ -667,7 +674,7 @@ impl RenderBackend for WindowBackend {
         self.renderer.texture_uploaded(scene, texture)
     }
     fn waiting(&mut self) {
-        if LOADING.get().is_some() {
+        if COVERED.get() {
             self.renderer.keep_loading();
         }
     }
@@ -679,7 +686,8 @@ impl RenderBackend for WindowBackend {
             self.renderer.resize(w, h);
         }
         self.window.pre_present_notify();
-        let drawn = match LOADING.get() {
+        COVERED.set(scene.frame.cover.is_some());
+        let drawn = match scene.frame.cover {
             Some(done) => self.render_loading(scene, done),
             None => (self.renderer.render(scene, &RenderTarget::Surface)).map(|s| self.stats = s),
         };
@@ -930,8 +938,13 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
         renderer.set_keep_frame(true).map_err(|e| e.to_string())?;
     }
     // The window shows its loading screen from here, while the game starts.
-    LOADING.set(Some(0.0));
+    COVERED.set(true);
     renderer.retry_first(take_events);
+    renderer.set_opening_look(og_runtime::opening_look(engine));
+    // All it draws with is made first; what a hidden window was given is not
+    // kept everywhere, so it is given again.
+    let _ = renderer.present_loading(0.0, app.scale as f32);
+    window.set_visible(true);
     let _ = renderer.present_loading(0.0, app.scale as f32);
     let tier = renderer.info().backend_tier();
     og_runtime::set_render_backend(
@@ -1111,13 +1124,6 @@ pub unsafe extern "C" fn og_c_window_capture(path: *const c_char) -> bool {
     std::fs::write(path, frame.png()).is_ok()
 }
 
-/// The loading screen, `done` of 1 ready: the window shows it in place of the
-/// frames it draws, from its opening until `done` is negative.
-#[unsafe(no_mangle)]
-pub extern "C" fn og_c_window_loading(done: f32) {
-    LOADING.set((done >= 0.0).then_some(done));
-}
-
 /// Puts the window fullscreen (borderless, on its monitor) or takes it out,
 /// as the frame answer's `fullscreen` asks; the next pump tells the engine
 /// what the window did.
@@ -1211,15 +1217,10 @@ mod tests {
                 "opening stalled"
             );
             frame(0.0);
-            let opening = rt::og_present_opening(e);
-            if opening.tick {
-                assert!(rt::og_engine_advance(e, 1).ok);
-            }
-            if opening.whole {
+            if !rt::og_loading_status(e).covered {
                 break;
             }
         }
-        og_c_window_loading(-1.0);
         for loss in 1..=3 {
             frame(17.0);
             // Read back the last frame so destruction is not racing a submit.

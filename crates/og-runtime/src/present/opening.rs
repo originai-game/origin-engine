@@ -33,7 +33,6 @@
 //! that: a cold driver compiles for a minute.
 
 use crate::engine::{Engine, engine};
-use crate::host::wire::LoadingScreen;
 use crate::present::probes::Lacks;
 use og_api::input::InjectedInput;
 use og_api::wire::EngineOpening;
@@ -51,10 +50,10 @@ pub(crate) struct Opening {
     clear: u32,
     /// The streaming groups models of the last frame are hidden for.
     waiting: BTreeSet<String>,
-    /// The most that was left at once beside the pipelines, and the most
-    /// ever said to be made.
-    most: u32,
-    made: u32,
+    /// All that was ever left for a frame, and what is left of it now. What
+    /// compiles behind the game is in neither.
+    asked: u32,
+    left: u32,
 }
 
 impl Opening {
@@ -85,37 +84,29 @@ pub fn opening(id: u32) -> EngineOpening {
             return whole;
         }
     }
-    // A game that draws its own loading screen needs a frame for it, no more.
-    let its_own = super::loading::screen(&eng) != LoadingScreen::Engine;
-    let tick = !its_own && eng.world_ref().is_ok_and(|w| w.time().tick == 0);
-    let begun = its_own || (!tick && begin(&eng));
+    let tick = eng.world_ref().is_ok_and(|w| w.time().tick == 0);
+    let begun = !tick && begin(&eng);
     let pipelines = og_render::frame_pipelines_pending();
-    let content = match its_own {
-        true => og_render::textures_deferred() + og_render::meshes_deferred(),
-        false => left(&eng) + u32::from(!begun),
-    };
+    let content = left(&eng) + u32::from(!begun);
     let scene = content + u32::from(og_render::frame_skipped() > 0);
     let mut rs = eng.render.borrow_mut();
     let rs = &mut *rs;
-    if !its_own {
-        let renderer = rs.backend.as_ref().and_then(|b| b.room_renderer());
-        if !rs.opening.covered && renderer.is_some() {
-            rs.probe_bakes.begin(super::probes::probe_cache_dir());
-        }
-        rs.probe_bakes.opening = Some(if content > 0 {
-            Lacks::Content
-        } else if scene + pipelines > 0 {
-            Lacks::Pipelines
-        } else {
-            Lacks::Nothing
-        });
+    let renderer = rs.backend.as_ref().and_then(|b| b.room_renderer());
+    if !rs.opening.covered && renderer.is_some() {
+        rs.probe_bakes.begin(super::probes::probe_cache_dir());
     }
-    let rooms = !its_own && rs.probe_bakes.pending;
-    let left = scene + u32::from(rooms);
-    let made = og_render::pipeline_counts().1;
+    rs.probe_bakes.opening = Some(if content > 0 {
+        Lacks::Content
+    } else if scene + pipelines > 0 {
+        Lacks::Pipelines
+    } else {
+        Lacks::Nothing
+    });
+    let rooms = rs.probe_bakes.pending;
+    let left = pipelines + scene + u32::from(rooms);
     let o = &mut rs.opening;
-    o.most = o.most.max(left);
-    o.made = o.made.max(made + o.most - left);
+    o.asked += left.saturating_sub(o.left);
+    o.left = left;
     if scene + pipelines > 0 {
         o.clear = 0;
     } else if std::mem::take(&mut o.drawn) {
@@ -123,7 +114,7 @@ pub fn opening(id: u32) -> EngineOpening {
         o.clear += 1;
         let renderer = rs.backend.as_ref().and_then(|b| b.room_renderer());
         let lit = o.clear > 1 && renderer.is_none_or(|r| r.field_shown(o.clear.into()));
-        o.whole = its_own || (lit && !rooms);
+        o.whole = lit && !rooms;
     }
     o.covered = !o.whole;
     if o.whole {
@@ -132,8 +123,8 @@ pub fn opening(id: u32) -> EngineOpening {
     EngineOpening {
         whole: o.whole,
         tick,
-        made: o.made,
-        left: pipelines + left,
+        made: o.asked - left,
+        left,
     }
 }
 
@@ -146,6 +137,12 @@ fn begin(eng: &Engine) -> bool {
         return true;
     }
     crate::author::probe::with_probe(eng, false, |p, w| p.begin(w)).unwrap_or(true)
+}
+
+/// The cover goes up again, for a scene or a level: what it waits for is
+/// counted afresh.
+pub(super) fn again(eng: &Engine) {
+    eng.render.borrow_mut().opening = Opening::default();
 }
 
 /// The host's clock goes on (`og_present_resume`), whole or not.
@@ -175,6 +172,16 @@ pub(crate) fn seen(eng: &Engine, mut input: InjectedInput) -> Option<InjectedInp
         }
     }
     Some(input)
+}
+
+/// The work under way on what no frame draws yet: a scene ahead of placing it.
+/// Its pipelines are made behind the frames' own, so all of them are counted.
+pub(super) fn preparing(eng: &Engine) -> u32 {
+    let (requested, ready) = og_render::pipeline_counts();
+    eng.render.borrow().decoded.awaited() as u32
+        + og_render::textures_deferred()
+        + og_render::meshes_deferred()
+        + requested.saturating_sub(ready)
 }
 
 /// What of the scene the last frame was not given yet, or not whole.

@@ -791,6 +791,31 @@ impl Clone for Paint {
 }
 
 impl Paint {
+    /// What it draws from its quad `first` on, which stands outside every
+    /// group: a paint of its own, for a screen that hides all before it.
+    pub fn from_quad(&self, first: usize) -> Paint {
+        let mut p = self.clone();
+        if first == 0 {
+            return p;
+        }
+        p.quads.drain(..first);
+        // Each is listed as what it holds ends, so those before come first.
+        let before = p.groups.partition_point(|g| (g.quad as usize) < first);
+        p.groups.drain(..before);
+        for g in &mut p.groups {
+            (g.quad, g.end) = (g.quad - first as u32, g.end - first as u32);
+        }
+        for q in &mut p.quads {
+            if q.kind == PaintKind::Group as u32 {
+                q.a -= before as u32;
+            }
+        }
+        // Another paint than the whole, to what keeps one by these.
+        p.generation = !self.generation;
+        (p.serial, p.same_quads_as) = (0, None);
+        p
+    }
+
     /// Empties it, keeping every vector's capacity and the icon table.
     pub fn clear(&mut self) {
         self.alphas.clear();

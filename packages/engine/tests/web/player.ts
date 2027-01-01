@@ -22,7 +22,7 @@
 // with a Portal hand-off code in the fragment. Asserts: the code leaves the
 // address bar and reaches the play origin only in the hello's body; the
 // account credential stays out of storage and rides the store.get call; the
-// shell draws its own gate, the cover backdrop and Back; nothing is reported
+// shell draws its own gate, Back; nothing is reported
 // before the gate's tap, then `start` and `ready`; Back navigates to the
 // game's page; screenshots at desktop and phone widths.
 //
@@ -178,7 +178,7 @@ const origin = Bun.serve({
         return json(200, { og: "player", protocol: 2, kind: "hello", locale: "en", region: "global", started: false, paused: false,
           capabilities: ["store.get", "store.set", "store.list", "leaderboard.submit", "leaderboard.top", "leaderboard.around", "point.award", "ai.mark"],
           ...(body?.["handoff"] === CODE ? { player: { token: "ogp_account_token", guest: false } } : {}),
-          page: { title: "Runner", cover: `${url.origin}/cover.png`, backdrop: `${url.origin}/cover.png`, back: `${url.origin}/portal/games/runner`, portal: "https://portal.invalid" } });
+          page: { title: "Runner", back: `${url.origin}/portal/games/runner`, portal: "https://portal.invalid" } });
       }
       if (what === "report") return json(202, { accepted: (body?.["messages"] as unknown[] | undefined)?.length ?? 0, rejected: 0 });
       const a = (body?.["args"] ?? {}) as Record<string, unknown>;
@@ -187,7 +187,6 @@ const origin = Bun.serve({
     }
     const isolation = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp", "cross-origin-resource-policy": "cross-origin" };
     if (url.pathname === "/portal/games/runner") return new Response("<!doctype html><title>Runner on the Portal</title><h1>game page</h1>", { headers: { "content-type": TYPES[".html"]! } });
-    if (url.pathname === "/cover.png") return new Response(Bun.file(join(pkg, "shell", "brand", "icon-512.png")), { headers: { "content-type": "image/png", ...isolation } });
     if (!url.pathname.startsWith(ROOT)) return new Response("not found", { status: 404 });
     let rel = url.pathname.slice(ROOT.length - 1);
     if (rel.endsWith("/")) rel += "index.html";
@@ -203,7 +202,7 @@ const origin = Bun.serve({
       const html = readFileSync(path, "utf8").replace(/<head[^>]*>/, (m) => `${m}<script id="__og-game-config">window.__OG_GAME=${JSON.stringify({ id: GAME.id, version: 1, releaseId: GAME.releaseId, protocol: 2 })}</script>`);
       return new Response(html, { headers });
     }
-    // The engine binary is held until the boot splash (and its backdrop) has been captured.
+    // The engine binary is held until the page's own first look has been captured.
     if (rel.endsWith(".wasm")) await wasmHeld;
     return new Response(Bun.file(path), { headers });
   },
@@ -227,14 +226,12 @@ for (const view of [{ name: "desktop", width: 1280, height: 720, mobile: false }
       await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     }
     await page.send("Page.navigate", { url: `http://127.0.0.1:${origin.port}${ROOT}?level=2#og-h=${CODE}&lvl=3` });
-    // The splash with the cover's backdrop faded in (its opacity transition done, the image decoded).
-    await page.until("(() => { const b = document.querySelector('#og-backdrop[data-shown]'); return b && !document.getElementById('og-boot').hidden && b.getAnimations().length === 0 && b.querySelector('img')?.complete && getComputedStyle(b).opacity === '0.45'; })()", 30_000).catch(() => null);
-    const booting = await page.eval<{ boot: boolean; backdrop: boolean }>("({ boot: !document.getElementById('og-boot').hidden, backdrop: !!document.querySelector('#og-backdrop[data-shown]') })");
-    check(booting.boot && booting.backdrop, `${view.name}: the boot splash stands on the cover's backdrop`, booting);
+    // Before the engine: the game's ground and the line.
+    const booting = await page.until<boolean>("document.querySelector('.og-boot-line') && !document.getElementById('og-boot').hidden", 30_000).catch(() => false);
+    check(booting, `${view.name}: the page shows the game's own first look before the engine is there`);
     save(`top-level-${view.name}-boot.png`, await page.screenshot());
     releaseWasm();
     await page.until("document.querySelector('#og-gate') && !document.getElementById('og-gate').hidden", 60_000);
-    await page.until("document.querySelector('#og-backdrop[data-shown]')", 10_000).catch(() => null);
     const v = view.name;
     const address = await page.eval<string>("location.pathname + location.search + location.hash");
     check(address === `${ROOT}?level=2#lvl=3`, `${v}: the hand-off code left the address bar, the game's fragment stayed`, address);
@@ -246,9 +243,9 @@ for (const view of [{ name: "desktop", width: 1280, height: 720, mobile: false }
     const stored = await page.eval<Record<string, string | null>>(`({ token: localStorage.getItem("og_token_${GAME.id}"), portal: localStorage.getItem("og_portal_${GAME.id}"), any: Object.keys(localStorage).filter((k) => (localStorage.getItem(k) ?? "").includes("ogp_account_token")) })`);
     check(stored["token"] === null && stored["portal"] === "1" && (stored["any"] as unknown as string[]).length === 0, `${v}: the account credential is in no storage, the Player's marker is set`, stored);
     check(!requests.some((r) => r.path === "report"), `${v}: nothing is reported before the gate`, requests.map((r) => r.path));
-    const chrome = await page.eval<{ back: boolean; backdrop: string | null; meta: string | null; iso: boolean }>(
-      "({ back: !document.getElementById('og-back').hidden, backdrop: document.querySelector('#og-backdrop img')?.getAttribute('src') ?? null, meta: document.querySelector('meta[name=og-player]')?.content ?? null, iso: crossOriginIsolated })");
-    check(chrome.back && !!chrome.backdrop?.endsWith("/cover.png") && chrome.meta === "frame page", `${v}: the shell draws Back and the cover's backdrop; the page says og-player frame page`, chrome);
+    const chrome = await page.eval<{ back: boolean;  meta: string | null; iso: boolean }>(
+      "({ back: !document.getElementById('og-back').hidden, meta: document.querySelector('meta[name=og-player]')?.content ?? null, iso: crossOriginIsolated })");
+    check(chrome.back && chrome.meta === "frame page", `${v}: the shell draws Back; the page says og-player frame page`, chrome);
     save(`top-level-${v}-gate.png`, await page.screenshot());
     if (view.mobile) await page.tap(view.width / 2, view.height / 2);
     else await page.click(view.width / 2, view.height / 2);

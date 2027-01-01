@@ -69,6 +69,9 @@ pub struct EngineFrameAnswer {
     /// The simulation clock was held.
     #[og::optional]
     pub paused: bool,
+    /// The loading screen covers the game (og.loading).
+    #[og::optional]
+    pub loading: bool,
     /// The command channel requested exit.
     #[og::optional]
     pub quit: bool,
@@ -461,6 +464,20 @@ pub enum ProjectFlowScreen {
     game,
 }
 
+/// What the loading screen first shows, from project.ts `publish.loading`.
+#[og::strict]
+pub struct ProjectStartupLoading {
+    /// The image's texture, by its asset id.
+    #[og::optional]
+    pub image: String,
+    /// The image's file, relative to the project: what a desktop window shows before any game code runs.
+    #[og::optional]
+    pub file: String,
+    /// The ground, `#rrggbb`.
+    #[og::optional]
+    pub color: String,
+}
+
 /// The dialogue started before GameDesc.start; no source code or pack metadata.
 #[og::strict]
 pub struct ProjectStartupFlow {
@@ -498,9 +515,12 @@ pub struct ProjectStartup {
     #[og::min(1)]
     #[og::optional]
     pub saveVersion: u32,
-    /// Who draws the loader; omitted means engine.
+    /// The game's name, which the loading screen shows.
     #[og::optional]
-    pub loading: LoadingScreen,
+    pub name: String,
+    /// The loading screen's first look, or who else draws it.
+    #[og::optional]
+    pub loading: ProjectStartupLoading,
     /// Dialogue to start before GameDesc.start.
     #[og::optional]
     pub flow: ProjectStartupFlow,

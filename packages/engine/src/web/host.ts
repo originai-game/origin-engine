@@ -210,7 +210,7 @@ export interface WebExtras {
   og_web_set_fetcher(fetch: (path: string, integrity?: string) => void): void;
   /** Bytes received of a file the fetcher is fetching, for og.stream's and og.load's progress. */
   og_web_file_progress?(path: string, received: number, total: number): void;
-  /** The loading screen (og.loading): `report` for its stages and `done`, `idle` while the renderer has nothing waiting. */
+  /** The loading screen (og.loading): `report` for its stages and, as `revealed`, each time it comes off; `idle` while the renderer has nothing waiting. */
   og_web_set_loading?(report: (engine: number, stage: string, fraction: number, label: string) => void, idle: (engine: number) => boolean): void;
   /** Streamed video's decoders (video.ts): OGWire VideoCapabilities in, Result<void> out. */
   og_web_install_video?(
@@ -273,7 +273,7 @@ export interface WebExtras {
   og_web_pipeline_compiles?(): Uint8Array;
   /** The draws the last frame skipped and the work it left for a later frame. */
   og_web_frame_skipped(): number;
-  /** Whether the last display frame drew the whole scene: false for one that presents an opaque UI alone or that a covered canvas skips. */
+  /** Whether the last display frame drew the whole scene: false for one that presents an opaque UI alone. */
   og_web_scene_whole(): boolean;
   /** Fork s63: the texture bytes a frame uploads at most (0: no limit). */
   og_web_upload_budget?(bytes: number): void;
@@ -282,8 +282,12 @@ export interface WebExtras {
   /** The meshes still waiting for a later frame's upload. */
   og_web_meshes_deferred?(): number;
   og_web_fonts_pending?(): number;
-  /** Fork s70: the page's loading screen covers the canvas: frames prepare without drawing. */
-  og_web_covered?(on: boolean): void;
+  /** The page's bar stands at `from` and its gate takes the first press (LoadingStatus.waiting). */
+  og_web_gate(engine: number, from: number): void;
+  /** The gate had its press. */
+  og_web_pressed(engine: number): void;
+  /** The canvas shows the game's loading screen, or the game. */
+  og_web_cover_shown(): boolean;
   /** `og render`'s every-frame capture (development builds): the display frame drawn last as RGBA8 rows. */
   og_web_render_frame?(engine: number): Uint8Array;
   /** The first Rust panic recorded in the engine's ticks and lanes (else outside any engine), as OGWire WebPanicReport | null. */

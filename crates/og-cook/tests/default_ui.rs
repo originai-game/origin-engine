@@ -7,12 +7,21 @@ use std::path::Path;
 /// The outputs of a game whose one screen is `code`: each id, and whether
 /// the web boot fetches it.
 fn cooked(name: &str, code: &str) -> Vec<(String, bool)> {
+    cooked_with(name, code, |_| {})
+}
+
+/// The same of a game `change` was made to.
+fn cooked_with(name: &str, code: &str, change: fn(&Path)) -> Vec<(String, bool)> {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("default-ui-{name}-{}", std::process::id()));
     crate::init_project(&root);
-    let main = root.join("src/main.tsx");
+    let main = root.join(match code.contains('<') {
+        true => "src/main.tsx",
+        false => "src/main.ts",
+    });
     std::fs::create_dir_all(main.parent().unwrap()).unwrap();
     std::fs::write(&main, code).unwrap();
+    change(&root);
     let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/engine");
     let options = og_cook::CookOptions {
         entry_only: true,
@@ -32,6 +41,15 @@ fn cooked(name: &str, code: &str) -> Vec<(String, bool)> {
         .collect();
     let _ = std::fs::remove_dir_all(&root);
     outputs
+}
+
+/// Writes `field` into the game's project.ts.
+fn project(root: &Path, field: &str) {
+    let file = root.join("project.ts");
+    let was = std::fs::read_to_string(&file).unwrap();
+    let now = was.replace("defineProject({", &format!("defineProject({{ {field},"));
+    assert_ne!(now, was);
+    std::fs::write(file, now).unwrap();
 }
 
 /// Whether `id` boots; `None` when the bundle does not hold it.
@@ -95,4 +113,34 @@ fn a_game_that_draws_icons_boots_the_icon_set() {
     ] {
         assert_eq!(boots(&cooked(name, code), ICONS), Some(true), "{name}");
     }
+}
+
+#[test]
+fn a_game_without_a_ui_holds_what_its_loading_screen_writes_in() {
+    let bare = cooked("bare", "export const a = 1;\n");
+    assert_eq!(boots(&bare, SANS), Some(true));
+    assert!(boots(&bare, "@ui/loading.en.strings.ts").is_some());
+    assert_eq!(boots(&bare, ROUNDED), None);
+    assert_eq!(boots(&bare, TAP), None);
+    let han = |o: &[(String, bool)]| o.iter().any(|o| o.0.starts_with("@fonts/"));
+    assert!(!han(&bare));
+    let chinese = cooked_with("bare-chinese", "export const a = 1;\n", |root| {
+        project(root, "create: { lang: [\"en\", \"zh-CN\"] }");
+    });
+    assert!(han(&chinese));
+}
+
+/// The engine's loading screen draws it, with no import of the game's to keep it.
+#[test]
+fn a_loading_image_boots_with_the_game_that_names_it() {
+    let outputs = cooked_with("loading-image", "export const a = 1;\n", |root| {
+        std::fs::create_dir_all(root.join("assets/ui")).unwrap();
+        let art = image::RgbaImage::from_pixel(8, 4, image::Rgba([200, 120, 40, 255]));
+        art.save(root.join("assets/ui/art.png")).unwrap();
+        project(
+            root,
+            "publish: { loading: { image: \"assets/ui/art.png\" } }",
+        );
+    });
+    assert_eq!(boots(&outputs, og_cook::LOADING_IMAGE), Some(true));
 }

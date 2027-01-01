@@ -9,35 +9,55 @@
 
 use super::*;
 
-#[cfg(target_arch = "wasm32")]
 impl Renderer {
-    /// Present an opaque UI on a composited surface without advancing any
-    /// world histories. None leaves presentation to the normal frame graph.
+    /// Presents a UI that hides the scene without advancing any world history:
+    /// the loading screen ([`crate::FrameGlobals::cover`]), or a page drawn
+    /// before the scene can be. `None` leaves presentation to the frame graph;
+    /// with `frame_skipped` nothing was presented. It is drawn offscreen and
+    /// then copied to the surface; without one the caller hands it on.
     pub fn render_cover(&mut self, scene: &RenderScene) -> Result<Option<FrameStats>, RenderError> {
         let size = (self.out_width, self.out_height);
-        if self.display.is_none()
+        let covers = scene.frame.cover.is_some();
+        let composed = self.display.is_some();
+        if covers {
+            // Asked for before the scene's, which would hold them up.
+            self.paint.start_paint();
+            if self.surface.is_some() && !composed {
+                self.glass.start_copy();
+            }
+        }
+        if (cfg!(target_arch = "wasm32") && self.keep_frame)
             || !scene.frame.display
             || scene.frame.prepare_scripted
-            || self.keep_frame
             || self.capturing
-            || scene.ui.overlay.is_some()
-            || scene.look.color_filter.is_some()
-            || COVERED.load(std::sync::atomic::Ordering::Relaxed)
-            || !ui::paint::PaintRenderer::covers_output(&scene.ui.paint, size, |t| {
-                scene.contains_texture(t)
-                    && !scene.texture_drawn_on_gpu(t)
-                    && scene.texture_upload(t).is_some_and(|u| u.opaque)
-            })
+            // What a game draws over its UI is under its loading screen.
+            || (!covers && (scene.ui.overlay.is_some() || scene.look.color_filter.is_some()))
         {
             return Ok(None);
         }
+        let hides = ui::paint::PaintRenderer::covers_output(&scene.ui.paint, size, covers, |t| {
+            scene.contains_texture(t) && !scene.texture_drawn_on_gpu(t) && scene.texture_opaque(t)
+        });
+        // What is under it is the scene's frame's to draw: none of it, nor the
+        // pipelines it takes, is waited for here.
+        let Some(paint) = hides.map(|first| scene.ui.paint.from_quad(first)) else {
+            return Ok(None);
+        };
         if let Some(stale) = scene.stale_handle(0, &[]) {
             return Err(RenderError::InvalidHandle(stale));
         }
         let _policy = crate::deferred::FramePolicy::open(false);
         self.paint.start_paint();
         self.sync(scene)?;
-        self.upload_paint(scene, &RenderTarget::Surface);
+        let routed = self.prepare_frame_overlay(scene, &paint, &None);
+        self.upload_paint(
+            scene,
+            &paint,
+            match composed {
+                true => &RenderTarget::Surface,
+                false => &RenderTarget::Offscreen,
+            },
+        );
         let mut stats = FrameStats::default();
         if !self.paint.drawn() {
             return Ok(None);
@@ -54,11 +74,15 @@ impl Renderer {
             }
         }
         let mut encoder = Encoder::untimed(self.device.create_command_encoder(&Default::default()));
-        let output = &self.temporal.persistent.offscreen_view;
+        let kept = &self.temporal.persistent;
+        let output = &kept.offscreen_view;
+        let twin = |own: &'_ Option<wgpu::TextureView>| own.clone().filter(|_| !composed);
+        let (linear, encoded) = (twin(&kept.offscreen_linear), twin(&kept.offscreen_encoded));
+        let under = self.glass_targets.as_ref().filter(|_| routed);
         crate::post::fullscreen_pass(
             &mut encoder,
             "cover",
-            output,
+            under.map_or(output, |g| &g.source_view),
             wgpu::LoadOp::Clear(wgpu::Color::BLACK),
             None,
             &self.sprite.white_sprite_group,
@@ -77,34 +101,56 @@ impl Renderer {
                 line_frame: &Default::default(),
                 color_filter: None,
                 to: FinishedFrame {
-                    routed: false,
-                    overlay_view: None,
-                    paint_view: None,
+                    routed,
+                    overlay_view: match self.output_format.has_srgb_suffix() {
+                        true => None,
+                        false => linear.as_ref(),
+                    },
+                    paint_view: match ui::paint::encoded_format(self.output_format)
+                        == self.output_format
+                    {
+                        true => Some(output),
+                        false => encoded.as_ref(),
+                    },
                     output,
-                    output_texture: Some(&self.temporal.persistent.offscreen),
+                    output_texture: Some(&kept.offscreen),
                 },
             },
             &mut encoder,
             &mut stats,
         );
-        // Chrome may display even an acquired but unsubmitted surface. Keep
-        // intermediate group work offscreen until every draw is available.
-        if crate::deferred::skipped_now() == 0 {
-            let (surface, destination, _) = self
-                .acquire_surface_frame(&RenderTarget::Surface, false)?
-                .unwrap();
-            self.display.as_ref().unwrap().encode(
-                &self.device,
-                &self.queue,
-                &mut encoder,
-                (&self.temporal.persistent.offscreen_view, &destination),
-                scene.look.range_limit,
-            );
-            stats.draw_calls += 1;
-            self.queue.submit([encoder.finish()]);
-            self.queue.present(surface);
-            self.track_submission();
+        // Chrome may display even an acquired but unsubmitted surface: it is
+        // acquired once every draw, and the copy to it, is available.
+        let shows = self.surface.is_some();
+        let copies = composed || !shows || self.glass.copies();
+        if !copies || crate::deferred::skipped_now() != 0 {
+            return Ok(Some(stats));
         }
+        let mut shown = None;
+        if shows
+            && let Some((surface, to, _)) =
+                self.acquire_surface_frame(&RenderTarget::Surface, false)?
+        {
+            let from = &self.temporal.persistent.offscreen_view;
+            match &self.display {
+                Some(display) => display.encode(
+                    &self.device,
+                    &self.queue,
+                    &mut encoder,
+                    (from, &to),
+                    scene.look.range_limit,
+                ),
+                None => self.glass.copy(&self.device, &mut encoder, from, &to),
+            };
+            stats.draw_calls += 1;
+            shown = Some(surface);
+        }
+        self.queue.submit([encoder.finish()]);
+        if let Some(surface) = shown {
+            self.queue.present(surface);
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.track_submission();
         Ok(Some(stats))
     }
 }
@@ -140,12 +186,25 @@ impl Renderer {
         done
     }
 
+    /// The frame just drawn, in the window of [`Self::loading_on`]'s link.
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    pub fn present_linked(&mut self) {
+        if let Some(mut link) = self.loading_link.take() {
+            link.present(self);
+            self.loading_link = Some(link);
+        }
+    }
+
     /// Between two parts of long work: while the loading screen is on show,
     /// the window's events are taken and the screen is presented again,
     /// below a display's rate so that neither waits for the display.
     pub fn keep_loading(&mut self) {
         const APART: std::time::Duration = std::time::Duration::from_millis(33);
         let Some((done, scale, at)) = self.loading_shown else {
+            // The game's own screen is up, which only its next frame draws.
+            if let Some(events) = self.loading_events {
+                events();
+            }
             return;
         };
         if at.elapsed() < APART {
@@ -156,6 +215,37 @@ impl Renderer {
         }
         // (A device lost here is replaced by the next frame.)
         let _ = self.present_loading(done, scale);
+    }
+
+    /// Presents the loading screen `scene` is drawn behind, out of sight (true):
+    /// the game's own once all of it can be drawn, until then what the window
+    /// opened with. False while the screen fades in over a scene on show, which
+    /// is then drawn as ever. Called before the scene is drawn, whose
+    /// `frame_skipped` the host reads.
+    pub fn present_cover(
+        &mut self,
+        scene: &RenderScene,
+        done: f32,
+        scale: f32,
+    ) -> Result<bool, RenderError> {
+        let drawn = self.render_cover(scene)?.is_some();
+        if !drawn && !self.awaiting_display {
+            return Ok(false);
+        }
+        if drawn && crate::deferred::frame_skipped() == 0 {
+            (self.cover_drawn, self.loading_shown) = (true, None);
+            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+            self.present_linked();
+        } else if !self.cover_drawn {
+            self.present_loading(done, scale)?;
+        }
+        // (Else the last picture of it stays.)
+        Ok(true)
+    }
+
+    /// What the window shows until the game draws its own loading screen.
+    pub fn set_opening_look(&mut self, look: crate::gpu::opening::OpeningLook) {
+        self.opening_look = look;
     }
 
     /// Presents the loading screen in place of a frame, `done` of 1 ready,
@@ -172,11 +262,12 @@ impl Renderer {
             self.acquire_surface_frame(&RenderTarget::Surface, false)?
         {
             let mut encoder = self.device.create_command_encoder(&Default::default());
-            crate::gpu::splash::Splash::draw(
-                &mut self.splash,
+            crate::gpu::opening::Opening::draw(
+                &mut self.opening,
                 (&self.device, &self.queue),
                 &mut encoder,
                 &view,
+                &self.opening_look,
                 (done, scale),
             );
             self.queue.submit([encoder.finish()]);

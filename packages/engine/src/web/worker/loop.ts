@@ -92,7 +92,6 @@ export class FrameLoop {
           if ((bits & PENDING_ROOM) !== 0) pumpRoom(engine);
           if ((bits & PENDING_SHARED) !== 0) pumpShared(engine);
           if (typeof answered.tick === "number") run.lastTick = answered.tick;
-          this.#gate.warmCovered();
           run.audio?.pump();
         }
       }

@@ -66,7 +66,6 @@ async function loadOwnSourceMap(): Promise<void> {
 export async function start(game: GameToken, data: Start, run: Run, gate: Gate, loop: FrameLoop): Promise<void> {
   try {
     fetchState(data.network);
-    gate.pageStages(data.stages === true);
     const received = new Received((data.expect?.wasm ?? 0) + (data.expect?.cooked ?? 0));
     const progress = (value: number, stage: string) =>
       self.postMessage({ type: "progress", value: onBar(stage, value), fraction: Math.max(0, Math.min(1, value)), stage, loaded: received.loaded, total: received.total });
@@ -169,7 +168,6 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
         console.info(`[og] pipelines ${choice.mode}: ${choice.reason}`);
       }, (message) => run.crash(message), () => loop.canvasLost());
     }
-    if (run.covered) glue.og_web_covered?.(true);
     glue.og_web_set_loading?.(
       (_engine, stage, fraction, label) => gate.report(stage, fraction, label),
       () => gate.idle(),
@@ -277,6 +275,8 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       run.playing = true;
       loop.schedule();
     } else if (run.rendering) {
+      // The cover stays for the press the page's gate takes; a harness has no gate.
+      if (data.prime) glue.og_web_gate(engine.id, onBar("prime", 1));
       let primed = false;
       if (data.prime && engine.probe.tick() === 0) {
         const first = engine.advance(1);

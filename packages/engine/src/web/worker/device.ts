@@ -313,7 +313,5 @@ export function warmPaced(warm: () => boolean): boolean {
   return more;
 }
 
-/** Speculative pipelines compiling at once on Dawn's workers, so a frame's own are not queued behind them all. */
-export const WARM_COMPILING = 6;
-/** The same behind the play gate: the tap can come at any moment, and what is in flight then slows the first played frames. */
+/** Speculative pipelines compiling at once behind the play gate, so a frame's own are not queued behind them all: the tap can come at any moment, and what is in flight then slows the first played frames. */
 export const GATE_COMPILING = 2;

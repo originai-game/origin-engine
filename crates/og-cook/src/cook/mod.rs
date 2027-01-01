@@ -90,6 +90,9 @@ use std::time::Instant;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CookError(pub String);
 
+/// The asset id of the texture made of project.ts `publish.loading.image`.
+pub const LOADING_IMAGE: &str = "base/loading-image";
+
 impl fmt::Display for CookError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
@@ -489,6 +492,7 @@ fn cook_locked(
     // Projected scatter needs both resolved mesh operands and the checked
     // TS field snapshot, just like the terrain writer and navmesh baker.
     scene::expand(root, &mut sources, &content, form);
+    materials::loading_image(root, &project.source.input, &mut sources)?;
     for s in sources.iter_mut().filter(|s| s.kind == &scene::SCENE) {
         s.hash = stage::source_hash(s);
     }

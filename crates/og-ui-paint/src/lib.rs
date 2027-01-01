@@ -2620,24 +2620,23 @@ impl PaintRenderer {
             .any(|s| matches!(s, Step::Backdrops(_) | Step::Blend(_)))
     }
 
-    /// Can paint replace the scene outright? Only a top-level first quad
-    /// can establish coverage without inspecting any intervening groups.
+    /// The quad with which paint replaces the scene outright, and all before
+    /// it. Only the first is asked, or with `any` each one outside a group,
+    /// which may be drawn at less than it says (a screen that fades).
     pub fn covers_output(
         paint: &Paint,
         size: (u32, u32),
+        any: bool,
         opaque: impl Fn(TextureHandle) -> bool,
-    ) -> bool {
-        let Some(q) = paint.quads.first() else {
-            return false;
-        };
+    ) -> Option<usize> {
         if paint.height <= 0.0
-            || Self::reads_target(paint)
+            || (!any && Self::reads_target(paint))
             || paint
                 .rounds
                 .iter()
                 .any(|r| r.invert == og_draw::paint::ROUND_DEPTH)
         {
-            return false;
+            return None;
         }
         let area = [
             0.0,
@@ -2645,19 +2644,30 @@ impl PaintRenderer {
             size.0 as f32 / (size.1 as f32 / paint.height),
             paint.height,
         ];
-        if q.kind != PaintKind::Image as u32 {
-            return covers(paint, q, area);
-        }
-        let rect = og_draw::paint::PaintQuad {
-            kind: PaintKind::Solid as u32,
-            ..*q
+        let hides = |q: &og_draw::paint::PaintQuad| {
+            if q.kind != PaintKind::Image as u32 {
+                return covers(paint, q, area);
+            }
+            let rect = og_draw::paint::PaintQuad {
+                kind: PaintKind::Solid as u32,
+                ..*q
+            };
+            q.b == og_draw::paint::IMAGE_FILL
+                && q.xf == 0
+                && q.p == [0.0; 4]
+                && q.radius == [0.0; 4]
+                && covers(paint, &rect, area)
+                && opaque(TextureHandle::from_bits(q.a))
         };
-        q.b == og_draw::paint::IMAGE_FILL
-            && q.xf == 0
-            && q.p == [0.0; 4]
-            && q.radius == [0.0; 4]
-            && covers(paint, &rect, area)
-            && opaque(TextureHandle::from_bits(q.a))
+        let asked = if any { paint.quads.len() } else { 1 };
+        let grouped = |k: u32| {
+            let mut groups = paint.groups.iter();
+            groups.any(|g| !g.backdrop && g.quad < k && k < g.end)
+        };
+        let quads = paint.quads[..asked.min(paint.quads.len())].iter();
+        quads
+            .enumerate()
+            .rposition(|(k, q)| hides(q) && !(any && grouped(k as u32)))
     }
 
     /// Whether the main draw ends its pass at a backdrop, programmable blend, or
@@ -2884,6 +2894,12 @@ impl PaintRenderer {
                 || materials.holds(v)
                 || self.targets.iter().flatten().any(|t| t.view == *v)
         });
+        if self.order.is_empty() {
+            // Made ahead of the first group to show; a frame without one
+            // draws whole before it is.
+            og_gpu::deferred::Start::start(&self.layer_pipelines[0]);
+            return 0;
+        }
         let mut draws = 0;
         let Some(pipelines) = self.blend_pipelines(&self.layer_pipelines) else {
             return 0;
@@ -3875,10 +3891,47 @@ mod tests {
             color: [1.0; 4],
             ..PaintQuad::zeroed()
         });
-        let full = |paint: &Paint| PaintRenderer::covers_output(paint, (400, 200), |_| true);
+        let covers = |paint: &Paint, size, any, opaque: bool| {
+            PaintRenderer::covers_output(paint, size, any, |_| opaque)
+        };
+        let full = |paint: &Paint| covers(paint, (400, 200), false, true).is_some();
         assert!(full(&paint));
-        assert!(!PaintRenderer::covers_output(&paint, (401, 200), |_| true));
-        assert!(!PaintRenderer::covers_output(&paint, (400, 200), |_| false));
+        assert_eq!(covers(&paint, (401, 200), false, true), None);
+        assert_eq!(covers(&paint, (400, 200), false, false), None);
+        // Under a loading screen that fades, the scene is still seen.
+        let any = |paint: &Paint| covers(paint, (400, 200), true, true);
+        let group = |quad, end| PaintGroup {
+            quad,
+            end,
+            first: 0,
+            count: 0,
+            xf: 0,
+            backdrop: false,
+            material: None,
+        };
+        let composite = |a| PaintQuad {
+            kind: PaintKind::Group as u32,
+            a,
+            ..PaintQuad::zeroed()
+        };
+        assert_eq!(any(&paint), Some(0));
+        paint.quads.insert(0, composite(0));
+        assert_eq!(any(&paint), Some(1));
+        paint.groups.push(group(0, 2));
+        assert_eq!(any(&paint), None);
+        // What stands under it is not drawn with it, and what stands over it
+        // names the groups it did.
+        paint.groups[0].end = 1;
+        paint.quads.extend([composite(1), PaintQuad::zeroed()]);
+        paint.groups.push(group(2, 4));
+        let alone = paint.from_quad(any(&paint).expect("covers"));
+        assert_eq!(alone.quads.len(), 3);
+        assert_eq!(alone.quads[1].a, 0);
+        assert_eq!(alone.groups, [group(1, 3)]);
+        assert_ne!(alone.generation, paint.generation);
+        paint.groups.clear();
+        paint.quads.truncate(2);
+        paint.quads.remove(0);
         paint.alphas = vec![0.99];
         assert!(!full(&paint));
         paint.alphas[0] = 1.0;

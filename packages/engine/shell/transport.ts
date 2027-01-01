@@ -31,8 +31,6 @@ export interface PageGame {
 /** What the Player page used to draw around the game, for the page to draw itself. */
 export interface PageInfo {
   readonly title: string | null;
-  readonly cover: string | null;
-  readonly backdrop: string | null;
   readonly back: string | null;
   readonly portal: string | null;
 }
@@ -268,7 +266,7 @@ export function connectPage(game: PageGame, env: TransportEnv, events: PlayerEve
     capabilities = Array.isArray(m["capabilities"]) ? (m["capabilities"] as unknown[]).filter((c): c is string => typeof c === "string") : [];
     content = str(m["content"]) ?? undefined;
     const p = (m["page"] ?? null) as Record<string, unknown> | null;
-    page = p && typeof p === "object" ? { title: str(p["title"]), cover: str(p["cover"]), backdrop: str(p["backdrop"]), back: str(p["back"]), portal: str(p["portal"]) } : null;
+    page = p && typeof p === "object" ? { title: str(p["title"]), back: str(p["back"]), portal: str(p["portal"]) } : null;
     events.hello?.({ started: false, paused: false, capabilities });
     return true;
   });

@@ -73,6 +73,16 @@ impl CodeGraph {
             .any(|written| name.starts_with(written))
     }
 
+    /// The default faces its bundle holds: all of them behind a UI; without
+    /// one the face the engine's loading screen writes the game's name in.
+    pub(super) fn faces(&self) -> Vec<&'static str> {
+        match self.tsx {
+            true => og_ui::pack::DEFAULT_FONT_ASSETS.to_vec(),
+            false if self.tables.is_empty() => Vec::new(),
+            false => og_ui::pack::role_face("sans").into_iter().collect(),
+        }
+    }
+
     /// The graph the bundler wrote at `path` for the project at `project`.
     pub fn read(path: &Path, project: &Path) -> Result<CodeGraph, String> {
         #[derive(serde::Deserialize)]
@@ -118,6 +128,12 @@ impl CodeGraph {
         let mut queue: std::collections::VecDeque<PathBuf> = std::collections::VecDeque::new();
         visited.insert(entry.clone());
         queue.push_back(entry);
+        // build.ts bundles the engine's loading screen with every game.
+        let screen = ui.join("loading.en.strings.ts");
+        if screen.is_file() {
+            visited.insert(screen.clone());
+            queue.push_back(screen);
+        }
         while let Some(file) = queue.pop_front() {
             let ext = file.extension().and_then(|e| e.to_str());
             if !matches!(
@@ -273,6 +289,8 @@ impl CodeGraph {
         // game's string tables). Their original TS need not name its own ID.
         let project =
             super::super::source_project::Project::open(&root).map_err(|e| e.to_string())?;
+        // The engine's loading screen writes it.
+        graph.text.insert(project.input.name.clone());
         let index =
             super::super::source_index::Index::open(&root, &project).map_err(|e| e.to_string())?;
         graph.prefixes.extend(

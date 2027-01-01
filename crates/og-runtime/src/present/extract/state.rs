@@ -274,14 +274,15 @@ pub(crate) struct RenderState {
     /// those are made and the game is played: the lit variants with every
     /// feature, one at a time.
     pub compile_rest: bool,
-    /// The game waits for its loading ([`crate::present::loading`]).
+    /// The loading screen is up ([`crate::present::loading`]): the opening,
+    /// a scene change or a level. What only play needs is made once it is off.
     pub loading: bool,
     /// og.render.compile also asked for the work a played tick first
     /// reaches ([`crate::present::loading::warm_tick`]), done after the
     /// next frame.
     pub warm_tick: bool,
     /// The scene was whole once (even if pipelines were still warming), or
-    /// the game called og.loading.done: display frames from then on adapt their
+    /// the loading screen came off: display frames from then on adapt their
     /// exposure; before it each meters its own (`SceneFrame::loading`).
     pub loaded: bool,
     /// The swaying models (og.Model.sway, `sway.rs`): their tops and the
@@ -1147,7 +1148,7 @@ mod tests {
             Default::default(),
         )));
         crate::og_render_compile(id);
-        assert!(!crate::og_loading_idle(id));
+        assert!(crate::present::barrier::busy(&eng));
         crate::engine::extract_frame(&eng, &eng.world_ref().unwrap(), None, true).unwrap();
         assert!(!eng.render.borrow().scene.frame.loading);
         drop(eng);

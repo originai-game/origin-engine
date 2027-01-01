@@ -42,10 +42,8 @@ test("a building comes when it is due, as og.procgen.building makes it, and once
     // The first tick's are there in it.
     expect(must(ask(hut(6)))).toEqual(must(og.procgen.building(hut(6))));
     expect(ask(flat)).toEqual(refused as never);
-    expect(og.loading.idle(w)).toBeTrue();
     e.advance(1);
     expect(must(ask(hut(6)))).toBeNull();
-    expect(og.loading.idle(w)).toBeFalse();
     e.advance(5);
     expect(must(ask(hut(6)))).toBeNull();
     e.advance(1);

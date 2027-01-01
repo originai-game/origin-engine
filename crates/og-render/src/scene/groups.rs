@@ -581,6 +581,10 @@ pub struct SceneFrame {
     /// instead of adapting from one that drew less of it, so the first
     /// whole frame starts from its own light, as a capture does.
     pub loading: bool,
+    /// The loading screen covers the frame, this much of 1 ready: a host shows
+    /// the UI alone ([`crate::Renderer::render_cover`]) and draws the scene out
+    /// of sight until it is whole.
+    pub cover: Option<f32>,
     /// The game waits for its loading, or og.render.compile has pipelines
     /// left to make, on a host that compiles few at once: a frame asks for
     /// none ahead of its use, which would take their turn.

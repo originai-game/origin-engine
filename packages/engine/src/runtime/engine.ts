@@ -18,6 +18,7 @@ import { QueryImpl, learnBuild } from "./views.ts";
 import { rateOf, rates, uiReactor, uiReactors, worldFor, worlds } from "./world.ts";
 import { decodeWire, encodeWire } from "./wire.ts";
 import { disposeRenderer, readUiState, renderers, runPresentationMounts } from "../ui/index.ts";
+import { disposeLoading, pumpLoading } from "../ui/loading.ts";
 import { disposeInspector, pumpInspector } from "../ui/inspector-host.ts";
 
 // ── the dispatcher ────────────────────────────────────────────────────────
@@ -60,6 +61,7 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
       eng?.pumpPlatform();
       eng?.pumpServer();
       pumpInspector(engine);
+      pumpLoading(engine);
       // Stores the host wrote outside a TS call (the probe server's
       // restore, a rollback) reach their subscribers before the UI's ops.
       uiReactors.get(engine)?.flush();
@@ -262,6 +264,8 @@ export interface FrameAnswer {
   ticks?: number;
   tick?: number;
   rendered?: boolean;
+  /** The loading screen covers the game (og.loading). */
+  loading?: boolean;
   paused?: boolean;
   quit?: boolean;
   behind?: number;
@@ -572,6 +576,7 @@ export class Engine {
     rt.epoch++;
     this.#server.close?.();
     disposeInspector(this.id);
+    disposeLoading(this.id);
     disposeRenderer(this.id);
     for (const scope of uiReactors.get(this.id)?.scopes.values() ?? []) scope.dispose();
     uiReactors.delete(this.id);

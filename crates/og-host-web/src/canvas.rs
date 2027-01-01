@@ -36,6 +36,8 @@ struct CanvasBackend {
     warming_surface: bool,
     /// The last visible cover went away before the world finished warming.
     waiting_for_scene: bool,
+    /// When the scene was last drawn behind the loading screen (ms).
+    behind_at: f64,
     /// A display frame drew the whole scene with nothing left to upload,
     /// which is when the page shows its first (`run.ts` `relay`). Before it
     /// no model waits for its textures: the page does.
@@ -56,6 +58,11 @@ struct CanvasBackend {
 const RECOVERY_MS: f64 = 10_000.0;
 const RETRY_MS: f64 = 250.0;
 
+/// How often the scene is drawn behind the loading screen while pipelines compile, in ms.
+const BEHIND_MS: f64 = 50.0;
+/// The same on a software GPU, which draws and compiles on the CPU.
+const BEHIND_SOFTWARE_MS: f64 = 1000.0;
+
 // A request already accepted by the browser can be queued behind the
 // previous device's pipeline compiles. Bound it separately from retries.
 const REQUEST_MS: f64 = 60_000.0;
@@ -66,6 +73,8 @@ thread_local! {
     static PRESENT_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The last display attempt drew the scene and left nothing of it out.
     static SCENE_WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The canvas shows a UI of the game's, so the page can take its own down.
+    static COVER_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Canvases lost with their GPU device, by engine: `None` until the page gives another.
     static CANVASES: std::cell::RefCell<og_core::IdMap<u32, Option<web_sys::OffscreenCanvas>>> = const { std::cell::RefCell::new(og_core::IdMap::new()) };
 }
@@ -76,10 +85,16 @@ pub(super) fn present_pending() -> bool {
 
 /// Whether the last display frame drew the whole scene, so a capture now
 /// draws with pipelines that are made. A frame that only presents an opaque
-/// UI, or that a covered canvas skips, draws none of it.
+/// UI draws none of it.
 #[wasm_bindgen]
 pub fn og_web_scene_whole() -> bool {
     SCENE_WHOLE.with(|w| w.get())
+}
+
+/// Whether the canvas shows the game's loading screen, or a frame of the game.
+#[wasm_bindgen]
+pub fn og_web_cover_shown() -> bool {
+    COVER_SHOWN.with(|c| c.get())
 }
 
 /// The browser lost the engine's canvas with its GPU device: no renderer is
@@ -123,7 +138,10 @@ impl CanvasBackend {
                 self.stats = stats;
                 if og_render::frame_skipped() == 0 {
                     self.drawn += 1;
-                    PRESENT_PENDING.with(|p| p.set(false));
+                    if self.readback.is_none() {
+                        PRESENT_PENDING.with(|p| p.set(false));
+                        COVER_SHOWN.with(|c| c.set(true));
+                    }
                 }
             }
             Err(
@@ -355,6 +373,8 @@ impl RenderBackend for CanvasBackend {
                 };
                 if let Some(image) = image {
                     if !*complete && !readback.shown {
+                        // The scene it drew behind the screen took till now.
+                        self.behind_at = js_sys::Date::now();
                         readback.pending = None;
                         return Ok(());
                     }
@@ -383,6 +403,7 @@ impl RenderBackend for CanvasBackend {
                         .put_image_data(&data, 0.0, 0.0)
                         .map_err(|e| format!("canvas presentation: {e:?}"))?;
                     readback.shown |= *complete;
+                    COVER_SHOWN.with(|c| c.set(readback.shown));
                     readback.pending = None;
                 }
             }
@@ -393,13 +414,38 @@ impl RenderBackend for CanvasBackend {
                 return Ok(());
             }
         }
-        if self.drawn == 0
+        let covers = scene.frame.cover.is_some();
+        // Handed to the canvas as it is, before the scene is drawn over it.
+        if covers && self.readback.is_some() && self.present_cover(scene)? {
+            if og_render::frame_skipped() == 0 {
+                let request = self.renderer.begin_capture().map_err(|e| e.to_string())?;
+                if let Some(readback) = &mut self.readback {
+                    readback.pending = Some((request, true));
+                }
+            }
+            let now = js_sys::Date::now();
+            if og_render::frame_pipelines_pending() > 0 && now - self.behind_at < BEHIND_SOFTWARE_MS
+            {
+                return Ok(());
+            }
+            self.behind_at = now;
+        }
+        if (self.drawn == 0 || covers)
             && self.canvas.is_some()
             && self.readback.is_none()
             && self.present_cover(scene)?
         {
             self.warming_surface = true;
-            return Ok(());
+            // The screen moves on every frame; the scene behind it is drawn
+            // again less often while it waits for the compiler, whose thread
+            // its commands would take.
+            let now = js_sys::Date::now();
+            if !covers
+                || og_render::frame_pipelines_pending() > 0 && now - self.behind_at < BEHIND_MS
+            {
+                return Ok(());
+            }
+            self.behind_at = now;
         }
         let target = if self.warming_surface || self.readback.is_some() || self.canvas.is_none() {
             RenderTarget::Offscreen
@@ -447,7 +493,7 @@ impl RenderBackend for CanvasBackend {
             let ground_made = self.stats.ground_made;
             self.warming_surface =
                 self.renderer.history().0 == previous || og_render::frame_skipped() != 0 || pending;
-            if self.drawn != 0 && self.losses == 0 {
+            if self.drawn != 0 && self.losses == 0 && !covers {
                 self.waiting_for_scene = !self.present_cover(scene)?;
                 // The overlay has its own stats, but idle tracks the world underneath.
                 self.stats.placement_pending = pending;
@@ -463,6 +509,9 @@ impl RenderBackend for CanvasBackend {
         self.waiting_for_scene = false;
         self.drawn += 1;
         if let Some(readback) = &mut self.readback {
+            if readback.pending.is_some() {
+                return Ok(());
+            }
             // Bound incomplete warmup frames too: otherwise the software
             // GPU's queue grows while its first pipelines compile. Only a
             // complete frame counts as the first presentation.
@@ -472,6 +521,7 @@ impl RenderBackend for CanvasBackend {
             ));
         } else {
             PRESENT_PENDING.with(|p| p.set(false));
+            COVER_SHOWN.with(|c| c.set(true));
         }
         // A reader of every frame: this one's readback starts now (the
         // renderer copied it offscreen before presenting it).
@@ -860,6 +910,7 @@ async fn attach(
             losses: 0,
             warming_surface: false,
             waiting_for_scene: false,
+            behind_at: 0.0,
             shown_whole: false,
             recovering: None,
             lost_at: None,

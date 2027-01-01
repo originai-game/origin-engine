@@ -19,8 +19,8 @@ use og_ecs::World;
 use og_input::frame::InputFrame;
 use og_input::{
     A11yAction, ActionFeed, Gamepad, InjectedInput, Input, InputCaptureMask, InputLayer,
-    InputSink as OgInputSink, InputSurface, PointerAction, PointerButton, Pointers, SimInputDelta,
-    TextInput, quantize_subtick,
+    InputSink as OgInputSink, InputSurface, KeyAction, PointerAction, PointerButton, Pointers,
+    SimInputDelta, TextInput, quantize_subtick,
 };
 use og_ui_model::{UiInputSnapshot, UiZoneFeedback};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -47,6 +47,10 @@ pub struct HostInputRouter {
     ui_later: Vec<(InjectedInput, PointerOwner)>,
     ui_text: Vec<TextInput>,
     ui_a11y: Vec<A11yAction>,
+    /// The loading screen covers the game, and what went down under it: its
+    /// release is not the game's either.
+    covered: bool,
+    under: Vec<InjectedInput>,
 }
 
 /// Shared handle held by `Engine`, `RuntimeInputSink`, and pre-tick routing.
@@ -58,6 +62,53 @@ pub fn lock(shared: &SharedInputRouter) -> MutexGuard<'_, HostInputRouter> {
 }
 
 impl HostInputRouter {
+    /// The loading screen went up (`on`) or came off; the keys that went down
+    /// under it and are still held, and each gamepad as it is now.
+    pub fn cover(&mut self, on: bool) -> Vec<InjectedInput> {
+        self.covered = on;
+        let mut held = std::mem::take(&mut self.under);
+        held.retain(|e| matches!(e, InjectedInput::Key { .. } | InjectedInput::Gamepad(_)));
+        held
+    }
+
+    /// Whether the game gets `event` under the loading screen: only the release
+    /// of what it saw go down.
+    fn under_cover(&mut self, event: &InjectedInput) -> bool {
+        match event {
+            // The host's word on the lock, no press.
+            InjectedInput::PointerLock { .. } => return true,
+            InjectedInput::Gamepad(pad) => {
+                self.under
+                    .retain(|e| !matches!(e, InjectedInput::Gamepad(p) if p.pad == pad.pad));
+                self.under.push(event.clone());
+                return false;
+            }
+            _ => {}
+        }
+        let same = |e: &InjectedInput| match (e, event) {
+            (InjectedInput::Key { key: a, .. }, InjectedInput::Key { key: b, .. }) => a == b,
+            (InjectedInput::Pointer { id: a, .. }, InjectedInput::Pointer { id: b, .. }) => a == b,
+            _ => false,
+        };
+        let (down, up) = match event {
+            InjectedInput::Key { action, .. } => {
+                (*action == KeyAction::Down, *action == KeyAction::Up)
+            }
+            InjectedInput::Pointer { action, .. } => {
+                (*action == PointerAction::Down, *action == PointerAction::Up)
+            }
+            _ => (false, false),
+        };
+        let known = self.under.iter().position(same);
+        if down && known.is_none() {
+            self.under.push(event.clone());
+        } else if up && let Some(i) = known {
+            self.under.remove(i);
+            return false;
+        }
+        up
+    }
+
     pub fn set_surface(&mut self, surface: InputSurface) {
         self.surface = surface;
     }
@@ -77,6 +128,9 @@ impl HostInputRouter {
         self.capture_mask.insert(decision.capture_mask);
         if decision.forward_to_ui {
             self.mirror_ui(event, decision.owner);
+        }
+        if self.covered {
+            return self.under_cover(event);
         }
         decision.forward_to_sim
     }

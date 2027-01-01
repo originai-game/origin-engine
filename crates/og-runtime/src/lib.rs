@@ -151,8 +151,10 @@ pub use present::geometry::{
     og_render_torus_geometry, og_render_tube_geometry, og_render_update_geometry,
 };
 pub use present::light2d_at::og_render_light2d_at;
+#[cfg(not(target_arch = "wasm32"))]
+pub use present::loading::opening_look;
 pub use present::loading::{
-    og_loading_done, og_loading_idle, og_loading_stage, og_loading_status, og_render_compile,
+    loading_pressed, og_loading_retry, og_loading_status, og_render_compile, set_loading_gate,
     warm_tick,
 };
 pub use present::probes::probe_cache_dir;
@@ -164,6 +166,7 @@ pub use present::views::{
 };
 pub use world::assets::{Fetch, prepare_textures};
 pub use world::buildings::og_procgen_building_later;
+pub use world::builds::{og_loading_cover, og_loading_stage};
 pub use world::save::{
     og_save_edit_close, og_save_edit_drop_type, og_save_edit_get_version, og_save_edit_records,
     og_save_edit_rename_field, og_save_edit_rename_type, og_save_edit_set_records,

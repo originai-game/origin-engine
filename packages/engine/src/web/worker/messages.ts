@@ -41,8 +41,7 @@ export interface Start {
   network?: SharedArrayBuffer;
   rpc?: RpcRings;
   autoplay?: boolean;
-  /** The page draws the loading screen (project.ts `loading page`, fork s61): the canvas covered until og.loading.done. */
-  stages?: boolean;
+
   /**
    * project.ts `publish { pipelines }`, absent for `auto` (worker/device.ts `choose`):
    * `sync` creates immediately, `async` queues batches, `prewarm` batches only behind the gate.
@@ -111,6 +110,7 @@ export type Message =
   | { type: "stop" }
   | { type: "input"; event: InjectedInput }
   | { type: "play"; on: boolean }
+  | { type: "pressed" }
   | { type: "rpc"; frame: string }
   | { type: "viewport"; viewport: Viewport }
   | { type: "resize"; width: number; height: number; viewport: Viewport }

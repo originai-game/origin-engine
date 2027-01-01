@@ -192,31 +192,12 @@ impl GlassPasses {
         };
         let source_linear_view = twin.filter(|f| f.has_srgb_suffix()).map(view_as);
         let source_encoded_view = twin.filter(|f| !f.has_srgb_suffix()).map(view_as);
-        let group = |view: &wgpu::TextureView, params: &wgpu::Buffer| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("glass"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: params.as_entire_binding(),
-                    },
-                ],
-            })
-        };
-        let blit_group = group(&source_view, &self.off);
+        let blit_group = self.group(device, &source_view, &self.off);
         // Decode the stored bytes with the CPU filter's transfer curve.
         // Hardware sRGB decode approximations are amplified by correction
         // matrices when a corrected channel is close to black.
-        let filter_group = group(
+        let filter_group = self.group(
+            device,
             source_encoded_view.as_ref().unwrap_or(&source_view),
             &self.filter_params,
         );
@@ -229,6 +210,60 @@ impl GlassPasses {
             blit_group,
             filter_group,
         }
+    }
+
+    fn group(
+        &self,
+        device: &wgpu::Device,
+        view: &wgpu::TextureView,
+        params: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glass"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: params.as_entire_binding(),
+                },
+            ],
+        })
+    }
+
+    /// Asks for what [`Self::copy`] draws with.
+    pub fn start_copy(&self) {
+        crate::deferred::Start::start(&self.blit);
+    }
+
+    /// Whether [`Self::copy`] can be drawn now.
+    pub fn copies(&self) -> bool {
+        self.blit.get().is_some()
+    }
+
+    /// Copies `from`, of the output's size and format, to the output.
+    pub fn copy(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut crate::Encoder,
+        from: &wgpu::TextureView,
+        output: &wgpu::TextureView,
+    ) {
+        fullscreen_pass(
+            encoder,
+            "cover copy",
+            output,
+            wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            self.blit.get(),
+            &self.group(device, from, &self.off),
+        );
     }
 
     /// Copies the source to the output, unchanged.

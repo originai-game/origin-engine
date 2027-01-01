@@ -139,6 +139,7 @@ impl RenderScene {
                 camera_cut: false,
                 unseen: false,
                 loading: false,
+                cover: None,
                 awaited: false,
                 probes_wait: false,
                 motion_camera: None,
@@ -491,6 +492,12 @@ impl RenderScene {
     /// texels were never held (an encoded one, a render target).
     pub(crate) fn texture_kept(&self, handle: TextureHandle) -> Option<f32> {
         self.textures.get(handle.index())?.kept
+    }
+
+    /// Whether every texel of a texture has full alpha, asked without loading
+    /// released texels back. False where it is not known.
+    pub fn texture_opaque(&self, handle: TextureHandle) -> bool {
+        self.textures.get(handle.index()).is_some_and(|t| t.opaque)
     }
 
     /// A pre-encoded texture (`None` for an RGBA8 one or a foreign handle).

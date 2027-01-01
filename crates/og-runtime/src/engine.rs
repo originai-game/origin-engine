@@ -198,14 +198,17 @@ pub trait Hooks {
         let _ = path;
         None
     }
-    /// The game's loading screen (og.loading): a stage it reported, or
-    /// `done` (`stage` is `"done"`). A web host tells its page; a native
-    /// host has no page to tell.
-    fn loading(&self, engine: u32, stage: &str, fraction: f64, label: &str) {
-        let _ = (engine, stage, fraction, label);
+    /// A stage of the game's build (og.loading.stage). A web host tells its
+    /// page; a native host has no page to tell.
+    fn loading(&self, engine: u32, fraction: f64, label: &str) {
+        let _ = (engine, fraction, label);
+    }
+    /// The loading screen came off the game.
+    fn revealed(&self, engine: u32) {
+        let _ = engine;
     }
     /// Whether the renderer has nothing waiting that would make a frame draw
-    /// less than the scene (og.loading.idle): pipelines compiling, textures
+    /// less than the scene: pipelines compiling, textures
     /// to upload, font faces to fetch. A host that makes them at once is idle.
     fn loading_idle(&self, engine: u32) -> bool {
         let _ = engine;

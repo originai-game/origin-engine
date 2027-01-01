@@ -9,7 +9,7 @@
 // the cooked manifest's (`profile` in cooked/bundle.ogb). Writes
 // into <dist>:
 //
-//   index.html                 the player shell (shell/page.ts): boot splash, gate, error card, badge;
+//   index.html                 the player shell (shell/page.ts): the first look, gate, error card, badge;
 //                              `<meta name="og-engine" content="<version>">`
 //   play.js                    the shell, bundled (minified with --publish)
 //   game.js                    the engine Worker: startWorker(game), the runtime, the game
@@ -54,7 +54,7 @@
 import { ENGINE_BUILD } from "../build-identity.ts";
 import { rebuildFix } from "./addon.ts";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readProject, readStringTableIndex } from "./project.ts";
 import { CAPABILITY_NAMES, type CapabilityName, type CapabilitySpec } from "../web/capabilities.ts";
 import { fileURLToPath } from "node:url";
@@ -66,7 +66,7 @@ import { BRAND_DIR } from "../../shell/brand.ts";
 import { DEFAULT_PUBLISH, ENGINE_VERSION, settingsOf, type GameProfile, type ProjectSettings, type PublishSettings } from "./web-build-settings.ts";
 import { AFTER_BOOT, SOUND_CHUNK, TEXTURE_MIPS, VIDEO_STREAM, WORD_DICTIONARY, downloadLines, downloadsOf, preloadsOf, serviceWorkerLists, streamGroupsOf, type Downloads, type SizeRow } from "./web-build-downloads.ts";
 import { ENGINE_FACTS, buildTrace, engineFacts, integrityOf, probeOf, sha256, sizesOfFiles, walk } from "./web-build-facts.ts";
-import { INSTALL_SCRIPT, PLAYER_TRANSPORTS, SHELL_DIR, aspectRatio, headersFile, pageHtml, pngSize, shellCss } from "./web-build-shell.ts";
+import { INSTALL_SCRIPT, PLAYER_TRANSPORTS, SHELL_DIR, aspectRatio, headersFile, loadingGround, pageHtml, pngSize, shellCss } from "./web-build-shell.ts";
 
 export { DEFAULT_PUBLISH, ENGINE_VERSION, settingsOf, type GameProfile, type ProjectSettings, type PublishSettings } from "./web-build-settings.ts";
 export { downloadLines, downloadsOf, serviceWorkerLists, streamGroupsOf, type DownloadBoot, type Downloads, type DownloadSum, type SizeRow } from "./web-build-downloads.ts";
@@ -415,9 +415,14 @@ export async function webBuild(project: string, entry: string, out: string, publ
     if (size.width !== size.height || size.width < 192) return fail(`project.ts publish.icon: ${p.icon} is ${size.width}x${size.height}; give a square PNG of at least 192 px (512 px is best)`);
     projectIcon = { bytes, size: size.width };
   }
+  // The page shows the file itself: no wasm decodes the cooked texture yet.
+  const loadingFile = typeof p.loading === "object" ? p.loading?.image : undefined;
+  if (loadingFile && !existsSync(join(project, loadingFile))) return fail(`project.ts publish.loading.image: ${loadingFile} does not exist; give a PNG, JPEG or WebP under assets/, or remove the property`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   replaced = true;
+  const loadingImage = loadingFile ? `loading${extname(loadingFile)}` : undefined;
+  if (loadingImage) cpSync(join(project, loadingFile!), join(out, loadingImage));
 
   // Inspect project metadata and string-table index once per build and reuse across all bundleGame calls.
   const checkedProject = readProject(project);
@@ -518,7 +523,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
   }
   // The shell's CSS, its install hook and the audio decoder's Worker are files, never inline
   // or `blob:`, so a strict Content-Security-Policy serves them.
-  writeFileSync(join(out, "shell.css"), shellCss());
+  writeFileSync(join(out, "shell.css"), shellCss(loadingGround(p)));
   if (publish) writeFileSync(join(out, "install.js"), INSTALL_SCRIPT);
   writeFileSync(join(out, "audio-decoder.js"), decoderSource());
   cpSync(cooked, join(out, "cooked"), { recursive: true });
@@ -618,8 +623,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
     madeWith: p.madeWith,
     ...(p.pipelines !== "auto" ? { pipelines: p.pipelines } : {}),
     ...(hasServer ? { server: true } : {}),
-    ...(p.loading !== "engine" ? { bootScreen: p.loading } : {}),
-    ...(p.loadingLabels ? { stageLabels: p.loadingLabels } : {}),
+    ...(p.loading === "page" ? { pageLoading: true } : {}),
     serviceWorker: publish,
     expect: { wasm: wasmBytes, cooked: cookedBytes, lanes: lanes ? statSync(join(out, served("origin-engine-lanes_bg.wasm"))).size : 0 },
     files: names,
@@ -632,7 +636,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
     ...(needsBasis ? {} : { noBasis: true }),
     ...(hasAv1 ? {} : { noAv1: true }),
   };
-  writeFileSync(join(out, "index.html"), pageHtml({ settings, profile, publish, config, icon, pwa: publish, play: served("play.js"), css: served("shell.css"), install: served("install.js") }));
+  writeFileSync(join(out, "index.html"), pageHtml({ settings, profile, publish, config, icon, pwa: publish, ...(loadingImage ? { loadingImage: served(loadingImage) } : {}), play: served("play.js"), css: served("shell.css"), install: served("install.js") }));
   writeFileSync(join(out, "_headers"), headersFile(p.isolation, Object.values(names)));
   if (p.isolation !== "off") writeFileSync(join(out, "origingame.runtime.json"), JSON.stringify({ crossOriginIsolated: true }) + "\n");
   if (publish) {
@@ -644,8 +648,8 @@ export async function webBuild(project: string, entry: string, out: string, publ
       scope: "./",
       display: "standalone",
       orientation: p.orientation,
-      background_color: "#14161b",
-      theme_color: "#14161b",
+      background_color: loadingGround(p),
+      theme_color: loadingGround(p),
       icons: icons.map((i) => ({ src: i.src, sizes: i.sizes, type: i.type, purpose: "any" })),
     };
     writeFileSync(join(out, "manifest.webmanifest"), JSON.stringify(webmanifest, null, 2) + "\n");

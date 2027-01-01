@@ -121,7 +121,7 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
         "content/dialogue/arrival.ts",
         "import {file} from '@origingame/engine/author';export default file.dialogue({name:'arrival',start:'Start',nodes:[{id:'Start',steps:[{kind:'line',id:'welcome',text:{key:'arrival.welcome'}}]}]});",
     );
-    let source = "import {defineProject,ref} from '@origingame/engine/author';\nimport {timing} from './lib/timing.ts';\nexport default defineProject({name:'港口',look:ref('base/looks/harbor'),id:'startup',entry:'src/main.ts',...timing,saveVersion:4,scene:'harbor',scenes:{harbor:ref('base/scenes/harbor'),inland:ref('base/scenes/inland')},create:{form:'2.5d'},publish:{out:'export',fit:'letterbox',aspect:'4:3',dprCap:1.5,loading:'game'},flow:{source:ref('base/dialogue/arrival'),screen:'game'}});\n";
+    let source = "import {defineProject,ref} from '@origingame/engine/author';\nimport {timing} from './lib/timing.ts';\nexport default defineProject({name:'港口',look:ref('base/looks/harbor'),id:'startup',entry:'src/main.ts',...timing,saveVersion:4,scene:'harbor',scenes:{harbor:ref('base/scenes/harbor'),inland:ref('base/scenes/inland')},create:{form:'2.5d'},publish:{out:'export',fit:'letterbox',aspect:'4:3',dprCap:1.5,loading:{color:'#10202b'}},flow:{source:ref('base/dialogue/arrival'),screen:'game'}});\n";
     write("project.ts", source);
     let snapshot = || {
         og().args(["inspect", "project", "--project", "src", "--json"])
@@ -138,15 +138,15 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
     assert_eq!(
         value["startup"],
         json!({
-            "tick":30,"seed":83,"saveVersion":4,"scene":"harbor",
+            "name":"港口","tick":30,"seed":83,"saveVersion":4,"scene":"harbor",
             "scenes":{"harbor":"base/scenes/harbor","inland":"base/scenes/inland"},
-            "profile":"3d","loading":"game","look":"base/looks/harbor",
+            "profile":"3d","loading":{"color":"#10202b"},"look":"base/looks/harbor",
             "flow":{"dialogue":"base/dialogue/arrival","screen":"game"}
         })
     );
     assert_eq!(
         value["publish"],
-        json!({"fit":"letterbox","aspect":"4:3","dprCap":1.5,"loading":"game"})
+        json!({"fit":"letterbox","aspect":"4:3","dprCap":1.5,"loading":{"color":"#10202b"}})
     );
     let dependencies = value["dependencies"].as_array().unwrap();
     for file in ["og-project.json", "project.ts", "lib/timing.ts"] {
