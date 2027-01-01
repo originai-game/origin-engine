@@ -87,11 +87,6 @@ export interface Start {
   telemetry?: boolean;
   /** Ask for the low-power GPU adapter: the player's power preference from the last load (og.render.setDisplay). */
   lowPower?: boolean;
-  /**
-   * The page's `(dynamic-range: high)`: the Worker has no matchMedia, and without it the renderer takes an SDR
-   * display for HDR and its sky clips white. Omitted where the page cannot ask either.
-   */
-  highDynamicRange?: boolean;
   /** A harness's: the renderer made for its compatibility tier on any adapter (ShellOptions `renderTier`). */
   renderTier?: "compat";
 }
@@ -130,7 +125,7 @@ export type Message =
   | { type: "fullscreen"; on: boolean }
   /** The display's refresh as the page measured it (shell/display.ts), Hz: og_present_refresh. */
   | { type: "refresh"; hz: number }
-  /** The page's `(dynamic-range: high)` changed: as `Start.highDynamicRange`. */
+  /** Whether the page shows more than SDR white (shell/range.ts); not until it says so. The Worker has no matchMedia, and a renderer that took an SDR display for HDR would clip its sky white. */
   | { type: "dynamic-range"; high: boolean }
   /** The page's display frame a Worker without requestAnimationFrame asked for (its `vsync`): its time on the shared timeline (performance.timeOrigin + the frame's timestamp). */
   | { type: "vsync"; time: number }

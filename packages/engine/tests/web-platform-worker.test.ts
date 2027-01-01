@@ -97,6 +97,42 @@ test("a web trace separates preparation, scripted work and the two waits without
   }
 });
 
+test("a canvas that did not take the HDR range goes back to standard range, and the page is told", () => {
+  const scope = globalThis as unknown as { postMessage?: ((m: unknown) => void) | undefined };
+  const own = scope.postMessage;
+  const posted: unknown[] = [];
+  scope.postMessage = (m) => posted.push(m);
+  try {
+    for (const mode of ["extended", "standard", undefined]) {
+      const run = new Run(() => {});
+      const ranges: boolean[] = [];
+      let skipped = 1;
+      run.glue = {
+        og_web_frame_skipped: () => skipped,
+        og_web_scene_whole: () => true,
+        og_web_set_dynamic_range: (_id: number, high: boolean) => ranges.push(high),
+      } as unknown as Glue;
+      run.engine = {} as Engine;
+      run.canvas = { getContext: () => ({ getConfiguration: () => (mode ? { toneMapping: { mode } } : {}) }) } as unknown as OffscreenCanvas;
+      run.rendering = run.firstFrame = run.rangeAsked = run.highDynamicRange = true;
+      run.trace.take = () => {};
+      run.page.relay = () => {};
+      const frame = { ok: true, rendered: true } as unknown as Parameters<Run["relay"]>[0];
+      posted.length = 0;
+      // Nothing was shown yet, so the canvas may still have its old range.
+      run.relay(frame);
+      expect([posted, ranges]).toEqual([[], []]);
+      skipped = 0;
+      run.relay(frame);
+      run.relay(frame);
+      const stayed = mode === "extended";
+      expect([posted, ranges, run.highDynamicRange]).toEqual(stayed ? [[], [], true] : [[{ type: "range-standard" }], [false], false]);
+    }
+  } finally {
+    scope.postMessage = own;
+  }
+});
+
 function frameBytes(payload: Uint8Array): Uint8Array {
   const out = new Uint8Array(4 + payload.length);
   new DataView(out.buffer).setUint32(0, payload.length, true);
@@ -418,45 +454,104 @@ test("bootWorker keeps startup platform calls in order and requires ready.rate",
   await expect(runBoot({ type: "ready", tier: "standard" })).rejects.toThrow(/tick rate/);
 });
 
-// Chrome reports an HDR display only some 0.1 s after the page began: a fast start asked before that.
-test("a display's range reported after the start reaches the Worker, until the shell stops", async () => {
+// Chrome cuts a Worker's canvas at SDR white unless the page itself shows something HDR (shell/range.ts).
+test("the Worker hears of an HDR display only while the page keeps an HDR canvas of its own up", async () => {
   const heard = new Set<() => void>();
   const range = {
     matches: false,
     addEventListener: (_: string, fn: () => void) => heard.add(fn),
     removeEventListener: (_: string, fn: () => void) => heard.delete(fn),
   };
-  const turn = (high: boolean) => {
+  const turn = async (high: boolean) => {
     range.matches = high;
     for (const fn of heard) fn();
+    await new Promise((done) => setTimeout(done));
   };
+  // What of the page and its WebGPU is used: the canvases it shows, the devices it holds, and what the browser refuses.
+  const up = new Set<unknown>();
+  const devices = new Set<() => void>();
+  let refuses: "" | "adapter" | "extended" = "";
+  const ownerDocument = {
+    createElement: () => {
+      const canvas = {
+        style: {},
+        setAttribute() {},
+        getContext: () => ({
+          configure() {},
+          getConfiguration: () => ({ toneMapping: { mode: refuses === "extended" ? "standard" : "extended" } }),
+          getCurrentTexture: () => ({ createView() {} }),
+        }),
+        remove: () => up.delete(canvas),
+      };
+      return canvas;
+    },
+    body: { append: (canvas: unknown) => up.add(canvas) },
+  };
+  const requestDevice = async () => {
+    let lose = () => {};
+    const lost = new Promise<void>((done) => (lose = done));
+    devices.add(lose);
+    return {
+      lost,
+      queue: { submit() {} },
+      createCommandEncoder: () => ({ beginRenderPass: () => ({ end() {} }), finish() {} }),
+      destroy() {
+        devices.delete(lose);
+        lose();
+      },
+    };
+  };
+  const gpu = { requestAdapter: async () => (refuses === "adapter" ? null : { requestDevice }) };
+  const ownGpu = Object.getOwnPropertyDescriptor(navigator, "gpu");
+  Object.defineProperty(navigator, "gpu", { value: gpu, configurable: true });
   const own = globalThis.matchMedia;
   globalThis.matchMedia = ((query: string) => (query === "(dynamic-range: high)" ? range : { matches: false })) as unknown as typeof matchMedia;
   try {
     const sent: Array<Record<string, unknown>> = [];
-    let answer: (e: MessageEvent) => void = () => {};
+    const listeners = new Set<(e: MessageEvent) => void>();
+    const answer = (data: unknown) => {
+      for (const fn of [...listeners]) fn({ data } as MessageEvent);
+    };
     const worker = {
       addEventListener: (type: string, fn: (e: MessageEvent) => void) => {
-        if (type === "message") answer = fn;
+        if (type === "message") listeners.add(fn);
       },
-      removeEventListener() {},
+      removeEventListener: (_: string, fn: (e: MessageEvent) => void) => listeners.delete(fn),
       postMessage: (m: Record<string, unknown>) => sent.push(m),
       terminate() {},
     } as unknown as Worker;
-    const canvas = { clientWidth: 100, clientHeight: 100, width: 100, height: 100, transferControlToOffscreen: () => ({}) } as unknown as HTMLCanvasElement;
+    const canvas = { clientWidth: 100, clientHeight: 100, width: 100, height: 100, transferControlToOffscreen: () => ({}), ownerDocument } as unknown as HTMLCanvasElement;
     const booting = bootWorker({ canvas, worker, glue: "g.js", wasm: "g.wasm" });
-    expect(sent[0]?.highDynamicRange).toBe(false);
-    turn(true);
-    answer({ data: { type: "ready", rate: 60 } } as MessageEvent);
+    const now = () => [sent.splice(0).map((m) => m["high"]), up.size, devices.size];
+    expect(now()).toEqual([[undefined], 0, 0]);
+    await turn(true);
+    expect(now()).toEqual([[true], 1, 1]);
+    answer({ type: "ready", rate: 60 });
     const { unfollowRange } = await booting;
-    turn(false);
+    await turn(false);
+    expect(now()).toEqual([[false], 0, 0]);
+    // The game's canvas stays at standard range.
+    await turn(true);
+    answer({ type: "range-standard" });
+    expect(now()).toEqual([[true], 0, 0]);
+    // A page that cannot have its canvas leaves the game's at standard range.
+    for (refuses of ["adapter", "extended"] as const) {
+      await turn(true);
+      expect(now()).toEqual([[], 0, 0]);
+    }
+    refuses = "";
+    // So does one that loses it.
+    await turn(true);
+    for (const lose of devices) lose();
+    await new Promise((done) => setTimeout(done));
+    expect(now()).toEqual([[true, false], 0, 0]);
+    await turn(true);
     unfollowRange();
-    turn(true);
-    expect(sent.slice(1)).toEqual([
-      { type: "dynamic-range", high: true },
-      { type: "dynamic-range", high: false },
-    ]);
+    await turn(false);
+    expect(now()).toEqual([[true], 0, 0]);
   } finally {
+    if (ownGpu) Object.defineProperty(navigator, "gpu", ownGpu);
+    else delete (navigator as { gpu?: unknown }).gpu;
     globalThis.matchMedia = own;
   }
 });

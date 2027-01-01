@@ -55,8 +55,10 @@ export class Run {
   canvas: OffscreenCanvas | undefined;
   /** Unconsumed images, or null when the browser presents the canvas directly. */
   bitmapPending: number | null = null;
-  /** The page's last word on its dynamic range since `start`, for a renderer not made yet. */
-  highDynamicRange: boolean | undefined;
+  /** The page's last word on its dynamic range, for a renderer not made yet. */
+  highDynamicRange = false;
+  /** The page said high: the next frame drawn on the canvas shows whether it took it. */
+  rangeAsked = false;
   /** The canvas is one the page made after the browser lost the first (FrameLoop.canvasLost). */
   canvasReplaced = false;
   rendering = false;
@@ -221,9 +223,10 @@ export class Run {
     this.trace.take(this.engine);
     this.page.relay(answered);
     if (!this.rendering || !answered.ok || answered.rendered === false) return;
-    if (this.firstFrame && this.bitmapPending === null) return;
+    if (this.firstFrame && this.bitmapPending === null && !this.rangeAsked) return;
     // Includes pending presentation during device recovery and on a readback canvas.
     if (this.glue!.og_web_frame_skipped() !== 0) return;
+    if (this.rangeAsked && this.glue!.og_web_scene_whole()) this.rangeTaken();
     if (this.bitmapPending !== null) {
       const image = this.canvas!.transferToImageBitmap();
       self.postMessage({ type: "bitmap", image }, [image]);
@@ -235,6 +238,19 @@ export class Run {
     this.firstFrame = true;
     this.boot.phase("present");
     post(this.boot.firstFrame(pipelineStats(this.glue)));
+  }
+
+  /**
+   * The canvas was drawn on since the page said high. One that is not `extended`, because the game asked for less
+   * or the browser has no such canvas, is back at standard range, and the page is told.
+   */
+  rangeTaken(): void {
+    this.rangeAsked = false;
+    const context = this.canvas?.getContext("webgpu") as { getConfiguration?(): { toneMapping?: { mode?: string } } | null } | null | undefined;
+    if (context?.getConfiguration?.()?.toneMapping?.mode === "extended") return;
+    this.highDynamicRange = false;
+    this.glue!.og_web_set_dynamic_range?.(this.engine!.id, false);
+    post({ type: "range-standard" });
   }
 
   /**

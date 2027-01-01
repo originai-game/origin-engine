@@ -8,6 +8,7 @@ import { fetchState } from "../fetch.js";
 import { createRpcRings, type RpcRings } from "../rpc-ring.ts";
 import type { ShellOptions } from "../shell.ts";
 import type { PlatformCall } from "../../platform-local.ts";
+import { followRange } from "./range.ts";
 import { pagePreferences, pixelSize, storedLowPower } from "./viewport.ts";
 
 /**
@@ -62,7 +63,7 @@ export interface Booted {
   readonly rpc: RpcRings | undefined;
   readonly dpr: number;
   readonly displayKey: string;
-  /** Stops telling the Worker of the page's dynamic range. */
+  /** Stops following the page's dynamic range (range.ts). */
   readonly unfollowRange: () => void;
 }
 
@@ -152,17 +153,12 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
   const displayKey = options.displayKey ?? `og.display:${globalThis.location?.pathname ?? "/"}`;
   const lowPower = options.lowPower ?? storedLowPower(displayKey);
   const network = fetchState();
-  // Chrome says `high` of an HDR display only some 0.1 s after the page began, and the window may move to another.
-  const range = globalThis.matchMedia?.("(dynamic-range: high)");
-  const ranged = () => worker.postMessage({ type: "dynamic-range", high: range.matches });
-  const unfollowRange = () => range?.removeEventListener?.("change", ranged);
   worker.postMessage(
     {
       type: "start",
       lowPower,
       ...(network ? { network } : {}),
       ...(options.renderTier ? { renderTier: options.renderTier } : {}),
-      ...(range ? { highDynamicRange: range.matches } : {}),
       glue: options.glue,
       wasm: options.wasm,
       ...("threads" in choice ? { lanes: { ...options.lanes!, threads: choice.threads } } : { lanesWhy: choice.why }),
@@ -193,7 +189,7 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
     },
     [offscreen],
   );
-  range?.addEventListener?.("change", ranged);
+  const unfollowRange = followRange(worker, canvas.ownerDocument);
   let answered: Ready;
   try {
     answered = await ready;
