@@ -32,7 +32,7 @@ fn agx_look(c: vec3<f32>, look: vec4<f32>) -> vec3<f32> {
   return l + look.y * (p - l);
 }
 
-fn agx(exposed: vec3<f32>, look: vec4<f32>, max_ev: f32) -> vec3<f32> {
+fn agx(exposed: vec3<f32>, look: vec4<f32>) -> vec3<f32> {
   let raw = exposed * look.z;
   let x = clamp(finite_pos3(raw), vec3<f32>(-FP16_MAX), vec3<f32>(FP16_MAX));
   let srgb_to_2020 = mat3x3<f32>(
@@ -52,6 +52,7 @@ fn agx(exposed: vec3<f32>, look: vec4<f32>, max_ev: f32) -> vec3<f32> {
     vec3<f32>(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
     vec3<f32>(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405));
   let min_ev = -12.47393;
+  let max_ev = 4.026069;
   var c = inset * (srgb_to_2020 * x);
   c = clamp((log2(max(c, vec3<f32>(1e-10))) - min_ev) / (max_ev - min_ev), vec3<f32>(0.0), vec3<f32>(1.0));
   c = outset * agx_look(agx_contrast(c), look);
@@ -85,7 +86,7 @@ fn neutral(raw: vec3<f32>) -> vec3<f32> {
 // Neutral) applied to `c`; `look` is AgX's (`agx_look`).
 fn tone_curve(c: vec3<f32>, curve: f32, look: vec4<f32>) -> vec3<f32> {
   if (curve > 2.5) { return neutral(c); }
-  if (curve > 1.5) { return agx(c, look, 4.026069); }
+  if (curve > 1.5) { return agx(c, look); }
   if (curve > 0.5) { return clamp(finite_pos3(c), vec3<f32>(0.0), vec3<f32>(1.0)); }
   return aces(c);
 }
@@ -108,16 +109,23 @@ fn neutral_hdr(raw: vec3<f32>, top: f32) -> vec3<f32> {
   return clamp(mix(c, vec3<f32>(new_peak), g), vec3<f32>(0.0), vec3<f32>(top));
 }
 
+// The brightest channel of a tone-mapped colour up to which HDR shows it as
+// SDR does.
+const SHARED: f32 = 0.6;
+
+// A colour of SDR's curve raised so that white lies at `top`: as it is up to
+// `SHARED`, then ever faster. Its channels rise alike, which keeps its hue.
+fn raised(c: vec3<f32>, top: f32) -> vec3<f32> {
+  let peak = max(c.r, max(c.g, c.b));
+  let over = clamp((peak - SHARED) / (1.0 - SHARED), 0.0, 1.0);
+  return c * (1.0 + (top - 1.0) * over * over * over / max(peak, SHARED));
+}
+
 // `tone_curve` for an extended-range output (post/display.rs `curve`):
-// hdr.x the headroom over SDR white the curves end at; ACES and AgX scaled
-// by hdr.y and look.z so middle grey lands where SDR puts it, with AgX's
-// log highlight ceiling expanded by log2(headroom).
+// hdr.x the headroom over SDR white the curves end at. What SDR shows below
+// its highlights, HDR shows alike.
 fn tone_curve_hdr(c: vec3<f32>, curve: f32, hdr: vec4<f32>, look: vec4<f32>) -> vec3<f32> {
   if (curve > 2.5) { return neutral_hdr(c, hdr.x); }
-  if (curve > 1.5) {
-    let max_ev = 4.026069 + log2(max(hdr.x, 1.0));
-    return agx(c, look, max_ev) * hdr.x;
-  }
-  if (curve > 0.5) { return clamp(finite_pos3(c), vec3<f32>(0.0), vec3<f32>(hdr.x)); }
-  return aces(c * hdr.y) * hdr.x;
+  if (curve > 0.5 && curve < 1.5) { return clamp(finite_pos3(c), vec3<f32>(0.0), vec3<f32>(hdr.x)); }
+  return raised(tone_curve(c, curve, look), hdr.x);
 }

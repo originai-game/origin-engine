@@ -17,7 +17,7 @@ struct Post {
   vignette: vec4<f32>,  // rgb: vignette colour, w: chromatic aberration at the corners (uv units, 0 off)
   grain: vec4<f32>,     // x: grain intensity (0 off), y: its size in pixels, z: its seed (0..1), w: the sharpening's strength (0 off)
   flash: vec4<f32>,     // rgb: flash colour, w: amount (0 off)
-  hdr: vec4<f32>,       // the HDR curves (post/display.rs `curve`): x headroom (0 SDR), y ACES's input scale
+  hdr: vec4<f32>,       // the HDR curves (post/display.rs `curve`): x headroom (0 SDR)
   flare: vec4<f32>,     // the lens flare (lens_flare.wgsl): x intensity (0 off), y 1 with the starburst, z its turn with the camera
   agx: vec4<f32>,       // AgX's look (post/display.rs `agx`): x contrast, y saturation, z input scale
   night: vec4<f32>,     // rgb: the colour a night fades into, of luminance 1, w: how far its shade sinks (0: as lit)

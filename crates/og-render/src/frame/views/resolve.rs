@@ -165,7 +165,7 @@ impl Views {
                 plan.size.0 as f32,
             ],
             hdr,
-            agx: crate::post::display::agx(look, hdr),
+            agx: crate::post::display::agx(look),
         };
         crate::traffic::write_buffer(queue, &slot.resolve_buffer, 0, bytemuck::bytes_of(&u));
         let pipeline = &self.pipelines[&(format, entry)];
