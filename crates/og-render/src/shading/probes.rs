@@ -225,16 +225,25 @@ pub(crate) struct Captured {
     pub tick: u64,
     pub sky: Option<f32>,
     pub view: CaptureView,
-    /// Whether the irradiance field lit the room ([`crate::gi_probes::GiProbes::lights`]).
-    /// Where it did not reach, the faces hold the open sky's light indoors.
-    pub lit: bool,
+    /// Whether the irradiance field lit the room then
+    /// ([`crate::gi_probes::GiProbes::lights`]). Where it did not reach
+    /// (`None`), the faces hold the open sky's light indoors.
+    pub lit: Option<bool>,
 }
 
 impl Captured {
     /// Whether `p`'s faces are to be drawn again: the sky's light changed, or
-    /// the field, which did not light its room then, does (`lit`).
+    /// the field lights its room as it did not then (`lit`). Faces in the open
+    /// sky's light are out as soon as it comes: nothing is to show them from
+    /// within, whether or not its probes show their light yet.
     fn stale(&self, p: &ReflectionProbe, sky: Option<f32>, lit: Option<bool>) -> bool {
-        p.stale(self.sky, sky) || (p.mode == ProbeMode::Baked && !self.lit && lit == Some(true))
+        p.stale(self.sky, sky) || (p.mode == ProbeMode::Baked && self.lit < lit)
+    }
+
+    /// Whether the faces drawn instead wait for that light to settle: the
+    /// field stands in for them until then.
+    fn waits(&self, lit: Option<bool>) -> bool {
+        self.lit.is_none() && lit == Some(false)
     }
 }
 
@@ -269,7 +278,7 @@ pub(crate) struct Refresh {
     /// The sky's light, and whether the irradiance field lit the room, as the
     /// next cube's first face was drawn: what changes before its last leaves
     /// the cube stale.
-    pub begun: (Option<f32>, bool),
+    pub begun: (Option<f32>, Option<bool>),
 }
 
 impl Refresh {
@@ -846,7 +855,8 @@ impl Probes {
                 (ProbeMode::Realtime, Some(c)) => s.refresh.faces(p, scene, c.tick),
             };
             let room = p.mode == ProbeMode::Baked;
-            let held = room && (p.defer_capture || paced_out);
+            let waits = (s.captured).is_some_and(|c| c.waits(lit(p)));
+            let held = room && (p.defer_capture || paced_out || waits);
             if !faces.is_empty() && !held {
                 let faces = if room && paced {
                     paced_out = true;
@@ -855,7 +865,7 @@ impl Probes {
                     faces
                 };
                 if faces.start == 0 {
-                    s.refresh.begun = (frame.sky_light, lit(p) == Some(true));
+                    s.refresh.begun = (frame.sky_light, lit(p));
                 }
                 refreshing |= stale;
                 s.layer = Some(layer);

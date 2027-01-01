@@ -1039,7 +1039,7 @@ fn a_bulb_lights_the_ground_evenly_at_every_spacing() {
 #[test]
 #[ignore = "requires GPU"]
 fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
-    let captured = |from: Vec3| {
+    let captured = |from: Vec3, settled_first: bool| {
         let mut renderer = Renderer::new_blocking(&RenderDesc {
             width: 128,
             height: 128,
@@ -1064,6 +1064,14 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
         let mut room = ReflectionProbe::new(1, Vec3::Y * 2.0, Vec3::new(8.0, 4.0, 8.0));
         room.resolution = 32;
         scene.lighting.reflection_probes.push(room);
+        // The room's own light, which a capture of it has to hold.
+        scene.lighting.lights.push(LightDesc {
+            kind: LightKind::Point,
+            position: Vec3::new(2.5, 3.0, 2.5),
+            intensity: 10.0,
+            range: 12.0,
+            ..Default::default()
+        });
         let mut stand = |scene: &mut RenderScene, eye: Vec3, frames: usize| {
             scene.frame.camera.position = eye;
             scene.frame.camera.target = eye - Vec3::Z;
@@ -1074,12 +1082,18 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
                     .expect("render");
             }
             let room = &scene.lighting.reflection_probes[0];
-            assert!(renderer.room_ready(room, scene), "no capture to show");
+            let ready = renderer.room_ready(room, scene);
+            assert!(ready || room.defer_capture, "no capture to show");
             (renderer.room_captures(), renderer.room_keeps(room, scene))
         };
         let (before, keeps) = stand(&mut scene, from, 4);
         assert!(!keeps, "a capture not in the room's light is kept");
         let inside = Vec3::new(0.0, 1.6, 2.0);
+        if settled_first {
+            scene.lighting.reflection_probes[0].defer_capture = true;
+            stand(&mut scene, inside, 400);
+            scene.lighting.reflection_probes[0].defer_capture = false;
+        }
         let (settled, keeps) = stand(&mut scene, inside, 300);
         assert!(keeps, "a capture in the room's light is not kept");
         assert_eq!(
@@ -1094,12 +1108,14 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
         let light = rough.iter().sum::<f32>() / rough.len() as f32;
         (settled - before, light)
     };
-    let (again, afar) = captured(Vec3::new(0.0, 1.6, 400.0));
+    let (again, afar) = captured(Vec3::new(0.0, 1.6, 400.0), false);
     assert_eq!(again, 1, "captures once inside");
-    let (_, near) = captured(Vec3::new(0.0, 1.6, 2.0));
+    let (_, settled) = captured(Vec3::new(0.0, 1.6, 2.0), true);
+    // Captured as its light first shows it holds most of it, and nothing of
+    // the day outside, which is no part of it.
     assert!(
-        (afar - near).abs() <= 0.1 * near.max(1e-4),
-        "{afar} captured from afar, {near} from inside"
+        settled > 0.02 && (0.5..1.1).contains(&(afar / settled)),
+        "{afar} captured from afar, {settled} once its light has settled"
     );
 }
 
@@ -1300,6 +1316,92 @@ fn a_gap_between_houses_too_narrow_for_a_probe_is_lit() {
         front > 0.05 && between.iter().all(|&l| l > 0.05 * front && l < front),
         "between them {between:?}, on the front {front}"
     );
+}
+
+/// The camera cuts from far outside into a room with one window, and out again.
+/// Each view is about as bright in its first frame as once it has settled, and no
+/// frame between steps: neither the room's faces as captured from outside, in the open
+/// sky's light, nor probes that have none yet are shown.
+#[test]
+#[ignore = "requires GPU"]
+fn a_cut_into_a_room_shows_it_in_its_own_light_at_once() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.lighting.environment.background = Background::Color(Vec3::ONE);
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.tonemap = Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.gi = Some(og_render::GlobalIllumination::default());
+    let board = scene.add_material(Material {
+        base_color: [0.5, 0.5, 0.5, 1.0],
+        roughness: 0.4,
+        ..Default::default()
+    });
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+    // 8 by 4 by 8 m, with a window 2 m wide and 1.5 m high, on a plain. Its
+    // walls stand between the probes, a metre apart.
+    let corner = Vec3::new(0.4, 0.4, 0.3);
+    for (at, size) in [
+        (Vec3::new(0.0, -0.25, 0.0), Vec3::new(400.0, 0.5, 400.0)),
+        (Vec3::new(0.0, 4.25, 0.0), Vec3::new(9.0, 0.5, 9.0)),
+        (Vec3::new(4.25, 2.0, 0.0), Vec3::new(0.5, 4.0, 9.0)),
+        (Vec3::new(-4.25, 2.0, 0.0), Vec3::new(0.5, 4.0, 9.0)),
+        (Vec3::new(0.0, 2.0, 4.25), Vec3::new(9.0, 4.0, 0.5)),
+        (Vec3::new(2.75, 2.0, -4.25), Vec3::new(3.5, 4.0, 0.5)),
+        (Vec3::new(-2.75, 2.0, -4.25), Vec3::new(3.5, 4.0, 0.5)),
+        (Vec3::new(0.0, 0.5, -4.25), Vec3::new(2.0, 1.0, 0.5)),
+        (Vec3::new(0.0, 3.25, -4.25), Vec3::new(2.0, 1.5, 0.5)),
+    ] {
+        let at = Mat4::from_translation(corner + at) * Mat4::from_scale(size);
+        scene.add_instance(slab, board, at);
+    }
+    let mut room = ReflectionProbe::new(1, corner + Vec3::Y * 2.0, Vec3::new(8.0, 4.0, 8.0));
+    room.resolution = 32;
+    scene.lighting.reflection_probes.push(room);
+    // Exposed for the sky outside and for the dim room within.
+    let mut view = |eye: Vec3, target: Vec3, ev: f32| -> Vec<f32> {
+        scene.frame.camera.exposure = Exposure::Manual { ev };
+        scene.frame.camera.position = eye;
+        scene.frame.camera.target = target;
+        let frame = |f| {
+            scene.frame.camera_cut = f == 0;
+            scene.frame.tick += 1;
+            renderer
+                .render(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+            let image = renderer.read_offscreen().expect("frame");
+            let pixels = image.pixels.as_chunks::<4>().0;
+            let light = |p: &[u8; 4]| og_core::color::srgb_to_linear(f32::from(p[1]) / 255.0);
+            pixels.iter().map(light).sum::<f32>() / pixels.len() as f32
+        };
+        (0..240).map(frame).collect()
+    };
+    let (inside, far) = (
+        corner + Vec3::new(3.0, 1.6, 3.0),
+        Vec3::new(-60.0, 42.0, 60.0),
+    );
+    view(far, Vec3::ZERO, -1.0);
+    for (name, seen) in [
+        ("in", view(inside, corner + Vec3::new(-3.0, 1.0, -1.0), 5.0)),
+        ("out", view(far, Vec3::ZERO, -1.0)),
+    ] {
+        let settled = seen[200..].iter().sum::<f32>() / 40.0;
+        let shares: Vec<f32> = seen.iter().map(|l| l / settled).collect();
+        assert!(settled > 0.01, "{name}: too dark to tell, {settled}");
+        assert!(
+            (0.7..1.2).contains(&shares[0]),
+            "{name}: first {shares:?} of the settled light"
+        );
+        assert!(
+            shares.windows(2).all(|w| (w[1] - w[0]).abs() < 0.12),
+            "{name}: a step in {shares:?}"
+        );
+    }
 }
 
 /// A block that stood before a board in a closed room goes: the board is lit in
