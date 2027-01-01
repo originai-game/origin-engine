@@ -28,6 +28,10 @@ export default file.look({
     // Flat ambient tones ask little of the light around them.
     giCascades: 2,
     giRays: 64,
+    // Broad shapes carry an error of two pixels, and flat tones hide a lamp
+    // that adds a quarter of an 8-bit step.
+    lodBias: 0.5,
+    lightCutoff: 0.001,
     // Broad soft clouds want no fine march.
     cloudLayers: 1,
     cloudDetail: false,
