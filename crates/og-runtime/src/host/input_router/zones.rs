@@ -9,7 +9,41 @@ use og_core::glam::Vec2;
 use og_input::{
     InputSurface, MAX_POINTERS, NormalizedVirtualAction, Pointers, quantize_look_q8, quantize_q15,
 };
-use og_ui_model::{UiTouchZone, UiZoneFeedback, UiZoneKind};
+use og_ui_model::{UiInputSnapshot, UiTouchZone, UiZoneFeedback, UiZoneKind};
+
+use super::focus::hit_capture_region;
+
+/// The touch control a pointer that comes down at `at` takes, by its place in
+/// the snapshot's zones. The topmost there takes it, unless the interface drew
+/// something that answers a press over it; else the nearest one too small for
+/// the `finger` that meant it; else a camera's drag, which is unseen and so
+/// leaves the pointer to whatever is drawn there.
+pub(super) fn claim(snapshot: &UiInputSnapshot, at: Vec2, finger: bool) -> Option<usize> {
+    let zones = &snapshot.touch_zones;
+    let over = hit_capture_region(snapshot, at.x, at.y);
+    let held = |z: &UiTouchZone| !matches!(z.kind, UiZoneKind::Look | UiZoneKind::Cancel);
+    let on = zones
+        .iter()
+        .rposition(|z| held(z) && z.contains(at.x, at.y))
+        .filter(|&k| over.is_none_or(|r| k >= r.zones_below));
+    if on.is_some() || over.is_some() {
+        return on;
+    }
+    let mut near = None::<(usize, f32)>;
+    for (k, z) in zones.iter().enumerate().filter(|_| finger) {
+        if held(z)
+            && let Some(far) = z.near(at.x, at.y)
+            && near.is_none_or(|(_, least)| far <= least)
+        {
+            near = Some((k, far));
+        }
+    }
+    near.map(|(k, _)| k).or_else(|| {
+        zones
+            .iter()
+            .rposition(|z| z.kind == UiZoneKind::Look && z.contains(at.x, at.y))
+    })
+}
 
 /// Host-boundary touch zone sampler (lives outside ECS and `og-input`).
 #[derive(Clone, Debug, Default)]
@@ -20,8 +54,8 @@ pub struct TouchZoneRouter {
 
 impl TouchZoneRouter {
     /// Samples all active `zones` (in back-to-front stacking paint order)
-    /// against `pointers`, `pressed` telling where a control of the interface
-    /// takes a press, and returns:
+    /// against `pointers`, `claimed` telling the one a held pointer that came
+    /// down at a point has, and returns:
     /// 1. Deterministic 16B fixed-point [`NormalizedVirtualAction`]s for
     ///    `og-input::ActionMap` (zero per-frame heap string allocations);
     /// 2. Visual-only [`UiZoneFeedback`]s for `og-ui::Tree::apply_zone_feedback`.
@@ -30,46 +64,13 @@ impl TouchZoneRouter {
         zones: &[UiTouchZone],
         pointers: &Pointers,
         surface: InputSurface,
-        pressed: impl Fn(f32, f32) -> bool,
+        claimed: impl Fn(u32, Vec2) -> Option<usize>,
     ) -> (Vec<NormalizedVirtualAction>, Vec<UiZoneFeedback>) {
-        // Assign each down pointer exclusively to one zone in reverse paint
-        // order (topmost wins): Button/Stick/Pad claim before Look, and Cancel
-        // targets never claim pointers.
         let mut owner = [None::<usize>; MAX_POINTERS];
         for id in 0..MAX_POINTERS as u32 {
-            if !pointers.down(id) {
-                continue;
+            if pointers.down(id) {
+                owner[id as usize] = claimed(id, pointers.start(id));
             }
-            let start = pointers.start(id);
-            let control = zones.iter().rposition(|z| {
-                matches!(
-                    z.kind,
-                    UiZoneKind::Button | UiZoneKind::Stick | UiZoneKind::Pad
-                ) && z.contains(start.x, start.y)
-            });
-            // Else the nearest one too small for the finger that meant it.
-            let finger = surface.is_coarse() || id != 0;
-            let control = control.or_else(|| {
-                let mut best = None::<(usize, f32)>;
-                for (k, z) in zones.iter().enumerate().filter(|_| finger) {
-                    if matches!(z.kind, UiZoneKind::Look | UiZoneKind::Cancel) {
-                        continue;
-                    }
-                    if let Some(far) = z.near(start.x, start.y)
-                        && best.is_none_or(|(_, least)| far <= least)
-                    {
-                        best = Some((k, far));
-                    }
-                }
-                best.map(|(k, _)| k)
-            });
-            // A camera's drag is unseen: what the game drew over it keeps its finger.
-            owner[id as usize] = control.or_else(|| {
-                zones
-                    .iter()
-                    .rposition(|z| z.kind == UiZoneKind::Look && z.contains(start.x, start.y))
-                    .filter(|_| !pressed(start.x, start.y))
-            });
         }
 
         let mut feedback: Vec<UiZoneFeedback> = Vec::with_capacity(zones.len());
@@ -351,10 +352,8 @@ mod tests {
         layer: InputLayer,
         map: SharedActions,
         router: TouchZoneRouter,
-        zones: Vec<UiTouchZone>,
+        snapshot: UiInputSnapshot,
         feedback: Vec<UiZoneFeedback>,
-        /// Across, where a control of the interface takes a press.
-        pressed: std::ops::Range<f32>,
     }
 
     impl ZoneRig {
@@ -372,9 +371,11 @@ mod tests {
                 layer,
                 map,
                 router: TouchZoneRouter::default(),
-                zones,
+                snapshot: UiInputSnapshot {
+                    touch_zones: zones,
+                    ..UiInputSnapshot::default()
+                },
                 feedback: Vec::new(),
-                pressed: 0.0..0.0,
             }
         }
 
@@ -383,11 +384,12 @@ mod tests {
                 assert!(self.layer.inject(&mut self.world, e));
             }
             let pointers = *self.world.resource::<Pointers>().unwrap();
-            let (virtual_actions, feedback) =
-                self.router
-                    .resolve(&self.zones, &pointers, InputSurface::Coarse, |x, _| {
-                        self.pressed.contains(&x)
-                    });
+            let (virtual_actions, feedback) = self.router.resolve(
+                &self.snapshot.touch_zones,
+                &pointers,
+                InputSurface::Coarse,
+                |_, at| claim(&self.snapshot, at, true),
+            );
             self.feedback = feedback;
             self.map
                 .lock()

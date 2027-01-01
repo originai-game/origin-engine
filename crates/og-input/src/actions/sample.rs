@@ -446,9 +446,7 @@ pub fn device_used(input: &Input, pointers: &Pointers, surface: InputSurface) ->
     }
     let keys = (0..4).any(|w| input.word(KeySet::Pressed, w) != 0);
     let mouse = !surface.is_coarse()
-        && (input.buttons_pressed != 0
-            || input.wheel != Vec2::ZERO
-            || pointers.movement != Vec2::ZERO);
+        && (pointers.pressed != 0 || input.wheel != Vec2::ZERO || pointers.movement != Vec2::ZERO);
     (keys || mouse).then_some(Device::KeyboardMouse)
 }
 

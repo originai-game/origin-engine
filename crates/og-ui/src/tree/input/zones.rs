@@ -140,8 +140,12 @@ impl Tree {
         let modal_layer = has_modal.then_some(UiLayer::Modal);
 
         let mut capture_regions = Vec::new();
+        let mut zones_below = self.input.zone_from.len();
         for &raw in self.stacking.order.iter().rev() {
             let e = raw as usize;
+            if zones_below > 0 && self.input.zone_from[zones_below - 1] == raw {
+                zones_below -= 1;
+            }
             let el = &self.els[e];
             if el.dead || el.js == NONE || self.shown.get(e).is_some_and(|s| s.out || !s.touch) {
                 continue;
@@ -205,6 +209,7 @@ impl Tree {
                     radius: [hr[0] * u, hr[1] * u, hr[2] * u, hr[3] * u],
                     corner_shape: 0,
                     is_spotlight_hole: true,
+                    zones_below,
                 });
             }
             capture_regions.push(UiCaptureRegion {
@@ -225,6 +230,7 @@ impl Tree {
                 radius: [radii[0] * u, radii[1] * u, radii[2] * u, radii[3] * u],
                 corner_shape: skin.corner_shape,
                 is_spotlight_hole: false,
+                zones_below,
             });
         }
 
@@ -415,7 +421,7 @@ impl Tree {
 mod tests {
     use super::*;
     use crate::classes::{Classes, Env};
-    use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiPropOp, UiTextOp};
+    use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiListenOp, UiOp, UiPropOp, UiTextOp};
 
     fn test_tree() -> Tree {
         let mut tree = Tree::new();
@@ -478,12 +484,36 @@ mod tests {
                 child: 2,
                 before: u32::MAX,
             }),
+            // A button the interface draws between the two.
+            UiOp::Create(UiCreateOp {
+                id: 3,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 3,
+                text: "absolute left-0 top-0 w-24 h-24 z-15".into(),
+            }),
+            UiOp::Listen(UiListenOp {
+                id: 3,
+                event: OpEvent::Press,
+                on: true,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 3,
+                before: u32::MAX,
+            }),
         ])
         .unwrap();
         tree.present(&mut fonts, &mut atlas, &icons);
         let zones = tree.take_zones().expect("zones changed");
         let names: Vec<&str> = zones.iter().map(|z| &*z.action).collect();
         assert_eq!(names, vec!["back", "front"]);
+        let below = |tree: &Tree| {
+            let regions = tree.export_input_snapshot(1.0).capture_regions;
+            regions.iter().map(|r| r.zones_below).collect::<Vec<_>>()
+        };
+        assert_eq!(below(&tree), vec![1]);
 
         // Raising Node 2 above Node 1 (z-30 > z-20) flips emitted order cleanly.
         tree.apply(&[UiOp::SetClass(UiTextOp {
@@ -497,5 +527,6 @@ mod tests {
             .expect("z-order change emits updated zones");
         let names: Vec<&str> = zones.iter().map(|z| &*z.action).collect();
         assert_eq!(names, vec!["front", "back"]);
+        assert_eq!(below(&tree), vec![0]);
     }
 }
