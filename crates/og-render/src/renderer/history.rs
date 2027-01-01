@@ -84,6 +84,7 @@ pub(crate) struct FrameSave {
     drawn_origin: Vec3,
     sun_grids: [crate::shadow_fit::SunGrid; crate::frame::CASCADES + 1],
     stylise_chain: Option<u16>,
+    sky: Option<(f32, Vec3)>,
     terrain: terrain::TerrainSave,
     /// `None` once dropped for [`HISTORY_BYTES`].
     gpu: Option<GpuParts>,
@@ -116,6 +117,9 @@ pub(crate) struct TemporalState {
     /// The last frame's stylisation primitives, on or off
     /// ([`Stylise::chain_bits`]): a change resets the TAA history.
     pub(crate) stylise_chain: Option<u16>,
+    /// The live sky's light in the last frame, and where its sun stood: a
+    /// clock set to another part of the day starts auto exposure afresh.
+    pub(crate) sky: Option<(f32, Vec3)>,
     /// What the AO passes last drew whole (`render/effects.rs`): drawn on
     /// while the pipelines of what takes its place are made.
     pub(crate) ao_shown: Option<AoShown>,
@@ -237,6 +241,7 @@ impl Renderer {
             drawn_origin: self.temporal.history.drawn_origin,
             sun_grids: self.shadows.sun_grids,
             stylise_chain: self.temporal.stylise_chain,
+            sky: self.temporal.sky,
             terrain: self
                 .world
                 .terrain
@@ -312,6 +317,7 @@ impl Renderer {
         self.temporal.history.drawn_origin = s.drawn_origin;
         self.shadows.sun_grids = s.sun_grids;
         self.temporal.stylise_chain = s.stylise_chain;
+        self.temporal.sky = s.sky;
         if let Some(t) = self.world.terrain.get_mut() {
             t.restore(&s.terrain);
         }

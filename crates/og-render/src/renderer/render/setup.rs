@@ -37,11 +37,22 @@ impl Renderer {
         // So is a camera cut (`RenderScene::camera_cut`): TAA keeps no
         // ghost of the previous shot. TAA is the only history the renderer
         // reprojects; motion vectors take the cut from `prev_view_proj`.
+        // And so is a clock set from the day to the night, a cut in time: there
+        // are eighteen stops between them, an eye takes a second for each, and
+        // the day's picture would light the night's. One that runs, however
+        // fast, turns the sun by less than 5 degrees a frame.
+        let sun = scene.lighting.environment.sky.sun_direction;
+        let sky = crate::sky_clear::live_light(scene).map(|l| (l, sun.normalize_or_zero()));
+        let leapt = self.temporal.sky.zip(sky).is_some_and(|(was, now)| {
+            crate::sky_clear::light_changed(Some(was.0), Some(now.0)) && was.1.dot(now.1) < 0.9962
+        });
+        self.temporal.sky = sky;
+        let cut = scene.frame.camera_cut || leapt;
         let chain = scene.look.stylise.chain_bits();
-        if scene.frame.camera_cut || self.temporal.stylise_chain.is_some_and(|c| c != chain) {
+        if cut || self.temporal.stylise_chain.is_some_and(|c| c != chain) {
             self.reset_history();
         }
-        if scene.frame.camera_cut {
+        if cut {
             self.post.forget_exposure();
             if let Some(c) = &self.sky.sky_capture {
                 c.cancel_slice();

@@ -619,6 +619,74 @@ fn a_sudden_light_never_brightens_as_the_eye_adapts_to_it() {
     }
 }
 
+/// A clock set from the day to the night is a cut in time: the night shows at
+/// once as it does where no day came before it, and its first frame is a camera
+/// cut's, which the day's picture lights none of. To one that runs there,
+/// however fast, the eye still adapts.
+#[test]
+#[ignore = "requires GPU"]
+fn a_night_the_clock_is_set_to_shows_as_it_does_alone() {
+    let mut s = scene(1.0);
+    s.frame.camera.exposure = Exposure::default();
+    s.lighting.environment.background = Background::Procedural;
+    s.lighting.environment.intensity = 1.0;
+    s.look.post.gi = Some(Default::default());
+    s.look.post.ssr = Some(Default::default());
+    let set = |s: &mut RenderScene, hour: f32, light: f32| {
+        let sun = og_render::sun_at_hour(hour, 0.3, 0.0);
+        s.lighting.environment.sky.sun_direction = sun;
+        s.lighting.light.direction_to_light = sun * sun.y.signum();
+        s.lighting.light.intensity = light;
+    };
+    // The day, then the first frame of the night.
+    let fall = |s: &mut RenderScene, cut: bool| {
+        let mut r = Renderer::new_blocking(&og_render::RenderDesc {
+            width: 160,
+            height: 90,
+            antialias: og_render::Antialias::Taa,
+            ..registry::default_desc()
+        })
+        .expect("renderer");
+        set(s, 10.0, 3.0);
+        r.render_capture(s, &RenderTarget::Offscreen)
+            .expect("capture");
+        let day = run_as_is(&mut r, s, 1, 15);
+        set(s, 22.0, 3.0e-6);
+        s.frame.camera_cut = cut;
+        let night = run_as_is(&mut r, s, 16, 16);
+        s.frame.camera_cut = false;
+        (r, mean_luma(&day), night)
+    };
+    let (_, _, cut) = fall(&mut s, true);
+    let (mut r, day, first) = fall(&mut s, false);
+    let lit = (first.pixels.as_chunks::<4>().0.iter())
+        .zip(cut.pixels.as_chunks::<4>().0)
+        .filter(|(a, b)| a[1].abs_diff(b[1]) > 8)
+        .count();
+    let night = mean_luma(&run_as_is(&mut r, &mut s, 17, 30));
+    r.restore_state(RendererState::default());
+    let alone = mean_luma(&run_as_is(&mut r, &mut s, 31, 45));
+    assert!(
+        alone > 4.0 && alone < 0.8 * day,
+        "{day} by day, {alone} alone"
+    );
+    assert!(
+        (night / alone - 1.0).abs() < 0.05,
+        "{night} after the day, {alone} alone"
+    );
+    assert!(lit < 30, "{lit} pixels are not a camera cut's");
+    // Five hours in two seconds.
+    r.restore_state(RendererState::default());
+    set(&mut s, 17.0, 3.0);
+    run_as_is(&mut r, &mut s, 46, 60);
+    for tick in 61..=180 {
+        set(&mut s, 17.0 + (tick - 60) as f32 / 24.0, 3.0e-6);
+        run_as_is(&mut r, &mut s, tick, tick);
+    }
+    let dusk = mean_luma(&run_as_is(&mut r, &mut s, 181, 195));
+    assert!(dusk < 0.8 * alone, "{dusk} after a dusk, {alone} alone");
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn adaptation_converges_identically_and_survives_a_restore() {

@@ -979,6 +979,7 @@ impl Renderer {
                 saves: Default::default(),
                 gi_history: None,
                 stylise_chain: None,
+                sky: None,
                 ao_shown: None,
                 frame_index: 0,
                 phase_base: 0,
