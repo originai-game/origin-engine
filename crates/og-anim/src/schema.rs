@@ -465,7 +465,7 @@ pub struct IkChain {
     /// Optional target orientation for the tip bone in `space`; zero quaternion leaves tip orientation unchanged.
     #[reflect(name = "targetQuaternion")]
     pub target_rotation: Quat,
-    /// How much of `targetQuaternion` is blended onto the tip bone (0 = unused, 1 = full orientation match).
+    /// How much of `targetQuaternion` is blended onto the tip bone, multiplied by `weight` (0 = unused, 1 = full orientation match when `weight` is 1 too, as far as the tip's joint limit lets it turn). At `weight` 0 the tip does not turn.
     #[reflect(name = "rotationWeight", min = 0, max = 1, tunable)]
     pub rotation_weight: f32,
 }
