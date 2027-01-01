@@ -1,13 +1,13 @@
 //! How small uneven objects carry the snow that settled on them (settle.rs).
 //!
-//! A bed depends on the object's shape and turn, never on where it stands,
-//! and is kept while the object is drawn. One that turns carries it along
-//! ([`Beds::under`]).
+//! A bed depends on the object's shape and lean, never on where it stands or
+//! which way round ([`upright`]), and is kept while such an object is drawn. One
+//! that leans over carries it along ([`Beds::under`]).
 
 use super::settle::{Bed, FULL, Settling};
 use super::top::Top;
 use super::*;
-use glam::Mat3;
+use glam::{Mat3, Vec3Swizzles};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 
@@ -52,11 +52,11 @@ pub(super) struct Beds {
 /// Snow on its way to rest.
 struct Underway {
     snow: Settling,
-    /// The turn it settles at.
+    /// The lean it settles at.
     at: Mat3,
-    /// The object, as it lies now: one that turns takes its snow along.
+    /// The object, as it lies now: one that leans over takes its snow along.
     key: Key,
-    turn: Mat3,
+    lean: Mat3,
 }
 
 /// An object snow may lie on.
@@ -67,7 +67,10 @@ pub(super) struct Lying<'a> {
     pub mesh: (usize, u64),
     pub data: &'a MeshData,
     pub turn: Mat3,
-    /// How far across its box is, and how far from the eye (squared).
+    /// That turn without the way round it stands ([`upright`]).
+    pub lean: Mat3,
+    /// How far across its box is under `lean`, and how far from the eye
+    /// (squared).
     pub span: Vec3,
     pub distance: f32,
     /// A mesh of too many faces to drape.
@@ -78,8 +81,36 @@ pub(super) struct Lying<'a> {
 
 impl Lying<'_> {
     fn key(&self) -> Key {
-        let turn = self.turn.to_cols_array().map(f32::to_bits);
-        (self.mesh.0, self.mesh.1, turn, self.flat)
+        let lean = self.lean.to_cols_array().map(f32::to_bits);
+        (self.mesh.0, self.mesh.1, lean, self.flat)
+    }
+}
+
+/// `turn` without its part about the vertical, which snow settles alike under:
+/// the same for every way round an object stands, whatever that left in the
+/// last digits.
+pub(super) fn upright(turn: Mat3) -> Mat3 {
+    // (Of lengths, which a turn leaves as they are, and with a whole size well
+    // away from where the step changes.)
+    let long = [turn.x_axis, turn.y_axis, turn.z_axis].map(Vec3::length);
+    let most = long.into_iter().fold(0.0, f32::max);
+    // (An axis that stands upright points no way.)
+    let level = |axis: Vec3| (axis.xz().length() > 0.1 * most).then(|| axis.xz().normalize());
+    let Some(way) = level(turn.x_axis).or_else(|| level(turn.z_axis)) else {
+        return turn;
+    };
+    let step = most.log2().round().exp2() / 4096.0;
+    let round = |axis: Vec3| {
+        let (x, z) = (way.dot(axis.xz()), way.perp_dot(axis.xz()));
+        // (No -0, whose bits are not 0's.)
+        (Vec3::new(x, axis.y, z) / step).round() * step + 0.0
+    };
+    let lean = Mat3::from_cols(round(turn.x_axis), round(turn.y_axis), round(turn.z_axis));
+    // (One pressed flat may have nothing left of its height.)
+    if lean.determinant() == 0.0 {
+        turn
+    } else {
+        lean
     }
 }
 
@@ -89,15 +120,15 @@ fn holds(turn: Mat3, at: Mat3) -> f32 {
     ((up - SHEDS) / (HOLDS - SHEDS)).clamp(0.0, 1.0)
 }
 
-/// The snow of an object at one turn.
+/// The snow of objects at one lean.
 #[derive(Clone)]
 struct Kept {
     lies: Lies,
-    /// The turn it settled at: an object that has turned since carries it.
+    /// The lean it settled at: an object that has leaned over since carries it.
     at: Mat3,
     /// How much of it is left.
     left: f32,
-    /// How many frames the object has lain at this turn.
+    /// How many frames the object has lain at this lean.
     still: u32,
     /// Whether this frame used it.
     used: bool,
@@ -126,11 +157,7 @@ impl Kept {
     fn carried(&self, turn: Mat3) -> Carried {
         Carried {
             lies: self.lies.clone(),
-            turned: if self.at == turn {
-                Mat3::IDENTITY
-            } else {
-                turn * self.at.inverse()
-            },
+            turned: turn * self.at.inverse(),
             left: self.left,
         }
     }
@@ -153,7 +180,7 @@ impl Beds {
     /// sheds it as it leans, and settles anew when it has come to rest.
     /// (Settled at every turn, one rolling stone kept all others waiting.)
     pub fn under<'a>(&mut self, it: Lying<'a>, wanted: &mut Vec<Lying<'a>>) -> Option<Carried> {
-        let turn = it.turn;
+        let (turn, lean) = (it.turn, it.lean);
         if turn.determinant() == 0.0 {
             return None;
         }
@@ -166,13 +193,13 @@ impl Beds {
             if let Some(underway) = &mut self.settling
                 && underway.key == *was
             {
-                (underway.key, underway.turn) = (key, turn);
+                (underway.key, underway.lean) = (key, lean);
             }
             if !self.kept.contains_key(&key)
                 && let Some(kept) = self.kept.get(was)
             {
                 let kept = Kept {
-                    left: kept.left.min(holds(turn, kept.at)),
+                    left: kept.left.min(holds(lean, kept.at)),
                     still: 0,
                     used: true,
                     ..kept.clone()
@@ -184,12 +211,12 @@ impl Beds {
         if let Some(kept) = self.kept.get_mut(&key) {
             if !std::mem::replace(&mut kept.used, true) {
                 kept.still += 1;
-                if kept.at == turn {
+                if kept.at == lean {
                     kept.left = (kept.left + GROWN).min(1.0);
                 }
             }
-            self.waiting |= kept.still > 0 && (kept.at != turn || kept.left < 1.0);
-            if kept.at == turn || kept.still < REST {
+            self.waiting |= kept.still > 0 && (kept.at != lean || kept.left < 1.0);
+            if kept.at == lean || kept.still < REST {
                 return Some(kept.carried(turn));
             }
             left = kept.left;
@@ -197,7 +224,7 @@ impl Beds {
         let small = SIZES.contains(&it.span.x.max(it.span.z));
         let faces = it.data.indices.len() / 3;
         let beds =
-            small && (it.dense || uneven(faces_of(it.data, turn), turn.determinant().signum()));
+            small && (it.dense || uneven(faces_of(it.data, lean), lean.determinant().signum()));
         if beds || (self.joined > 0 && self.joined + faces > JOINED) {
             self.waiting = true;
             if beds && self.settling.as_ref().is_none_or(|u| u.key != key) {
@@ -210,12 +237,13 @@ impl Beds {
         let top = if it.dense {
             Top::weld(&[])
         } else {
-            Top::of(it.data, turn, it.flat)
+            Top::of(it.data, lean, it.flat)
         };
-        Some(self.keep(key, turn, Lies::OnTop(Arc::new(top)), turn, left))
+        let kept = self.keep(key, Lies::OnTop(Arc::new(top)), lean, left);
+        Some(kept.carried(turn))
     }
 
-    fn keep(&mut self, key: Key, turn: Mat3, lies: Lies, at: Mat3, left: f32) -> Carried {
+    fn keep(&mut self, key: Key, lies: Lies, at: Mat3, left: f32) -> &Kept {
         let kept = Kept {
             lies,
             at,
@@ -223,9 +251,7 @@ impl Beds {
             still: 0,
             used: true,
         };
-        let carried = kept.carried(turn);
-        self.kept.insert(key, kept);
-        carried
+        self.kept.entry(key).insert_entry(kept).into_mut()
     }
 
     /// Whether some snow is on its way to rest.
@@ -261,20 +287,20 @@ impl Beds {
                 let Some(it) = wanted.next() else {
                     break;
                 };
-                let (key, turn) = (it.key(), it.turn);
-                match Settling::new(faces_of(it.data, turn).collect(), &mut work) {
+                let (key, lean) = (it.key(), it.lean);
+                match Settling::new(faces_of(it.data, lean).collect(), &mut work) {
                     Some(snow) => {
                         self.settling = Some(Underway {
                             snow,
-                            at: turn,
+                            at: lean,
                             key,
-                            turn,
+                            lean,
                         });
                     }
                     // (No face of it is seen from above.)
                     None => {
                         let none = Lies::OnTop(Arc::new(Top::weld(&[])));
-                        self.keep(key, turn, none, turn, 1.0);
+                        self.keep(key, none, lean, 1.0);
                     }
                 }
                 continue;
@@ -283,16 +309,16 @@ impl Beds {
                 self.settling = Some(underway);
                 break;
             };
-            let Underway { at, key, turn, .. } = underway;
+            let Underway { at, key, lean, .. } = underway;
             // It grows in from what lay there, or from none: seen near by it
             // would else stand there all at once.
             let left = match self.kept.get(&key) {
                 Some(kept) => kept.left,
-                None if at == turn => 0.0,
+                None if at == lean => 0.0,
                 None => 1.0,
             };
-            let left = left.min(holds(turn, at));
-            self.keep(key, turn, Lies::InBed(Arc::new(bed), low), at, left);
+            let left = left.min(holds(lean, at));
+            self.keep(key, Lies::InBed(Arc::new(bed), low), at, left);
         }
     }
 }
@@ -388,6 +414,7 @@ mod tests {
                         mesh: (0, 1),
                         data: &stone,
                         turn,
+                        lean: upright(turn),
                         span: Vec3::ONE,
                         distance: k as f32,
                         dense: false,
@@ -426,6 +453,65 @@ mod tests {
             }
             assert!(frames < 60);
         };
-        assert!(frames > 1 && snow.left == 1.0 && snow.turned == Mat3::IDENTITY);
+        assert!(frames > 1 && snow.left == 1.0);
+        assert!(snow.turned.abs_diff_eq(Mat3::IDENTITY, 1e-3));
+    }
+
+    #[test]
+    fn snow_settles_once_for_every_way_round_and_anew_for_another_lean_or_size() {
+        let stone = stone();
+        let lean = Mat3::from_rotation_x(0.2) * Mat3::from_diagonal(Vec3::new(1.0, 0.7, 1.3));
+        let mut turns: Vec<_> = (0..40)
+            .map(|k| Mat3::from_rotation_y(0.37 * k as f32) * lean)
+            .collect();
+        turns.extend([Mat3::from_rotation_x(0.25) * lean, 1.1 * lean]);
+        // (Mirrored, it is another shape.)
+        turns.push(Mat3::from_diagonal(Vec3::new(-1.0, 1.0, 1.0)) * lean);
+        let mut beds = Beds::default();
+        let mut frame = || {
+            beds.turn();
+            let mut wanted = Vec::new();
+            let snow: Vec<_> = (0..turns.len())
+                .map(|k| {
+                    let turn = turns[k];
+                    let stone = Lying {
+                        instance: k,
+                        mesh: (0, 1),
+                        data: &stone,
+                        turn,
+                        lean: upright(turn),
+                        span: Vec3::ONE,
+                        distance: 0.0,
+                        dense: false,
+                        flat: false,
+                    };
+                    beds.under(stone, &mut wanted)
+                })
+                .collect();
+            beds.settle(wanted);
+            snow
+        };
+        let snow = (0..90).map(|_| frame()).last().unwrap();
+        let bed = |k: usize| match &snow[k].as_ref().expect("settled").lies {
+            Lies::InBed(bed, low) => (bed.clone(), *low),
+            Lies::OnTop(_) => panic!("a stone has a bed"),
+        };
+        for k in 0..40 {
+            assert!(Arc::ptr_eq(&bed(k).0, &bed(0).0), "{k}");
+            // It lies on the stone as that stands: on its highest point.
+            let ((bed, low), turned) = (bed(k), snow[k].as_ref().unwrap().turned);
+            let top = |at: &mut dyn Iterator<Item = Vec3>| {
+                at.reduce(|a, b| if b.y > a.y { b } else { a }).unwrap()
+            };
+            let lies = top(&mut bed.points.iter().map(|p| turned * (low + p.0)));
+            let stands = top(&mut stone
+                .vertices
+                .iter()
+                .map(|v| turns[k] * Vec3::from(v.position)));
+            assert!(lies.distance(stands) < 0.06, "{k}: {lies} {stands}");
+        }
+        for k in 40..43 {
+            assert!(!Arc::ptr_eq(&bed(k).0, &bed(0).0), "{k}");
+        }
     }
 }
