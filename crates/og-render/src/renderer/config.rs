@@ -1036,8 +1036,6 @@ pub struct FrameStats {
     pub bindless_fallback_draws: u32,
     /// Number of retained data-texture uploads clamped to device `max_texels`.
     pub upload_truncations: u32,
-    /// True when the frame bailed out early because the surface was `COVERED`.
-    pub covered_skipped: bool,
 }
 
 /// A frame's order-independent transparency, as the hosts keep it for the

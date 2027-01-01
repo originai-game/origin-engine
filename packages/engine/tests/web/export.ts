@@ -7,8 +7,7 @@
 // its first request for seconds before it is sent), the tier the engine reports,
 // and a frame after a real tap on the play gate. On the runner over WebGPU
 // it also: streams the wasm and cooked/ slowly so the boot can be seen, and
-// screenshots the splash (genesis) and a progress frame with its real value
-// (the page's main thread asks for no adapter, which would hold genesis);
+// screenshots the page's first look and a progress frame with its real value;
 // checks og-build.json against the files served; checks the web manifest and
 // its icons; registers the service worker and reloads offline (the game must
 // start from the cache); and lays the page out at phone width (390×844, DPR
@@ -247,19 +246,14 @@ try {
       await page.send("Page.addScriptToEvaluateOnNewDocument", { source: INSTALL_PROBE });
       await page.send("Page.addScriptToEvaluateOnNewDocument", { source: ADAPTERS });
       await page.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/game/index.html` });
-      await page.until("document.querySelector('.og-boot-mark')", 10_000);
-      const motion0 = await page.eval<string>("document.querySelector('.og-boot-mark').dataset.motion");
+      await page.until("document.querySelector('.og-boot-line')", 10_000);
       boot.splash = save("runner-boot-splash.png", await page.screenshot());
-      check(motion0 === "genesis", "boot: the splash plays genesis", motion0);
-      // genesis part-way: its animations 450 ms in (or already handed to progress).
-      await page.until("document.querySelector('.og-boot-mark').dataset.motion !== 'genesis' || document.querySelector('.og-boot-mark').getAnimations({ subtree: true }).some((a) => a.currentTime >= 450)", 30_000);
-      boot.genesis = save("runner-boot-genesis.png", await page.screenshot());
-      const p = await page.until<{ motion: string; label: string; offset: string; now: string }>(
-        "(() => { const m = document.querySelector('.og-boot-mark'); const v = Number(document.getElementById('og-boot').getAttribute('aria-valuenow')); return m.dataset.motion === 'progress' && v >= 20 && v <= 80 ? { motion: m.dataset.motion, label: document.getElementById('og-boot-label').textContent, offset: m.querySelector('[data-part=wipe]').style.strokeDashoffset, now: String(v) } : null })()",
+      const p = await page.until<{ line: number; now: number }>(
+        "(() => { const v = Number(document.getElementById('og-boot').getAttribute('aria-valuenow')); return v >= 20 && v <= 80 ? { line: new DOMMatrix(getComputedStyle(document.querySelector('.og-boot-line > i')).transform).a, now: v } : null })()",
         60_000,
       );
       boot.progress = save("runner-boot-progress.png", await page.screenshot());
-      check(Number(p.offset) === 100 - Number(p.now) && p.label.includes(`${p.now}%`), "boot: progress shows the real value (wipe = 100 − percent)", p);
+      check(Math.abs(p.line * 100 - p.now) <= 0.5, "boot: the line shows the real value", p);
       boot.progressValue = p;
       await load(page);
       const adapters = await page.eval<number>("__ogAdapters");
@@ -406,7 +400,7 @@ try {
       const phone = await load(page);
       check(!phone.lanes.on && /not cross-origin isolated/.test(phone.lanes.why), "phone: without isolation, the single-threaded engine says why", phone.lanes);
       const size = await page.eval<{ cssW: number; cssH: number; w: number; h: number; iso: boolean; button: string; dpr: number; coarse: boolean }>(
-        "({ cssW: document.getElementById('og-canvas').getBoundingClientRect().width, cssH: document.getElementById('og-canvas').getBoundingClientRect().height, w: document.getElementById('og-canvas').width, h: document.getElementById('og-canvas').height, iso: crossOriginIsolated, button: document.querySelector('#og-gate button').textContent, dpr: devicePixelRatio, coarse: matchMedia('(pointer: coarse)').matches })",
+        "({ cssW: document.getElementById('og-canvas').getBoundingClientRect().width, cssH: document.getElementById('og-canvas').getBoundingClientRect().height, w: document.getElementById('og-canvas').width, h: document.getElementById('og-canvas').height, iso: crossOriginIsolated, button: document.querySelector('#og-gate button').getAttribute('aria-label'), dpr: devicePixelRatio, coarse: matchMedia('(pointer: coarse)').matches })",
       );
       check(size.cssW === 390 && size.cssH === 844, "phone: the canvas fills 390×844", size);
       // Chrome emulates DPR 3; Safari keeps the display's.

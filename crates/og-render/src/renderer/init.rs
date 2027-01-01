@@ -1089,7 +1089,11 @@ impl Renderer {
             rain_asked: None,
             planned_display: false,
             #[cfg(not(target_arch = "wasm32"))]
-            splash: None,
+            opening: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            cover_drawn: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            opening_look: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             loading_shown: None,
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]

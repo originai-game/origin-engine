@@ -694,7 +694,17 @@ pub(crate) const LAZY: &[Lazy] = &[
     Lazy {
         name: crate::world::scenes::RECORDS[1],
         enable: |_, _| Ok(()),
-    }, // og.play: its system and state block once a game names any of its
+    },
+    // og.loading: the same, once a game first covers a build (world::builds).
+    Lazy {
+        name: crate::world::builds::RECORDS[0],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: crate::world::builds::RECORDS[1],
+        enable: |_, _| Ok(()),
+    },
+    // og.play: its system and state block once a game names any of its
     // records (TOGETHER), the last one registered enabling it.
     Lazy {
         name: crate::bind::play::RECORDS[0],
@@ -936,6 +946,7 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
     &crate::bind::flow::RECORDS,
     &crate::bind::shared::RECORDS,
     &crate::world::scenes::RECORDS,
+    &crate::world::builds::RECORDS,
     &crate::bind::play::RECORDS,
     &crate::bind::bounds::RECORDS,
     &COMBAT,
@@ -1140,6 +1151,8 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
     // A scene change asked for puts its scene in place, before the cells
     // it places are seen.
     scenes::before_tick,
+    // A level built in code starts behind its cover, or is over.
+    crate::world::builds::before_tick,
     // The scenes timelines' scene tracks cut to and from.
     timeline::before_tick,
     // World cells load and unload as the tick starts.

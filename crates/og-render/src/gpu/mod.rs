@@ -13,11 +13,11 @@ pub(crate) mod indirect_own;
 pub(crate) mod layout;
 pub(crate) mod mips;
 pub(crate) use og_gpu::pipeline_cache;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod opening;
 pub(crate) mod ranges;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod shared_frames;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) mod splash;
 pub(crate) mod targets;
 pub(crate) mod texture;
 pub(crate) mod texture_array;

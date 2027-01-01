@@ -149,6 +149,9 @@ export async function packageGame(o: PackageOptions): Promise<string> {
   if (!checked) throw new Error(`${project}: no og-project.json project`);
   writeFileSync(join(data, "project-startup.json"), JSON.stringify(checked.startup));
   cpSync(join(project, "cooked"), join(data, "cooked"), { recursive: true });
+  // What the window shows before the game can draw.
+  const picture = checked.startup.loading?.file;
+  if (picture) cpSync(join(project, picture), join(data, picture));
   const providerLib = o.providerLib ? resolve(o.providerLib) : undefined;
   if (providerLib && !o.provider) throw new Error("--provider-lib needs --provider, the module that calls it");
   if (providerLib) cpSync(providerLib, join(bin, basename(providerLib)));

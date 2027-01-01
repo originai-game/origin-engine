@@ -741,7 +741,7 @@ pub fn stream(
 ) -> Result<TerrainStream> {
 }
 
-/// The tiles to mount and unmount about `centres`. Asks once for every missing tile in the squares about them and answers those that are ready; call it again each tick with the tiles then mounted until `pending` is 0 (og.loading.idle is false while a tile asked for is not ready). In the world's first tick (and in GameDesc.start) it waits and answers every missing tile at once, whatever the budget, so the opening scene stands on its ground: give it the opening's centres then, since the tiles of a centre given later come in play. A tile outside every square given is no longer asked for, so give all the centres in one call: a call for each player would drop the others' tiles. What was asked for is world state: decide `centres` from the simulation (a player's Transform), never from the camera or the frame time.
+/// The tiles to mount and unmount about `centres`. Asks once for every missing tile in the squares about them and answers those that are ready; call it again each tick with the tiles then mounted until `pending` is 0. In the world's first tick (and in GameDesc.start) it waits and answers every missing tile at once, whatever the budget, so the opening scene stands on its ground: give it the opening's centres then, since the tiles of a centre given later come in play. A tile outside every square given is no longer asked for, so give all the centres in one call: a call for each player would drop the others' tiles. What was asked for is world state: decide `centres` from the simulation (a player's Transform), never from the camera or the frame time.
 #[og::returns(
     "Refused for a tile outside the world, one listed twice, a budget of 0, or a tile that could not be made (its reason)."
 )]

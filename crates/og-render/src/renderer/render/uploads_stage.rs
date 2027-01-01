@@ -133,7 +133,7 @@ impl Renderer {
                 bytemuck::cast_slice(&u),
             );
         }
-        self.upload_paint(scene, target);
+        self.upload_paint(scene, &scene.ui.paint, target);
         // The sprite shaders' light map strips and ambient
         // (`SpriteFxFrame::light`).
         let ambient_2d = scene.sprite.lighting_2d.map_or(Vec3::ONE, |l| l.ambient);
@@ -155,14 +155,19 @@ impl Renderer {
         }
     }
 
-    pub(super) fn upload_paint(&mut self, scene: &RenderScene, target: &RenderTarget) {
+    pub(super) fn upload_paint(
+        &mut self,
+        scene: &RenderScene,
+        paint: &crate::paint::Paint,
+        target: &RenderTarget,
+    ) {
         // The UI materials' pipelines, as the pack adds them.
         self.paint
             .warm_materials(&self.device, &scene.ui.ui_materials);
         // Lock the glyph atlas once per frame: `paint.upload()` already invokes
         // `upload_glyphs()` internally, so only upload glyphs directly when the
         // paint arena is empty (world/overlay text without UI paint).
-        if !scene.ui.paint.is_empty() {
+        if !paint.is_empty() {
             let textures = self.rw.cache.textures.len();
             // An image waits for its texture: a loaded one re-resolves.
             let revisions = og_core::hash::hash_words([textures as u64]);
@@ -170,7 +175,7 @@ impl Renderer {
             self.paint.upload(
                 &self.device,
                 &self.queue,
-                &scene.ui.paint,
+                paint,
                 &glyphs,
                 |t| t.index() < textures,
                 revisions,

@@ -103,15 +103,14 @@ pub(crate) fn scan_with(
     }
     // TSX UIs can use the default UI without naming a font
     // or a look. Keep its outline-only face separate and lazy like a
-    // font-pack face; projects with no UI do not carry it at all.
-    if code.tsx {
-        for f in look::styles().iter().filter(|f| {
-            f.id()
-                .strip_suffix(".ts")
-                .is_some_and(|id| og_ui::pack::DEFAULT_FONT_ASSETS.contains(&id))
-        }) {
-            builtins.insert(f.id().to_string(), std::borrow::Cow::Borrowed(f.bytes()));
-        }
+    // font-pack face.
+    let faces = code.faces();
+    for f in look::styles().iter().filter(|f| {
+        f.id()
+            .strip_suffix(".ts")
+            .is_some_and(|id| faces.contains(&id))
+    }) {
+        builtins.insert(f.id().to_string(), std::borrow::Cow::Borrowed(f.bytes()));
     }
     // The default pack's fonts, icons and sounds join a project with a TSX
     // UI, with their import settings, read from the built-in styles. Of its
@@ -175,12 +174,12 @@ pub(crate) fn scan_with(
             }
         }
     }
-    // Every UI draws Chinese with nothing installed: the bundled
-    // `chinese-simplified` font pack joins a TSX UI's bundle unless the
-    // project installs its own. Like every font pack, its face is read
+    // Every UI draws Chinese with nothing installed, the engine's loading
+    // screen of a game without one too: the bundled `chinese-simplified`
+    // font pack joins the bundle unless the project installs its own. Like every font pack, its face is read
     // only when a frame first draws a character only it covers.
     let mut at: BTreeMap<String, PathBuf> = BTreeMap::new();
-    if code.tsx
+    if !faces.is_empty()
         && !files
             .iter()
             .any(|(r, _)| r.ends_with(&format!("/{DEFAULT_CJK_PACK}/extension.json")))

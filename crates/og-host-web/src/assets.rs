@@ -243,7 +243,7 @@ pub fn og_web_file_progress(path: String, received: f64, total: f64) {
 }
 
 /// The Worker's loading screen: `report(engine, stage, fraction, label)`
-/// for og.loading.stage and og.loading.done (stage `done`), and
+/// for og.loading.stage and each time the screen comes off (`revealed`), and
 /// `idle(engine)`, true while the renderer has nothing waiting.
 #[wasm_bindgen]
 pub fn og_web_set_loading(report: js_sys::Function, idle: js_sys::Function) {

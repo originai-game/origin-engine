@@ -5,6 +5,9 @@
 //! writes it into the SharedArrayBuffer ring the AudioWorklet reads (or posts
 //! it to the worklet's port without cross-origin isolation).
 //!
+//! While a loading screen holds the world's clock a pump renders the real
+//! time since the last one instead: the music plays on (`AudioLink::hold`).
+//!
 //! The sounds' QOA frames are decoded beside the tick, off this Worker
 //! (og-audio's `decode.rs`): `web/audio-decoder.ts` takes the bank's jobs
 //! after each pump (`og_web_audio_decode_jobs`), decodes them on a decoder
@@ -36,6 +39,8 @@ struct WebAudio {
     pcm: Vec<f32>,
     /// Frames dropped to catch up a mixer that fell behind the ticks.
     skipped: u64,
+    /// When the last pump was (ms).
+    pumped: f64,
 }
 
 thread_local! {
@@ -76,6 +81,7 @@ pub fn og_web_audio_open(engine: u32, sample_rate: u32) -> Vec<u8> {
                 mixer,
                 pcm: Vec::new(),
                 skipped: 0,
+                pumped: crate::hooks::clock_ms(),
             },
         )
     });
@@ -94,6 +100,20 @@ pub fn og_web_audio_pump(engine: u32, max_frames: u32) -> js_sys::Float32Array {
         };
         out.mixer.pump(&out.link);
         let tick = out.link.next_tick();
+        let now = crate::hooks::clock_ms();
+        let since =
+            (now - std::mem::replace(&mut out.pumped, now)).clamp(0.0, MAX_BACKLOG_MS as f64);
+        if out.link.held() {
+            let frames = since * f64::from(out.mixer.desc().sample_rate) / 1000.0;
+            out.pcm.clear();
+            out.mixer.render_held(
+                tick,
+                (frames as usize).min(max_frames as usize),
+                &mut out.pcm,
+            );
+            out.link.bank().decode_opus_step(OPUS_PACKETS_PER_PUMP);
+            return js_sys::Float32Array::from(&out.pcm[..]);
+        }
         let due = out.mixer.frames_until_tick(tick);
         let backlog = MAX_BACKLOG_MS * u64::from(out.mixer.desc().sample_rate) / 1000;
         if due > backlog {

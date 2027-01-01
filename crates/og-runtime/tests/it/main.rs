@@ -61,6 +61,8 @@ mod hidden_cover_model;
 mod interiors;
 #[path = "../lines_color.rs"]
 mod lines_color;
+#[path = "../loading_screen.rs"]
+mod loading_screen;
 #[path = "../machine.rs"]
 mod machine;
 #[path = "../mid_tick_save.rs"]

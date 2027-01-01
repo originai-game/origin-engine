@@ -22,6 +22,8 @@ struct OffscreenBackend {
     losses: u32,
     /// Why the last capture or frame read failed (`RenderBackend::capture_error`).
     capture_error: Option<String>,
+    /// The last frame was drawn behind the loading screen.
+    covered: bool,
     /// The window drawing this engine's frames, when the process was told
     /// one (`ORIGIN_FRAMES_SOCKET`, og-render's `shared_frames`).
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -106,7 +108,6 @@ impl OffscreenBackend {
 impl Drop for OffscreenBackend {
     fn drop(&mut self) {
         let _ = DEVICES.try_with(|d| d.borrow_mut().remove(&self.engine));
-        let _ = LOADING.try_with(|l| l.borrow_mut().remove(&self.engine));
     }
 }
 
@@ -157,7 +158,7 @@ impl RenderBackend for OffscreenBackend {
     }
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     fn waiting(&mut self) {
-        if LOADING.with(|l| l.borrow().contains_key(&self.engine)) {
+        if self.covered {
             self.renderer
                 .loading_on(&mut self.frames, og_render::Renderer::keep_loading);
         }
@@ -173,18 +174,28 @@ impl RenderBackend for OffscreenBackend {
         if let Some((w, h)) = self.frames.as_mut().and_then(|f| f.take_resize()) {
             self.renderer.resize(w, h);
         }
-        let loading = LOADING.with(|l| l.borrow().get(&self.engine).copied());
-        if loading.is_some() && self.renderer.history().0 == 0 {
+        // Only a window has anything to cover.
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        let loading = scene.frame.cover.filter(|_| self.frames.is_some());
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+        let loading: Option<f32> = None;
+        self.covered = loading.is_some();
+        if self.covered && self.renderer.history().0 == 0 {
             self.renderer.retry_first(|| ());
+            self.renderer
+                .set_opening_look(og_runtime::opening_look(self.engine));
         }
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         if let Some(done) = loading {
             let mut frames = self.frames.take();
             let drawn = self.on_a_device(|r| {
                 r.loading_on(&mut frames, |r| {
-                    let stats = r.render(scene, &og_render::RenderTarget::Offscreen)?;
                     // The window says no scale: a CSS px is a pixel.
-                    r.present_loading(done, 1.0)?;
+                    let covered = r.present_cover(scene, done, 1.0)?;
+                    let stats = r.render(scene, &og_render::RenderTarget::Offscreen)?;
+                    if !covered {
+                        r.present_linked();
+                    }
                     Ok(stats)
                 })
             });
@@ -533,6 +544,7 @@ pub fn og_node_attach_offscreen(env: Env, engine: u32, width: u32, height: u32) 
                     stats: Default::default(),
                     losses: 0,
                     capture_error: None,
+                    covered: false,
                     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
                     frames,
                     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -566,26 +578,9 @@ pub fn og_node_attach_offscreen(env: Env, engine: u32, width: u32, height: u32) 
 }
 
 thread_local! {
-    /// How far each engine's loading screen is (0 to 1), while it stands.
-    static LOADING: RefCell<std::collections::BTreeMap<u32, f32>> =
-        const { RefCell::new(std::collections::BTreeMap::new()) };
     /// Each offscreen renderer's device, for og_node_wait_gpu.
     pub(crate) static DEVICES: RefCell<std::collections::BTreeMap<u32, og_render::wgpu::Device>> =
         const { RefCell::new(std::collections::BTreeMap::new()) };
-}
-
-/// The loading screen, `done` of 1 ready: the window that draws this engine's
-/// frames shows it in their place, from the first call until `done` is
-/// negative. Behind it the first frame waits for no pipeline.
-#[napi(js_name = "og_node_loading")]
-pub fn og_node_loading(engine: u32, done: f64) {
-    LOADING.with(|l| {
-        let mut l = l.borrow_mut();
-        match done >= 0.0 {
-            true => l.insert(engine, done as f32),
-            false => l.remove(&engine),
-        };
-    });
 }
 
 /// Block until the GPU has finished everything an engine's offscreen

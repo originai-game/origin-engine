@@ -290,11 +290,14 @@ macro_rules! __og_host_bindings_assets {
                     desc.as_deref(),
                 ))
             }
-            fn og_loading_done(&self, world: u32) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::og_loading_done(world))
+            fn og_loading_cover(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_loading_cover(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_loading_idle(&self, world: u32) -> bool {
-                $crate::og_loading_idle(world)
+            fn og_loading_retry(&self, world: u32) {
+                $crate::og_loading_retry(world)
             }
             fn og_loading_status(&self, world: u32) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_loading_status(world))

@@ -739,7 +739,7 @@ const north = og.defineModule({id:'north',root:'modules/north',dependsOn:['base'
 const project = og.defineProject({name:'world',id:'world',entry:'src/main.ts',
   modules:[north],scenes:{main:og.ref('base/scene/main')},
   packs:[{id:'north',include:['north/**'],dependsOn:['base'],optional:true}],
-  publish:{fit:'letterbox',aspect:'16:9',dprCap:2,loadingLabels:{fetch:'Loading'}},
+  publish:{fit:'letterbox',aspect:'16:9',dprCap:2,loading:{color:'#10202b'}},
 });
 // @ts-expect-error Project fields are derived, not an arbitrary option bag.
 og.defineProject({name:'world',id:'world',entry:'src/main.ts',typo:1});

@@ -42,7 +42,7 @@ it("GameDesc.ui registration reads story, flow, input glyphs, tables and loading
       "og_story_get", "og_story_view", "og_flow_history", "og_flow_chart",
       "og_input_glyph", "og_input_glyphs", "og_input_device",
       "og_table_get", "og_table_name", "og_table_row", "og_table_rows", "og_table_missing",
-      "og_loading_status", "og_loading_idle",
+      "og_loading_status",
     ]) {
       a[read](1, 1, "x");
     }

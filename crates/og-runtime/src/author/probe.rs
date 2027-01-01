@@ -678,7 +678,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                 // accumulated since its last reset (0 without TAA).
                 "antialias": rs.backend.as_ref().map(|b| b.antialias()),
                 "frameIndex": rs.backend.as_ref().and_then(|b| b.history()).map(|h| h.0),
-                "loadingDone": loading.done,
+                "loadingCovered": loading.covered,
                 "roomCaptures": rs.backend.as_ref().and_then(|b| b.room_renderer()).map(|r| r.room_captures()),
                 "probesPending": rs.probe_bakes.pending,
                 "taaHistoryFrames": rs.backend.as_ref().and_then(|b| b.history()).map(|h| h.1),
@@ -698,12 +698,12 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                     "roomReady": p.baked.is_some() || rs.backend.as_ref().and_then(|b| b.room_renderer()).is_some_and(|r| r.room_ready(p, &rs.scene)),
                 })).collect::<Vec<_>>(),
             });
-            // What og.loading.done saw (present/loading.rs): the frame it
-            // was called at and the room captures made by then.
+            // The frame the loading screen last came off at and the room
+            // captures made by then.
             #[cfg(not(feature = "publish"))]
             {
-                dump["loadingDoneFrame"] = json!(rs.probe_bakes.at_done.map(|v| v.0));
-                dump["roomCapturesAtDone"] = json!(rs.probe_bakes.at_done.map(|v| v.1));
+                dump["revealFrame"] = json!(rs.probe_bakes.at_reveal.map(|v| v.0));
+                dump["roomCapturesAtReveal"] = json!(rs.probe_bakes.at_reveal.map(|v| v.1));
             }
             Ok(dump)
         },
@@ -999,7 +999,7 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
             if let Some(mut rs) = crate::present::presentation::tick_state(&eng, world) {
                 // The models those cells placed start fading in with this
                 // tick, before a system asks whether they have
-                // (StreamStatus.ready, og.loading.idle).
+                // (StreamStatus.ready).
                 crate::present::presentation::cells_placed(&mut rs, world);
                 crate::present::interpolate::before_tick(&mut rs, world);
             }

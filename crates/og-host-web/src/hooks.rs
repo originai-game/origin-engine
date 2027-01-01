@@ -91,18 +91,12 @@ impl Hooks for WebHooks {
         crate::PROGRESS.with(|p| p.borrow().get(path).copied())
     }
 
-    fn loading(&self, engine: u32, stage: &str, fraction: f64, label: &str) {
-        crate::LOADING.with(|l| {
-            if let Some((report, _)) = &*l.borrow() {
-                let args = js_sys::Array::of4(
-                    &JsValue::from(engine),
-                    &JsValue::from_str(stage),
-                    &JsValue::from_f64(fraction),
-                    &JsValue::from_str(label),
-                );
-                let _ = report.apply(&JsValue::NULL, &args);
-            }
-        });
+    fn loading(&self, engine: u32, fraction: f64, label: &str) {
+        report(engine, "stage", fraction, label);
+    }
+
+    fn revealed(&self, engine: u32) {
+        report(engine, "revealed", 1.0, "");
     }
 
     fn loading_idle(&self, engine: u32) -> bool {
@@ -373,4 +367,19 @@ fn request(path: &str, integrity: Option<&str>) -> Fetch<Vec<u8>> {
             "{path} was not fetched: the Worker fetches the game's cooked bundle before the engine starts"
         )),
     })
+}
+
+/// Tells the page what the loading screen does (`og_web_set_loading`).
+fn report(engine: u32, what: &str, fraction: f64, label: &str) {
+    crate::LOADING.with(|l| {
+        if let Some((report, _)) = &*l.borrow() {
+            let args = js_sys::Array::of4(
+                &JsValue::from(engine),
+                &JsValue::from_str(what),
+                &JsValue::from_f64(fraction),
+                &JsValue::from_str(label),
+            );
+            let _ = report.apply(&JsValue::NULL, &args);
+        }
+    });
 }

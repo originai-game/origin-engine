@@ -215,7 +215,7 @@ input!(Publish {
     fullscreen: Option<Fullscreen>, gate: Option<Gate>,
     made_with: Option<bool>, icon: Option<String>, short_name: Option<String>,
     telemetry: Option<Telemetry>, pipelines: Option<Pipelines>,
-    loading: Option<Loading>, loading_labels: Option<LoadingLabels>,
+    loading: Option<LoadingInput>,
     assets: Option<String>, content: Option<String>,
 });
 words!(Probe { Player => "player", All => "all" });
@@ -226,9 +226,20 @@ words!(Fullscreen { Off => "off", Gesture => "gesture" });
 words!(Gate { Tap => "tap", None => "none" });
 words!(Telemetry { On => "on", Off => "off" });
 words!(Pipelines { Auto => "auto", Sync => "sync", Async => "async", Prewarm => "prewarm" });
-words!(Loading { Engine => "engine", Game => "game", Page => "page" });
-input!(LoadingLabels {
-    fetch: Option<String>, transcode: Option<String>, prime: Option<String>, present: Option<String>,
+/// The loading screen before any game code runs: the game's image and color, or `page`, the hosting page's own.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum LoadingInput {
+    Page(LoadingPage),
+    Look(LoadingLook),
+}
+words!(LoadingPage { Page => "page" });
+input!(LoadingLook {
+    /// A PNG, JPEG or WebP under assets/, drawn to cover the screen from its centre, such as `assets/ui/key-art.png`.
+    image: Option<String>,
+    /// The ground under it and behind the bars, `#rrggbb`.
+    color: Option<String>,
 });
 
 input!(

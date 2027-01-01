@@ -54,6 +54,8 @@ pub(crate) enum By {
     Game,
     /// og.timeline, while a timeline that names it is in pre-roll or plays.
     Timeline,
+    /// og.scene.change, until the scene is placed.
+    Change,
 }
 
 /// A scene [`prepare`] was asked for.
@@ -159,6 +161,8 @@ pub(crate) fn prepare(eng: &Engine, id: &str, by: By) -> Result<u64, String> {
     match by {
         By::Game => p.game = true,
         By::Timeline => p.timeline = true,
+        // Placed or not, its groups are held by og.SceneState.
+        By::Change => {}
     }
     if let Some(failed) = failed {
         p.failed = failed;
@@ -211,6 +215,70 @@ pub(crate) fn prepared(eng: &Engine, id: &str) -> assets::Prepared {
     }
 }
 
+/// What a display frame finds of the scene og.scene.change waits to place.
+pub(crate) enum Coming {
+    /// Placed now, it is drawn whole, or as whole as it will be (a group over
+    /// its budget stays out, as in play).
+    Whole,
+    /// It is on its way: how much of its packs is here, 0 to 1.
+    Busy(f32),
+    /// Part of it did not load (why).
+    Never(String),
+}
+
+/// The scene og.scene.change waits to place.
+pub(crate) fn pending(eng: &Engine, world: &World) -> Option<String> {
+    state(eng, world)
+        .map(|s| s.pending)
+        .filter(|id| !id.is_empty())
+}
+
+/// How far the pending scene `id` is. Asked while it is pending, it prepares
+/// it: og.scene.change alone only loads it.
+pub(crate) fn coming(eng: &Engine, id: &str) -> Coming {
+    if let Err(e) = prepare(eng, id, By::Change) {
+        return Coming::Never(e);
+    }
+    let groups = stream::scene_groups(eng, id);
+    let failed =
+        |g: &&crate::host::wire::StreamStatus| g.state == crate::host::wire::StreamState::Failed;
+    if let Some(g) = groups.iter().find(failed) {
+        return Coming::Never(format!("streaming group '{}': {}", g.name, g.reason));
+    }
+    if let Some(p) = eng.modules.scenes.1.borrow().get(id)
+        && !p.failed.is_empty()
+    {
+        return Coming::Never(p.failed.clone());
+    }
+    match prepared(eng, id) {
+        assets::Prepared::Busy => {
+            let bytes: f64 = groups.iter().map(|g| g.bytes).sum();
+            let received: f64 = groups.iter().map(|g| g.received).sum();
+            Coming::Busy(if bytes > 0.0 {
+                (received / bytes).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            })
+        }
+        assets::Prepared::Yes | assets::Prepared::No(_) => Coming::Whole,
+    }
+}
+
+/// The name the game gave scene `id` (GameDesc.scenes), else its asset id.
+pub(crate) fn name_of(eng: &Engine, id: &str) -> String {
+    let st = eng.state.borrow();
+    st.scenes
+        .iter()
+        .find(|(_, path)| *og_bundle::runtime::asset_id(path) == *id)
+        .map_or_else(|| id.to_string(), |(name, _)| name.clone())
+}
+
+/// Asks again for what of scene `id` did not load.
+pub(crate) fn retry(eng: &Engine, id: &str) {
+    eng.modules.scenes.1.borrow_mut().remove(id);
+    stream::retry(eng, &groups_of(eng, id));
+}
+
 /// The streaming groups [`prepared`] waits for scene `id` to have in
 /// place: those it declares and those what it spawns with reads from.
 pub(crate) fn groups(eng: &Engine, id: &str) -> BTreeSet<String> {
@@ -250,6 +318,7 @@ pub(crate) fn release(eng: &Engine, id: &str, by: By) -> Result<(), String> {
             match by {
                 By::Game => p.game = false,
                 By::Timeline => p.timeline = false,
+                By::Change => {}
             }
             if !p.game && !p.timeline {
                 all.remove(id);
@@ -259,7 +328,7 @@ pub(crate) fn release(eng: &Engine, id: &str, by: By) -> Result<(), String> {
     // The scene in place and a timeline's keep their groups ([`held_groups`]).
     match by {
         By::Game => ask_groups(eng, id, false, None),
-        By::Timeline => Ok(()),
+        By::Timeline | By::Change => Ok(()),
     }
 }
 
@@ -349,7 +418,7 @@ pub fn og_scene_release(world: u32, scene: String) -> Result<(), String> {
     release(&eng, &id, By::Game)
 }
 
-fn layout(eng: &Engine, name: &str) -> Result<Layout, String> {
+pub(crate) fn layout(eng: &Engine, name: &str) -> Result<Layout, String> {
     eng.state
         .borrow()
         .layouts
@@ -449,17 +518,20 @@ pub fn og_scene_change(world: u32, scene: String) -> Result<f64, String> {
 fn current_id(eng: &Engine) -> Option<String> {
     let current = match running(eng.id) {
         Some(_) => eng.modules.scenes.0.borrow().clone(),
-        None => eng
-            .world_ref()
-            .ok()
-            .and_then(|w| state(eng, &w))
-            .map(|s| s.current)
-            .unwrap_or_default(),
+        None => return eng.world_ref().ok().and_then(|w| scene_of(eng, &w)),
     };
     if current.is_empty() {
         return eng.state.borrow().scene_source.clone();
     }
     Some(current)
+}
+
+/// The scene `world` is in: og.SceneState's, else the boot scene's.
+pub(crate) fn scene_of(eng: &Engine, world: &World) -> Option<String> {
+    let current = state(eng, world).map(|s| s.current);
+    current
+        .filter(|id| !id.is_empty())
+        .or_else(|| eng.state.borrow().scene_source.clone())
 }
 
 /// `og.scene.current`.

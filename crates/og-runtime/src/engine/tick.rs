@@ -212,10 +212,21 @@ fn frame_here(
     // the world before the cut stays on screen, and the frames drawn
     // meanwhile make its pipelines.
     let scene_waits = crate::bind::timeline::waiting(eng);
-    // No tick before GameDesc.start has run, and no time owed for the wait.
-    if start_waiting(eng) || scene_waits {
+    // No tick before GameDesc.start has run, and no time owed for the wait,
+    // nor while the loading screen waits for what it covers.
+    let starting = start_waiting(eng);
+    let clock = crate::present::loading::hold(eng, starting);
+    let loading_waits = clock != crate::present::loading::Clock::Runs;
+    if let Some(link) = og_audio::link(id) {
+        link.hold(loading_waits);
+    }
+    if starting || scene_waits || loading_waits {
         eng.state.borrow_mut().accumulator_ms = before;
         due = 0;
+    }
+    // Work behind the cover is nobody's time: it makes what is waited for.
+    if clock == crate::present::loading::Clock::One && !paused && !scene_waits {
+        due = 1;
     }
     {
         let mut rs = eng.render.borrow_mut_detached();
@@ -233,7 +244,7 @@ fn frame_here(
                 Err(e) => return Ok(Err(e)),
             };
             taken += n;
-            if n == 0 || taken >= due {
+            if n == 0 || taken >= due || crate::present::loading::asked(eng) {
                 return Ok(Ok(taken));
             }
             super::modules::end_of_ticks();
@@ -263,6 +274,11 @@ fn frame_here(
     };
     if ticks > 0 {
         eng.state.borrow_mut().step_ms = step_ms(eng, t0) / f64::from(ticks);
+    }
+    // The clock stands for the loading screen, whose own goes on. Its host may
+    // hand the frame no time, so it is measured here.
+    if loading_waits && ticks == 0 {
+        super::modules::cover_ui(eng, crate::present::loading::since_last(eng));
     }
     // Handed no time, the page's first screen is drawn again behind the play gate.
     if elapsed_ms == 0.0 && interval_ms.is_none() && ticks == 0 {
@@ -414,6 +430,7 @@ fn frame_here(
         tick: Some(tick as f64),
         rendered: Some(rendered),
         paused: Some(held || probe.paused()),
+        loading: Some(crate::present::loading::cover(eng).is_some()),
         quit: Some(probe.quit_requested()),
         behind: Some(behind),
         text: Some(frame_text_target(&text)),
@@ -604,11 +621,14 @@ pub(crate) fn extract_frame(
     // the player's view seconds away from its settled light.
     let loading = display
         && !eng.render.borrow().loaded
-        && !crate::present::loading::done(eng)
+        && !crate::present::loading::opened(eng)
         && crate::present::barrier::scene_arriving(eng);
     let mut rs = eng.render.borrow_mut();
     rs.loaded |= display && !loading;
     rs.scene.frame.loading = loading;
+    rs.scene.frame.cover = display
+        .then(|| crate::present::loading::cover(eng))
+        .flatten();
     rs.scene.frame.awaited =
         (rs.loading || rs.compile || rs.compile_rest) && crate::present::loading::few(&rs);
     rs.art.contract = super::art::contract(eng);
@@ -637,6 +657,7 @@ fn finish_completed_frame(eng: &Engine, mut completed: CompletedFrame) {
         super::assets::release_uploaded_textures(eng, &mut rs);
     }
     crate::world::stream::warn_waiting(eng, completed.waiting_groups, &mut completed.notes);
+    crate::present::loading::drawn(eng);
     if completed.warm_tick {
         crate::present::loading::warm_tick(eng.id);
     }
@@ -873,6 +894,8 @@ fn render(
             && !rs.display.capture_only
             && !rs.warm_tick
             && rs.display.kind == crate::FrameKind::Display
+            // Behind the loading screen the host draws twice.
+            && rs.scene.frame.cover.is_none()
             && rs.backend.as_ref().is_some_and(|b| b.supports_pipelined());
         if pipeline {
             let spare = rs.spare_scene.take().unwrap_or_default();

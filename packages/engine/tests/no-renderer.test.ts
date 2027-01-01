@@ -60,7 +60,7 @@ function prepare() {
   mkdirSync(evidence, { recursive: true });
   const created = run(["bun", join(repo, "packages/create/bin/create.ts"), game, "--name", "No Renderer"], true);
   if (created.code !== 0) throw new Error(created.out);
-  writeFileSync(join(game, "src/main.ts"), `import { og } from "@origingame/engine"; export default og.game({ start: og.render.compile, facts: (world) => ({ idle: og.loading.idle(world) }) });`);
+  writeFileSync(join(game, "src/main.ts"), `import { og } from "@origingame/engine"; export default og.game({ start: og.render.compile, facts: (world) => ({ covered: og.loading.status(world).covered }) });`);
   writeFileSync(join(game, "tests/surface.og.ts"), SURFACE);
   return [ogBin(), "test", game, "--filter", "surface.og.ts", "--json", "--no-check"];
 }

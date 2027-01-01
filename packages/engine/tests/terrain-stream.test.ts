@@ -46,7 +46,6 @@ test("tiles come nearest first, as terrainTile makes them, when they are due", (
     expect([first.loaded.map(t => [t.x, t.z]), first.pending]).toEqual([[[2, 1], [2, 0], [1, 1], [1, 0]], 0]);
     e.advance(1);
     expect(must(ask([], -1, -1))).toEqual({ loaded: [], released: [], pending: 4 });
-    expect(og.loading.idle(w)).toBeFalse();
     e.advance(4);
     expect(must(ask([], -1, -1)).loaded).toEqual([]);
     e.advance(1);

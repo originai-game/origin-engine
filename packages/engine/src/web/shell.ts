@@ -83,10 +83,12 @@ export interface ShellOptions {
   /** Boot progress, 0 to 1, with the stage (`wasm`, `bundle`, `fetch`, `transcode`, `ready`). */
   /** `count`: with `present`, the first frame's pipelines ready of those requested. */
   readonly onProgress?: (value: number, stage: string, fraction?: number, count?: readonly [number, number]) => void;
-  /** A loading stage the game reported (og.loading.stage; `done` for og.loading.done), from the boot on. */
-  readonly onStage?: (id: string, fraction: number, label: string) => void;
-  /** The page draws the loading screen (project.ts `loading page`): the canvas stays hidden, its frames preparing, until og.loading.done. */
-  readonly cover?: boolean;
+  /** A stage of a long build the game reported (og.loading.stage), from the boot on. */
+  readonly onStage?: (fraction: number, label: string) => void;
+  /** The canvas shows the game's loading screen: the page takes its own down. */
+  readonly onCover?: () => void;
+  /** The loading screen came off (the opening's, a scene's or a level's). */
+  readonly onRevealed?: () => void;
   /** The highest device pixel ratio the canvas is drawn at (default 2). */
   readonly dprCap?: number;
   /** Bytes the boot fetches (the wasm, the cooked bundle), so progress is the bytes received. */
@@ -163,6 +165,8 @@ export class Shell {
   #onLoadFailure: ShellOptions["onLoadFailure"];
   #onProgress: ShellOptions["onProgress"];
   #onStage: ShellOptions["onStage"];
+  #onCover: ShellOptions["onCover"];
+  #onRevealed: ShellOptions["onRevealed"];
   #onBuffering: ShellOptions["onBuffering"];
   #ring: SharedArrayBuffer | undefined;
   #dprCap = 2;
@@ -240,9 +244,11 @@ export class Shell {
         return;
       }
  // the game's own loading stages (its loading screen's, after the engine's).
+      if (m.type === "cover") return this.#onCover?.();
       if (m.type === "og-stage") {
-        const p = m as unknown as { id?: string; fraction?: number; label?: string };
-        this.#onStage?.(p.id ?? "", p.fraction ?? 0, p.label ?? "");
+        const p = m as unknown as { what?: string; fraction?: number; label?: string };
+        if (p.what === "revealed") this.#onRevealed?.();
+        else this.#onStage?.(p.fraction ?? 0, p.label ?? "");
         return;
       }
  // the pipelines' counts when the warm-up ends, over the first frame's.
@@ -348,6 +354,8 @@ export class Shell {
     shell.#onLoadFailure = options.onLoadFailure;
     shell.#onProgress = options.onProgress;
     shell.#onStage = options.onStage;
+    shell.#onCover = options.onCover;
+    shell.#onRevealed = options.onRevealed;
     shell.#onBuffering = options.onBuffering;
     shell.#playing = options.autoplay ?? true;
     shell.#viewport = { width: canvas.clientWidth || canvas.width / dpr, height: canvas.clientHeight || canvas.height / dpr, dpr, coarsePointer: globalThis.matchMedia?.("(pointer: coarse)").matches ?? false };
@@ -500,6 +508,11 @@ export class Shell {
     this.#deadline.restart();
     this.worker.postMessage({ type: "play", on });
     this.#display?.wake();
+  }
+
+  /** The play gate had the player's first press, which the loading component asked for (LoadingView.waiting). */
+  pressed(): void {
+    this.worker.postMessage({ type: "pressed" });
   }
 
   /**

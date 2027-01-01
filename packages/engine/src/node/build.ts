@@ -196,7 +196,7 @@ const ADOPT_SITES = `{
  * (the bundle's metafile, `<out>.graph.json`): the game's own modules and
  * every engine module and string table it imports, by absolute path, with
  * the engine package's root, from each of `roots`. What else the bundle
- * adds beside the entry (`tools`: the development inspector) is not the
+ * adds beside the entry (`tools`: its loading screen, the development inspector) is not the
  * game's, but the string tables it imports register at run time all the
  * same, so they join the files. The cook reads it to know
  * which built-in UI, string tables and raycast BVHs the code needs
@@ -391,11 +391,13 @@ export async function bundleGame(
       const inspector = (target === "web-live" || target === "web-code" || (target === "native" && !minify) ? 'import "@origingame/engine/ui/hot";\n' : "")
         + (target === "web-live" ? uiNamespaces().map(spec => `import ${JSON.stringify(spec)};`).join("\n") + "\n" : "")
         + (minify || target === "web-code" ? "" : `import ${JSON.stringify(join(ENGINE_ROOT, "src/ui/inspector.tsx"))};\n`);
+      // The loading screen of a game that mounts none, in every build.
+      const loading = target === "web-code" ? "" : `import ${JSON.stringify(join(ENGINE_ROOT, "src/ui/loading-screen.tsx"))};\n`;
       build.onLoad({ filter: /.*/, namespace: "og" }, (a) => ({
         contents:
           a.path === "worker"
-            ? `import { startWorker } from "@origingame/engine/web/worker";\n${inspector}import * as entry from ${JSON.stringify(absEntry)};\nconst game = entry.default;\n${ADOPT_SITES}startWorker(game);\n`
-            : `export * from ${JSON.stringify(absEntry)};\n${inspector}import * as entry from ${JSON.stringify(absEntry)};\nconst game = entry.default;\n${ADOPT_SITES}export default game;\n`,
+            ? `import { startWorker } from "@origingame/engine/web/worker";\n${loading}${inspector}import * as entry from ${JSON.stringify(absEntry)};\nconst game = entry.default;\n${ADOPT_SITES}startWorker(game);\n`
+            : `export * from ${JSON.stringify(absEntry)};\n${loading}${inspector}import * as entry from ${JSON.stringify(absEntry)};\nconst game = entry.default;\n${ADOPT_SITES}export default game;\n`,
         loader: "ts",
       }));
     },
@@ -442,7 +444,7 @@ export async function bundleGame(
     if (maps.link !== false) text = `${text.replace(/\n*$/, "\n")}//# sourceMappingURL=${basename(mapFile)}\n`;
   } else rmSync(mapFile, { force: true });
   await Bun.write(out, text);
-  if (r.metafile) writeFileSync(`${out}.graph.json`, JSON.stringify(reached(r.metafile, [absEntry], minify ? [] : [join(ENGINE_ROOT, "src/ui/inspector.tsx")])));
+  if (r.metafile) writeFileSync(`${out}.graph.json`, JSON.stringify(reached(r.metafile, [absEntry], [join(ENGINE_ROOT, "src/ui/loading-screen.tsx"), ...(minify ? [] : [join(ENGINE_ROOT, "src/ui/inspector.tsx")])])));
   const ms = +(performance.now() - t0).toFixed(1);
   bundleTrace("bundle-end", { ok: true, ms, bytes: new TextEncoder().encode(text).length, bundlerMs, jsxMs: +jsxMs.toFixed(1), jsxCount, cacheable });
   return { ok: true, out, bytes: new TextEncoder().encode(text).length, ms, ...(sourcemap ? { map: mapFile } : {}), ...(cacheInputs ? { cacheable } : {}) };

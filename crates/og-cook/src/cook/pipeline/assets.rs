@@ -708,22 +708,24 @@ pub(crate) fn add_code(
             .filter(|id| known.contains_key(*id))
             .cloned(),
     );
+    // The faces the code's classes draw text in boot; the others only
+    // stand behind them.
+    let faces = code.faces();
+    let roles = ["sans", "display", "mono", "rounded", "title", "serif"];
+    index.roots.extend(
+        roles
+            .into_iter()
+            .filter(|role| *role == "sans" || code.names("font-", role))
+            .filter_map(og_ui::pack::role_face)
+            .filter(|face| faces.contains(face))
+            .map(str::to_owned),
+    );
+    index.later.extend(faces.into_iter().map(str::to_owned));
+    let image = Some(crate::cook::LOADING_IMAGE.to_owned());
+    index
+        .roots
+        .extend(image.filter(|id| known.contains_key(id)));
     if code.tsx {
-        // The faces the code's classes draw text in boot; the others only
-        // stand behind them.
-        let roles = ["sans", "display", "mono", "rounded", "title", "serif"];
-        index.roots.extend(
-            roles
-                .into_iter()
-                .filter(|role| *role == "sans" || code.names("font-", role))
-                .filter_map(og_ui::pack::role_face)
-                .map(str::to_owned),
-        );
-        index.later.extend(
-            og_ui::pack::DEFAULT_FONT_ASSETS
-                .iter()
-                .map(|f| (*f).to_owned()),
-        );
         let pack = og_ui::pack::Layer::default_pack();
         let unnamed = pack.unnamed_assets();
         for id in pack.assets() {

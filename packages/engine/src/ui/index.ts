@@ -19,6 +19,7 @@ import type { HostProps, UiChild, UiFrame, UiNode } from "./types.ts";
 export type { HostProps, UiChild, UiEvent, UiFrame, UiMaterialBinding, UiNode } from "./types.ts";
 import { type Skin, type SkinArt, type SkinPart, type SkinRect, type SkinTimeline, pieceClass, pieceImage, skinFeedback, skinPart } from "./skin.ts";
 export { beatCue } from "./skin.ts";
+export { mountLoading, type LoadingView } from "./loading.ts";
 export type { Skin, SkinArt, SkinBeat, SkinFeedback, SkinFeedbacks, SkinPart, SkinPiece, SkinRect, SkinState, SkinTimeline } from "./skin.ts";
 export {
   parseRichMarkup,

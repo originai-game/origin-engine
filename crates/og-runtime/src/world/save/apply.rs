@@ -253,6 +253,7 @@ pub(super) fn apply_keeping(
     // state is the save's, as og.Input's edges come from what follows).
     let actions = eng.state.borrow().actions.clone();
     let kept_actions = actions.as_ref().map(|a| og_input::actions::lock(a).clone());
+    let scene = crate::world::scenes::scene_of(eng, world);
     crate::engine::lazy::before_restore(eng, world, &pending.snapshot);
     world.restore(&pending.snapshot).map_err(refusal)?;
     crate::world::assets::numbers::restored(eng);
@@ -266,6 +267,12 @@ pub(super) fn apply_keeping(
     let to = world.time().tick;
     refresh(eng, world, from, to, notify);
     crate::world::assets::numbers::warn_missing(eng, world);
+    if let Some(to) =
+        crate::world::scenes::scene_of(eng, world).filter(|to| scene.as_ref() != Some(to))
+    {
+        let to = crate::world::scenes::name_of(eng, &to);
+        crate::present::loading::restored(eng, to);
+    }
     if let Some(saved) = &pending.ui {
         let mut rs = eng.render.borrow_mut();
         saved.restore(&mut rs.ui)?;

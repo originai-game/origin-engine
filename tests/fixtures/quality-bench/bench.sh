@@ -1,9 +1,9 @@
 #!/bin/sh
 # The quality bench: five cases under fixed shots, each run alone from a cold
-# engine so its load is measured too. Per case: stills after the scene is
-# idle, a 4 s recording (1920x1080, 60 fps), og run --json's report (frame
-# work, GPU passes, CPU stages, draw calls, GPU memory, the tick
-# og.loading.idle first answered true) and the wall time from launch to quit.
+# engine so its load is measured too. Per case: stills once the scene is
+# whole, a 4 s recording (1920x1080, 60 fps), og run --json's report (frame
+# work, GPU passes, CPU stages, draw calls, GPU memory) and the wall time from
+# launch to quit.
 #
 #   sh tests/fixtures/quality-bench/bench.sh [out-dir]       a hardware GPU
 #   SMOKE=1 sh tests/fixtures/quality-bench/bench.sh         no GPU: the
@@ -37,9 +37,9 @@ hud|light:rain;shot:courier;clip:walk|wait:0.1;dump_ui:hud.json;wait:1.9|wait:2'
 echo "$cases" | while IFS='|' read -r name setup early late; do
   dir=$out/$name
   rm -rf "$dir"; mkdir -p "$dir"
-  # Stills at 2 s (idle well before: facts.idleTick), the clip from 2 s to 6 s.
+  # Stills at 2 s (the scene is whole well before), the clip from 2 s to 6 s.
   if [ -n "${SMOKE:-}" ]; then
-    script="$setup;wait:2;expect:state:idle==true;$early;$late;wait:0.1;quit"
+    script="$setup;wait:2;$early;$late;wait:0.1;quit"
   else
     script="$setup;wait:2;screenshot:$name-a.png;record:start:$name.mp4:$size:60;$early;screenshot:$name-b.png;$late;record:stop;wait:0.1;quit"
   fi
@@ -47,6 +47,6 @@ echo "$cases" | while IFS='|' read -r name setup early late; do
   (cd "$here" && "$og" run . --headless --no-check --size "$size" --json --out "$dir" --commands "$script") > "$dir/run.jsonl" 2> "$dir/run.err" || echo "$name: og run failed (see $dir/run.err)"
   end=$(now)
   jq -c --arg name "$name" --argjson wallMs $((end - start)) \
-    'select(.facts) | {case: $name, ok, renderer, wallMs: $wallMs, advanceMs, idleTick: .facts.idleTick, facts, timings, frames, warnings}' \
+    'select(.facts) | {case: $name, ok, renderer, wallMs: $wallMs, advanceMs, facts, timings, frames, warnings}' \
     "$dir/run.jsonl" | tee -a "$out/bench.jsonl" | cut -c1-240
 done

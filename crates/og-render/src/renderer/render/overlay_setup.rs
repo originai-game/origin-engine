@@ -10,6 +10,7 @@ impl Renderer {
     pub(super) fn prepare_frame_overlay(
         &mut self,
         scene: &RenderScene,
+        paint: &crate::paint::Paint,
         overlay_frame: &Option<overlay::OverlayFrame>,
     ) -> bool {
         if let Some(of) = overlay_frame {
@@ -38,7 +39,7 @@ impl Renderer {
         // output after the post passes, when the paint's backdrops read
         // what is under them; a colour filter reads the whole frame from
         // the same source.
-        let paint_reads = crate::ui::paint::PaintRenderer::reads_target(&scene.ui.paint);
+        let paint_reads = crate::ui::paint::PaintRenderer::reads_target(paint);
         if (paint_reads || scene.look.color_filter.is_some())
             && self
                 .glass_targets

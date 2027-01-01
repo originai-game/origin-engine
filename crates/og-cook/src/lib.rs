@@ -30,4 +30,6 @@ pub use og_bundle::{
 pub mod cook;
 
 #[cfg(feature = "cook")]
-pub use cook::{COOK_TIMES, CookError, CookOptions, CookTimes, Report, cook_project};
+pub use cook::{
+    COOK_TIMES, CookError, CookOptions, CookTimes, LOADING_IMAGE, Report, cook_project,
+};

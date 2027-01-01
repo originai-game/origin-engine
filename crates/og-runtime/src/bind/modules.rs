@@ -208,7 +208,7 @@ pub(crate) fn mount_back(
             move |ctx| {
                 let t = ctx.time();
                 let end = UiEnd {
-                    seconds: t.seconds(t.tick + 1),
+                    seconds: t.seconds(t.tick + 1) + held_seconds(engine_id),
                     tick: t.tick,
                     rate: t.rate,
                 };
@@ -314,6 +314,12 @@ struct UiEnd {
     seconds: f64,
     tick: u64,
     rate: u32,
+}
+
+/// How long the loading screen has held the clock in all, which the UI's goes
+/// on by ([`cover_ui`]); 0 in a script's run, which it never holds.
+fn held_seconds(id: u32) -> f64 {
+    engine(id).map_or(0.0, |eng| eng.state.borrow().ui_held_ms / 1000.0)
 }
 
 /// The UI takes its frame's input, lays out and paints. `view` answers the
@@ -445,6 +451,24 @@ pub(crate) fn paused_ui(eng: &Engine, takes: impl FnOnce(&mut og_input::frame::I
     still_ui(eng, input);
 }
 
+/// The UI of a frame the loading screen holds the clock for: its motion goes
+/// on with real time, and it takes the presses the game does not get
+/// (`HostInputRouter::cover`). What was held stays added to the UI's clock, so
+/// it never goes back.
+pub(crate) fn cover_ui(eng: &Engine, elapsed_ms: f64) {
+    let Some(router) = eng.state.borrow().input_router.clone() else {
+        return;
+    };
+    eng.state.borrow_mut().ui_held_ms += elapsed_ms.clamp(0.0, crate::present::loading::FRAME_MS);
+    let input = {
+        let mut router = crate::host::input_router::lock(&router);
+        let input = router.build_ui_frame(None, Vec::new());
+        router.end_tick();
+        input
+    };
+    still_ui(eng, input);
+}
+
 /// A frame drawn while the clock stands before play began (the page's play
 /// gate): no tick ends to paint the UI again, so what of the default UI
 /// landed since the last one (its icons, the input glyphs) is painted here.
@@ -485,7 +509,7 @@ fn still_ui(eng: &Engine, input: og_input::frame::InputFrame) {
     };
     let t = world.time();
     let end = UiEnd {
-        seconds: t.seconds(t.tick),
+        seconds: t.seconds(t.tick) + held_seconds(eng.id),
         tick: t.tick.saturating_sub(1),
         rate: t.rate,
     };

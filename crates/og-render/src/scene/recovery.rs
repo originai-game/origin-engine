@@ -21,6 +21,8 @@ pub(super) struct Texture {
     /// The share of it an alpha test at half keeps (`None`: not known, an
     /// encoded texture's or a target's).
     pub kept: Option<f32>,
+    /// Every texel of it is known to have full alpha, whoever holds the texels now.
+    pub opaque: bool,
     /// A bounded journal lets independent renderers catch up on sub-image
     /// edits. A renderer behind the journal uploads the complete source.
     updates: Vec<(u64, [u32; 4])>,
@@ -127,11 +129,17 @@ impl Texture {
             ),
             TextureSource::Target(_) => (ColorSpace::Linear, (None, None)),
         };
+        let opaque = match &source {
+            TextureSource::Rgba(t) => t.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+            TextureSource::Encoded(t) => t.opaque,
+            TextureSource::Target(_) => false,
+        };
         Self {
             size: source.size(),
             color_space,
             mean_rgb,
             kept,
+            opaque,
             source: OnceLock::from(Ok(source)),
             reload: None,
             content: None,
@@ -165,6 +173,7 @@ impl Texture {
             data.rgba[to..to + w as usize * 4].copy_from_slice(&rgba[from..from + w as usize * 4]);
         }
         (self.mean_rgb, self.kept) = rgba_means(data);
+        self.opaque &= rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
         // A released source's reconstruction closure predates these pixels.
         self.reload = None;
         self.content = None;

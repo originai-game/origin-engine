@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENGINE_ROOT } from "./build.ts";
 import { ENGINE_VERSION, type GameProfile, type ProjectSettings, type PublishSettings } from "./web-build-settings.ts";
-import { bootMark, engineMark, motionSubset, shellTokens, SHELL_MOTIONS } from "../../shell/brand.ts";
+import { engineMark, shellTokens } from "../../shell/brand.ts";
 
 export const SHELL_DIR = join(ENGINE_ROOT, "shell");
 /**
@@ -29,9 +29,21 @@ export function aspectRatio(aspect: string | null): number | null {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-/** shell.css as a build writes it: the tokens, the shell's motions and its rules. */
-export function shellCss(): string {
-  return [shellTokens(), motionSubset(SHELL_MOTIONS), readFileSync(join(SHELL_DIR, "shell.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\n\s*/g, "\n").trim()].join("\n") + "\n";
+/** The ground of a game that names none (crates/og-runtime/src/present/loading.rs). */
+const GROUND = "#14161b";
+
+/** What shows before the game can draw its loading screen: project.ts `publish.loading`. */
+export const loadingGround = (p: PublishSettings): string => (typeof p.loading === "object" && p.loading?.color) || GROUND;
+
+/** Black or white, whichever reads on `ground`: the loading component's own rule (src/ui/loading.ts). */
+function ink(ground: string): string {
+  const n = Number.parseInt(ground.slice(1), 16);
+  return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255 > 0.55 ? "#000" : "#fff";
+}
+
+/** shell.css as a build writes it: the tokens, the loading ground and its rules. */
+export function shellCss(ground = GROUND): string {
+  return [shellTokens(), `:root{--og-ground:${ground};--og-on-ground:${ink(ground)}}`, readFileSync(join(SHELL_DIR, "shell.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\n\s*/g, "\n").trim()].join("\n") + "\n";
 }
 
 /**
@@ -46,7 +58,7 @@ export const INSTALL_SCRIPT = 'addEventListener("beforeinstallprompt",function(e
  * serves it: its CSS is `css` (shell.css) and, with a manifest,
  * `install` (install.js) runs in the head. `play`, `css` and `install` are the served names.
  */
-export function pageHtml(o: { settings: ProjectSettings; profile: GameProfile; publish: boolean; config: Record<string, unknown>; icon: string; pwa: boolean; play?: string; css?: string; install?: string }): string {
+export function pageHtml(o: { settings: ProjectSettings; profile: GameProfile; publish: boolean; config: Record<string, unknown>; icon: string; pwa: boolean; loadingImage?: string; play?: string; css?: string; install?: string }): string {
   const play = o.play ?? "play.js";
   // `<` cannot appear in the JSON's strings unescaped, so the script element cannot be closed early.
   const config = JSON.stringify(o.config).replace(/</g, "\\u003c");
@@ -60,7 +72,7 @@ export function pageHtml(o: { settings: ProjectSettings; profile: GameProfile; p
 <meta name="og-build" content="${o.publish ? "publish" : "dev"}">
 <meta name="og-profile" content="${o.profile}">
 <meta name="og-player" content="${PLAYER_TRANSPORTS.join(" ")}">
-<meta name="theme-color" content="#14161b">
+<meta name="theme-color" content="${loadingGround(o.settings.publish)}">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -70,16 +82,14 @@ export function pageHtml(o: { settings: ProjectSettings; profile: GameProfile; p
 <link rel="icon" href="./${o.icon}">
 <link rel="apple-touch-icon" href="./${o.icon}">
 ${o.pwa ? `<link rel="manifest" href="./manifest.webmanifest">\n<script src="./${o.install ?? "install.js"}"></script>\n` : ""}<link rel="stylesheet" href="./${o.css ?? "shell.css"}">
-<link rel="modulepreload" href="./${play}">
+${o.loadingImage ? `<link rel="preload" as="image" fetchpriority="high" href="./${o.loadingImage}">\n` : ""}<link rel="modulepreload" href="./${play}">
 </head>
 <body>
 <div id="og-stage"><canvas id="og-canvas" tabindex="0" aria-label="${title}"></canvas></div>
 <div id="og-boot" class="og-layer" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100">
-<div id="og-backdrop" aria-hidden="true"></div>
-${bootMark()}
-<div class="og-boot-label" id="og-boot-label" aria-live="polite"></div>
+${o.loadingImage ? `<img class="og-boot-image" src="./${o.loadingImage}" alt="" decoding="sync">\n` : ""}<div class="og-boot-line"><i></i></div>
 </div>
-<div id="og-gate" class="og-layer" hidden><button type="button">Click to start</button></div>
+<div id="og-gate" class="og-layer" hidden><button type="button" aria-label="Click to start"></button></div>
 <div id="og-error" class="og-layer" role="alert" hidden>
 <div class="og-card">
 <h1></h1>

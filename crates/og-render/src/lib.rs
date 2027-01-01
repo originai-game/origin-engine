@@ -234,19 +234,6 @@ pub fn meshes_deferred() -> u32 {
     MESHES_DEFERRED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// the page covers the surface (a loading screen over the canvas),
-/// so a frame to it prepares what it would draw (the scene's buffers and
-/// texture uploads, the pipelines its batches need, the frame graph) and
-/// encodes, submits and presents nothing.
-static COVERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Set fork s70's covered surface (the web host: while the page's loading
-/// screen hides the canvas). Frames to an offscreen target or a view draw as
-/// ever.
-pub fn set_covered(on: bool) {
-    COVERED.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// The bytes a texture source uploads (a render target: none).
 fn source_upload_bytes(source: &TextureSource) -> u64 {
     match source {
@@ -282,6 +269,8 @@ use frame::timing;
 use frame::views;
 pub use garment::{GarmentDeformation, GarmentProxy, GarmentTopology};
 pub use gpu::caps;
+#[cfg(not(target_arch = "wasm32"))]
+pub use gpu::opening;
 use gpu::targets;
 use gpu::texture;
 use gpu::texture_array;
@@ -668,7 +657,13 @@ pub struct Renderer {
     planned_display: bool,
     /// The loading screen, once one was drawn.
     #[cfg(not(target_arch = "wasm32"))]
-    splash: Option<gpu::splash::Splash>,
+    opening: Option<gpu::opening::Opening>,
+    /// The game's own loading screen was presented.
+    #[cfg(not(target_arch = "wasm32"))]
+    cover_drawn: bool,
+    /// What a window shows before the game draws its loading screen.
+    #[cfg(not(target_arch = "wasm32"))]
+    opening_look: gpu::opening::OpeningLook,
     /// The loading screen on show (its `done` and scale, and when it was
     /// presented), until a frame takes its place.
     #[cfg(not(target_arch = "wasm32"))]

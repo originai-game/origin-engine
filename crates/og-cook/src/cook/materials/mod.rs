@@ -605,3 +605,34 @@ fn texture_source(
         fracture: None,
     }
 }
+
+/// project.ts `publish.loading.image` as the texture the loading screen's
+/// component draws: the same file the page and the window show before it.
+pub(crate) fn loading_image(
+    root: &std::path::Path,
+    project: &super::source_schemas::project::ProjectInput,
+    sources: &mut Vec<super::Source>,
+) -> Result<(), super::CookError> {
+    use super::source_schemas::{project::LoadingInput, world::import::TextureUsage};
+    let Some(LoadingInput::Look(look)) = project.publish.as_ref().and_then(|p| p.loading.as_ref())
+    else {
+        return Ok(());
+    };
+    let Some(image) = &look.image else {
+        return Ok(());
+    };
+    let bad =
+        |e: String| super::CookError(format!("project.ts publish.loading.image: {image}: {e}"));
+    let path = super::source_path::checked(root, image).map_err(|e| bad(e.to_string()))?;
+    let bytes = std::fs::read(path).map_err(|e| bad(e.to_string()))?;
+    let file = image.strip_prefix("assets/").unwrap_or(image).to_string();
+    let rel = super::LOADING_IMAGE.to_string();
+    sources.push(texture_source(
+        &root.join("assets"),
+        file,
+        rel,
+        bytes,
+        TextureUsage::Color,
+    ));
+    Ok(())
+}

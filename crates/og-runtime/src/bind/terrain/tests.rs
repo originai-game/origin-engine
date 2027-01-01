@@ -736,7 +736,7 @@ fn loading_ends_when_every_terrain_goes_while_the_light_waits_for_them() {
         let idle = || {
             tick(world);
             assert!(crate::og_engine_frame(world, 0.0).ok);
-            crate::og_loading_idle(world)
+            !crate::present::barrier::busy(&crate::engine::engine(world).unwrap())
         };
         light(false);
         let t = flat(world);

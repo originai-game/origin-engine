@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Pack {
+pub(crate) enum Pack {
     Late,
     Here,
     Broken,
@@ -18,8 +18,12 @@ enum Pack {
 
 /// Files read at once, but for the packs named: each as it is set.
 #[derive(Clone, Default)]
-struct Files(Rc<RefCell<HashMap<&'static str, Pack>>>);
+pub(crate) struct Files(pub(crate) Rc<RefCell<HashMap<&'static str, Pack>>>);
 impl Hooks for Files {
+    fn now_ms(&self) -> f64 {
+        let epoch = std::time::SystemTime::UNIX_EPOCH;
+        epoch.elapsed().unwrap().as_secs_f64() * 1000.0
+    }
     fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
         Ok(Value::Null)
     }

@@ -869,11 +869,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           // short <= 1.5 ms tail alignment
         }
       };
-      // A game played in a window of another process (Origin Desktop's) opens on a loading screen, its clock held
-      // until the opening scene is whole. A script's, a room's or a counted run's clock starts at once, as without a window.
-      let loading = realtime && tier !== "none" && !!hostProcess.env.ORIGIN_FRAMES_SOCKET &&
-        [commands, room, shared, ticks, restoreFile].every((o) => o === undefined);
-      if (loading) extras.og_node_loading(engine.id, 0);
       let last = performance.now();
       // The world's tick and the time its clock holds toward the next one, after the last frame.
       let at = { tick: worldTick(), behind: 0 };
@@ -952,7 +947,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         }
         // Short of --ticks, a paced frame catching up after a slow one takes at most the ticks left (the clock holds
         // less than a tick after a frame, so this is never negative): the run ends on --ticks, not past it.
-        const wall = loading ? 0 : realtime ? performance.now() - last : tickMs;
+        const wall = realtime ? performance.now() - last : tickMs;
         // A local run counts steps, not snapshot time. A room still targets
         // the shared world tick that every peer must confirm.
         const progress = room === undefined ? ticksRun : at.tick;
@@ -971,13 +966,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           frameFailed = answer.reason ?? "the frame failed";
           break;
         }
-        if (loading) {
-          const opening = engine.opening();
-          if (!opening.ok) fail(`the first tick: ${opening.reason}`);
-          const { whole, made, left } = opening.value;
-          extras.og_node_loading(engine.id, whole ? -1 : made / Math.max(1, made + left));
-          loading = !whole;
-        }
         if (clip) await clip.frame(answer.ticks ?? 0, rate, () => {
           if (!answer.rendered) throw new Error("record: the engine did not draw this tick");
           return readFrame();
@@ -985,8 +973,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         if (answer.rendered && listening !== undefined) control.onRendered?.(listening, tier);
         // With isolated passes: one frame in thirty runs serial, so each pass's GPU cost is its own even where the
         // GPU overlaps passes (Apple's do); those frames are left out of every frame figure.
-        if (asJson && ++framesSeen === 5 && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, true, true);
-        if (asJson && framesSeen > 5) {
+        if (asJson && !answer.loading && ++framesSeen === 5 && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, true, true);
+        if (asJson && !answer.loading && framesSeen > 5) {
           if ((answer.ticks ?? 0) > 0) stepTimes.push(answer.stepMs ?? 0);
           // A profiler's serial frame (its passes timed alone) is not a real frame: the perf record leaves it out, and so do these.
           if (answer.rendered && !answer.serial) renderTimes.push(answer.renderMs ?? 0);

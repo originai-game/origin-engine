@@ -223,6 +223,8 @@ pub(crate) struct State {
     pub ui_answers: crate::bind::modules::UiAnswers,
     /// The UI frame og.ui.begin recorded last.
     pub ui_frame: crate::bind::modules::UiFrame,
+    /// Real time the UI went on by while the loading screen held the clock.
+    pub ui_held_ms: f64,
     /// The host mirrors the UI's accessibility tree (create option `a11y`,
     /// the web Worker): frame answers carry what changed in it.
     pub a11y_mirror: bool,

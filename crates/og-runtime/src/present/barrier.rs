@@ -15,7 +15,7 @@
 //!   capture settle everything, so two runs draw the same frames.
 //!
 //! [`busy`] is the other side of the same barrier: whether any stage, or
-//! the streaming that feeds them, still has work (`og.loading.idle`).
+//! the streaming that feeds them, still has work.
 //!
 //! Presentation only: nothing here reaches a tick.
 

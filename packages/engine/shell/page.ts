@@ -81,16 +81,8 @@ export interface ShellConfig {
   readonly gate: "tap" | "none";
   readonly madeWith: boolean;
   readonly serviceWorker: boolean;
-  /** Fork s61: the progress caption per boot stage (`fetch`, `transcode`, `prime`, `present`); absent: "Loading". */
-  readonly stageLabels?: Readonly<Record<string, string>>;
-  /**
-   * Who draws the loading screen (project.ts `publish { loading }`):
-   * absent or "engine", the splash until the first frame; "game", the splash while the engine boots, then
-   * the game's own frames, the clock running, until og.loading.done (then the gate, with `gate tap`);
-   * "page" (fork s61), no splash and the canvas hidden, the clock running, until og.loading.done (then
-   * the gate, with `gate tap`), the page drawing its loader from the window events.
-   */
-  readonly bootScreen?: "engine" | "game" | "page";
+  /** project.ts `publish { loading: "page" }`: the hosting page draws the loading screen from the window events, over a hidden canvas. */
+  readonly pageLoading?: boolean;
   /** project.ts `publish { pipelines }`: immediate, batched, or batched only during warm-up. Absent: choose by adapter. */
   readonly pipelines?: "sync" | "async" | "prewarm";
   /** Whether the build includes a game server served at `./_server`. */
@@ -218,7 +210,7 @@ export function probeParams(member: string, args: unknown[]): Record<string, unk
 }
 
 /** The window events a page hosting the game hears while it loads, also posted to a framing page. */
-export const LOADING_EVENTS: ReadonlySet<string> = new Set(["og:progress", "og:stage", "og:first-frame", "og:loaded", "og:ready", "og:failed"]);
+export const LOADING_EVENTS: ReadonlySet<string> = new Set(["og:progress", "og:stage", "og:first-frame", "og:waiting", "og:loaded", "og:ready", "og:failed"]);
 /** `source` of the messages a framing page receives. */
 export const LOADING_SOURCE = "origin-engine";
 
@@ -251,8 +243,7 @@ export function readConfig(doc: Document = document): ShellConfig {
     madeWith: c.madeWith !== false,
     serviceWorker: c.serviceWorker === true,
     ...(c.server === true ? { server: true } : {}),
-    ...(c.stageLabels && typeof c.stageLabels === "object" ? { stageLabels: c.stageLabels } : {}),
-    ...(c.bootScreen === "page" || c.bootScreen === "game" ? { bootScreen: c.bootScreen } : {}),
+    ...(c.pageLoading === true ? { pageLoading: true } : {}),
     ...(c.pipelines === "sync" || c.pipelines === "async" || c.pipelines === "prewarm" ? { pipelines: c.pipelines } : {}),
     expect: { wasm: c.expect?.wasm ?? 0, cooked: c.expect?.cooked ?? 0, lanes: c.expect?.lanes ?? 0 },
     files: c.files && typeof c.files === "object" ? c.files : {},
@@ -424,12 +415,10 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   const stageSelf = own?.peer === "self";
   const canvas = $<HTMLCanvasElement>("og-canvas") ?? document.body.appendChild(document.createElement("canvas"));
   const boot = $("og-boot");
-  const mark = boot?.querySelector<SVGSVGElement>(".og-mark") ?? null;
-  const label = $("og-boot-label");
-  // Fork s61: the page's own loading screen (bootScreen "page") hears the boot through window events.
-  const pageBoot = config.bootScreen === "page";
-  // The game draws its loading screen once the engine has booted (bootScreen "game").
-  const gameBoot = config.bootScreen === "game";
+  const line = boot?.querySelector<HTMLElement>(".og-boot-line > i") ?? null;
+  // The hosting page's own loading screen hears the boot through window events; the canvas shows once it is over.
+  const pageBoot = config.pageLoading === true;
+  if (pageBoot) canvas.style.visibility = "hidden";
   // Every page hears the loading as window events, and a page that frames this one (any site, with or
   // without a Player) as messages.
   const framing = (() => {
@@ -453,21 +442,8 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   const badge = $("og-made-with");
   if (badge) badge.hidden = !config.madeWith;
   const back = $<HTMLButtonElement>("og-back");
-  // What the Player page drew around the game, drawn by the page itself: the cover's
-  // backdrop behind the boot splash and Back to the Portal page that opened the game.
+  // What the Player page drew around the game, drawn by the page itself: Back to the Portal page that opened the game.
   const paintPage = (info: PageInfo) => {
-    const backdrop = $("og-backdrop");
-    const image = info.backdrop ?? info.cover;
-    if (backdrop && image) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.decoding = "async";
-      // An isolated page (COEP require-corp) loads the Portal's image through CORS.
-      if (globalThis.crossOriginIsolated) img.crossOrigin = "anonymous";
-      img.addEventListener("load", () => backdrop.setAttribute("data-shown", ""), { once: true });
-      img.src = image;
-      backdrop.replaceChildren(img);
-    }
     if (back && info.back) {
       const target = info.back;
       back.setAttribute("aria-label", T.back);
@@ -497,45 +473,22 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     }
   };
 
-  // ── boot: genesis once, then progress with the real value ────────────
+  // ── boot: the real value, on the game's own image ────────────────────
   let progress = 0;
-  let genesisDone = !mark || matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const showProgress = () => {
-    if (pageBoot || !mark || !genesisDone || phase !== "loading") return;
-    if (mark.dataset["motion"] !== "progress") mark.dataset["motion"] = "progress";
-    const percent = Math.round(progress * 100);
-    mark.querySelector<SVGElement>("[data-part=wipe]")?.style.setProperty("stroke-dashoffset", String(100 - percent));
-    if (percent >= 100) mark.setAttribute("data-complete", "");
+  const takeDown = () => {
+    if (boot && phase !== "failed") boot.hidden = true;
   };
-  // The motion never delays the answer: progress shows at the end of genesis, or at once.
-  mark?.querySelector('[data-part="outer"]')?.addEventListener("animationend", () => {
-    genesisDone = true;
-    showProgress();
-  });
-  setTimeout(() => {
-    genesisDone = true;
-    showProgress();
-  }, 1200);
   let phase: "loading" | "gate" | "playing" | "failed" = "loading";
-  let caption = T.loading;
-  const STAGE_CLASS: Record<string, string> = { wasm: "fetch", bundle: "fetch", fetch: "fetch", transcode: "transcode", ready: "prime", prime: "prime", present: "present" };
   const setProgress = (value: number, stage?: string, fraction?: number, count?: readonly [number, number]) => {
-    if (stage !== undefined) emit("og:progress", count ? { value, stage, fraction: fraction ?? value, ready: count[0], requested: count[1] } : { value, stage, fraction: fraction ?? value });
-    // Fork s61: the stage's caption, when the build names one (og-config stageLabels); the first
-    // frame's pipelines say so by default, counted ("Preparing graphics 41/96").
-    const named = stage === undefined ? undefined : config.stageLabels?.[STAGE_CLASS[stage] ?? stage];
-    if (named) caption = named;
-    else if (stage === "present") caption = T.graphics;
-    // The count moves on its own: a pipeline asked for adds to it without moving the bar on.
-    if (count && label) label.textContent = `${caption} ${count[0]}/${count[1]}`;
+    // More may be asked for as it loads, which takes `fraction` back, never what a loader draws.
+    const shown = Math.max(progress, value);
+    if (stage !== undefined) emit("og:progress", count ? { value: shown, stage, fraction: fraction ?? value, ready: count[0], requested: count[1] } : { value: shown, stage, fraction: fraction ?? value });
     if (value <= progress) return;
     progress = Math.min(1, value);
     boot?.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
-    if (label && !count) label.textContent = `${caption} ${Math.round(progress * 100)}%`;
+    line?.style.setProperty("transform", `scaleX(${progress})`);
     player.loading(progress);
-    showProgress();
   };
-  if (label) label.textContent = T.loading;
 
   // During play the last frame stays on screen. Ignore brief stalls and
   // show elapsed time, since the Worker doesn't know how much is left.
@@ -570,9 +523,6 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
 
   // ── the error card (§6) ──────────────────────────────────────────────
   let shellRef: Shell | null = null;
-  // og.loading.done (bootScreen "game": what the gate waits for after the game's loading screen).
-  let loadedNow: () => void = () => {};
-  const loaded = new Promise<void>((r) => (loadedNow = r));
   // Fork s61: settled by the first frame or a failure, whichever comes first: what the gate waits for.
   let drawnOrFailed: () => void = () => {};
   const drawn = new Promise<void>((r) => (drawnOrFailed = r));
@@ -596,10 +546,6 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     }
     const card = $("og-error");
     if (!card) return;
-    if (mark) {
-      mark.dataset["motion"] = "drift";
-      mark.removeAttribute("data-complete");
-    }
     boot?.removeAttribute("data-done");
     if (boot) boot.hidden = false;
     back?.removeAttribute("data-playing");
@@ -741,7 +687,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     void page.hello.then((ok) => {
       if (!ok) return platformReady(alone());
       helloForPlatform();
-      // The cover and Back as soon as the play origin names them, while the engine still loads.
+      // Back as soon as the play origin names them, while the engine still loads.
       if (page.page) paintPage(page.page);
     });
   const platform = linked || page ? deferredPlatform(hostReady, ["store.get", "store.set", "store.list", "telemetry"]) : alone();
@@ -832,17 +778,14 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
       ...(config.pipelines ? { pipelines: config.pipelines } : {}),
       ...(config.expect.wasm + config.expect.cooked > 0 ? { expect: config.expect } : {}),
       onProgress: (v, stage, fraction, count) => setProgress(v, stage, fraction, count),
-      onStage: (id, fraction, text) => {
-        if (id === "done") {
-          emit("og:loaded");
-          loadedNow();
-          return;
-        }
-        emit("og:stage", { id, fraction, label: text });
-        // The splash, while it shows, names the game's stage.
-        if (text && !pageBoot && label && phase === "loading") label.textContent = `${text} ${Math.round(fraction * 100)}%`;
+      onStage: (fraction, text) => emit("og:stage", { fraction, label: text }),
+      // The canvas shows the loading screen: what the page drew before it goes, once the browser shows that frame.
+      onCover: () => requestAnimationFrame(() => requestAnimationFrame(takeDown)),
+      onRevealed: () => {
+        takeDown();
+        canvas.style.visibility = "";
+        emit("og:loaded");
       },
-      ...(pageBoot ? { cover: true } : {}),
       onBuffering,
       onLog: (lines) => log.push(lines),
       onCrash: (message, error) => void fail(readied ? T.stopped : T.startFailed, message, readied, true, error),
@@ -965,6 +908,8 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   let wanted = false;
   let pausedByPlayer = false;
   const start = () => {
+    // However play began (the gate, a Player, no gate): the loading screen comes off.
+    shell.pressed();
     if (phase === "failed") return;
     phase = "playing";
     performance.mark?.("og:start");
@@ -1081,9 +1026,11 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     phase = "gate";
     const gate = $("og-gate");
     const button = gate?.querySelector("button");
-    if (button) button.textContent = matchMedia?.("(pointer: coarse)").matches ? T.tapToPlay : T.play;
+    button?.setAttribute("aria-label", matchMedia?.("(pointer: coarse)").matches ? T.tapToPlay : T.play);
     if (gate) {
       gate.hidden = false;
+      // The loading component asks for the press; a hosting page that draws the loader hears it.
+      emit("og:waiting");
       const go = (e: Event) => {
         e.preventDefault();
         gate.removeEventListener("pointerup", go);
@@ -1107,24 +1054,13 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     } else start();
   }
 
-  // ── ready: reveal, then the gate ─────────────────────────────────────
-  // Fork s61: the splash stays until the first frame is drawn (behind it: the first tick, the
-  // textures' uploads, the pipelines), not until the bytes are in: Play, or with no gate the clock,
-  // then leads to a picture. A cold shader cache takes ten seconds there. A game that draws its own
-  // loading screen (`game`) with no gate starts its clock at once, under the splash until that screen is drawn.
-  // A `page` screen covers the canvas, so no frame draws before og.loading.done: the clock starts
-  // at once and the gate (if any) follows the game's done, as with `game`.
-  const reveal = () => {
-    setProgress(1);
-    boot?.setAttribute("data-done", "");
-    setTimeout(() => boot && phase !== "failed" && (boot.hidden = true), 300);
-  };
-  const waits = !harness && !pageBoot && shell.ready.tier !== "none";
-  if (waits && gameBoot && config.gate === "none") void drawn.then(reveal);
-  else {
-    if (waits) await drawn;
-    reveal();
-  }
+  // ── ready: the gate ──────────────────────────────────────────────────
+  // The game's loading screen, on the canvas, covers the scene until a frame drew all of it and the
+  // press came (crates/og-runtime/src/present/loading.rs); without a gate the clock starts and the
+  // engine takes the screen down itself.
+  if (!harness && shell.ready.tier !== "none") await drawn;
+  setProgress(1);
+  if (harness || shell.ready.tier === "none") takeDown();
   if (!firstFrameAt) {
     // The Worker drew the first frame behind the gate; a page without a renderer is ready now.
     setTimeout(() => {
@@ -1136,18 +1072,6 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   } else if (byPlayer) {
     phase = "gate";
     if (player.started) start();
-  } else if (gameBoot || pageBoot) {
-    // The game's first frames are its loading screen (or prepare behind the page's): the clock runs
-    // from now, and with `gate tap` the gate shows once the game says its loading is done (the tap
-    // unlocks audio and asks for fullscreen).
-    start();
-    if (config.gate !== "none") {
-      void loaded.then(() => {
-        if (phase !== "playing") return;
-        shell.play(false);
-        openGate();
-      });
-    }
   } else if (config.gate === "none") {
     start();
   } else {
