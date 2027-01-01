@@ -1,7 +1,7 @@
 // A mesh per particle instead of a quad (particle_draw.wgsl): the mesh's
 // vertices beside the particle as instance data, scaled by its size,
 // turned by its rotation about an axis of its own, standing on the
-// emitter's axis, or with its +y along the velocity.
+// emitter's axis, with its +y along the velocity, or as a falling blade.
 
 struct MeshIn {
   @location(5) position: vec3<f32>,
@@ -40,7 +40,19 @@ fn vs_mesh(p: ParticleIn, m: MeshIn) -> ParticleOut {
   var nrm = m.normal * vec3<f32>(size.y, size.x, size.y);
   let speed = length(vel);
   let align = particle_align();
-  if (align >= 2u) {
+  if (align == 4u) {
+    // Its face and the way it slips, turned in its upright plane, its length
+    // at some angle to the axis it turns about.
+    let ahead = blade_heading(p.misc.w, p.pos_age.y - emitter.transform[3].y);
+    let turn = p.misc.y + p.misc.z * emitter.pivot.z;
+    let face = vec3<f32>(0.0, cos(turn), 0.0) - ahead * sin(turn);
+    let slips = ahead * cos(turn) + vec3<f32>(0.0, sin(turn), 0.0);
+    let lies = 2.2 * (fract(p.misc.w * 7.13) - 0.5);
+    let x = cross(face, slips) * cos(lies) + slips * sin(lies);
+    let z = cross(x, face);
+    pos = x * pos.x + face * pos.y + z * pos.z;
+    nrm = x * nrm.x + face * nrm.y + z * nrm.z;
+  } else if (align >= 2u) {
     // Its own +z across the quad's plane, spun about it by its rotation.
     let b = particle_basis(align, center);
     let rot = particle_rotation(p.misc, age, p.vel_life.w, t);

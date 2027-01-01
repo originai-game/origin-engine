@@ -173,6 +173,7 @@ pub(super) fn emitter_draw_gpu(
         ParticleAlign::Upright { axis } => (2.0, 0.0, axis.normalize_or(Vec3::Y)),
         ParticleAlign::Facing { normal } => (3.0, 0.0, normal.normalize_or(Vec3::Y)),
     };
+    let align = if e.blade > 0.0 { 4.0 } else { align };
     let local = !world_override && e.space == SimulationSpace::Local;
     EmitterDrawGpu {
         transform: transform.to_cols_array_2d(),
@@ -381,7 +382,7 @@ pub(super) fn emitter_sim_gpu(
         attract,
         attract_r,
         attract_swirl,
-        attract_axis: attract_axis.extend(0.0).to_array(),
+        attract_axis: attract_axis.extend(e.blade).to_array(),
         seek: goal.map_or([0.0, 0.0, 0.0, 1.0], |(at, from)| {
             at.extend(from).to_array()
         }),

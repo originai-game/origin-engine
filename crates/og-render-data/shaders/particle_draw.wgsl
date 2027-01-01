@@ -184,7 +184,7 @@ fn particle_driven(in: ParticleOut) -> EffectDriven {
 }
 
 // How its quads face: 0 the camera, 1 along the velocity, 2 upright on
-// the emitter's axis, 3 across it.
+// the emitter's axis, 3 across it, 4 as a falling blade (a mesh).
 fn particle_align() -> u32 {
   return u32(emitter.render.x + 0.5);
 }
