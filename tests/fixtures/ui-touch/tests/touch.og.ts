@@ -74,6 +74,15 @@ test("a car is driven by the thumbs, on the pair the game placed, and a bar too 
   expect(at("fuel").width).toBeLessThan(390);
 });
 
+test("held upright, a bar and a row of sockets stand one under the other and push no word off the glass", async () => {
+  const run = await runPlaytest({ size: "390x844", commands: timeline([[0.1, "hud:fight"], [0.3, "touch:1:down:200,600"], [0.4, "touch:1:up:200,600"], [0.7, "dump_ui:fight.json"], [0.8, "quit"]]) });
+  const fight = run.json<Dump>("fight.json");
+  expect(outside(fight, 390, 844)).toEqual([]);
+  const at = (id: string) => shown(fight).find((e) => e.id === id)!;
+  expect(at("skills").y).toBeGreaterThanOrEqual(at("life").y + at("life").height);
+  expect(at("wave").y + at("wave").height).toBeLessThanOrEqual(at("life").y);
+});
+
 test("on touch a row of hints names no key that is not there", async () => {
   const run = await runPlaytest({ size: "844x390", commands: timeline([[0.1, "touch:1:down:420,60"], [0.2, "touch:1:up:420,60"], [0.5, "dump_ui:hints.json"], [0.6, "quit"]]) });
   const hints = texts(run.json<Dump>("hints.json"));
