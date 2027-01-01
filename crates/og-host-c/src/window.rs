@@ -857,6 +857,8 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
         return Err("the window is already open: a shell has one".into());
     }
     let mut builder = EventLoop::builder();
+    #[cfg(all(test, target_os = "linux"))]
+    winit::platform::x11::EventLoopBuilderExtX11::with_any_thread(&mut builder, true);
     #[cfg(target_os = "macos")]
     {
         use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
@@ -1173,6 +1175,74 @@ mod tests {
     use winit::event::{DeviceId, TouchPhase};
     use winit::keyboard::KeyCode;
 
+    fn idle_engine() -> u32 {
+        use og_runtime as rt;
+        struct Idle;
+        impl rt::Hooks for Idle {
+            fn dispatch(&self, _: &rt::Dispatch) -> Result<Value, String> {
+                Ok(Value::Null)
+            }
+        }
+        rt::set_hooks(std::rc::Rc::new(Idle));
+        rt::og_host_begin_bundle();
+        let empty = rt::wire::encode_value(&rt::wire::WireValue::from(json!({})));
+        let game = rt::og_game_game(Some(&empty));
+        rt::og_engine_create(game, &empty).unwrap()
+    }
+
+    // Headless recovery cannot catch two swapchains claiming the same window.
+    #[cfg(all(target_os = "linux", not(feature = "publish")))]
+    #[test]
+    #[ignore = "requires X11 and a Vulkan GPU"]
+    fn window_recovers_after_loss() {
+        use og_runtime as rt;
+        let e = idle_engine();
+        open(e, 160, 90, "Recovery".into(), true).unwrap();
+        rt::og_world_spawn(e, None).unwrap();
+        let frame = |dt| {
+            assert!(og_c_window_pump());
+            let a = rt::og_engine_frame(e, dt);
+            assert!(a.ok, "{:?}", a.reason);
+        };
+        let started = Instant::now();
+        loop {
+            assert!(
+                started.elapsed() < Duration::from_secs(120),
+                "opening stalled"
+            );
+            frame(0.0);
+            let opening = rt::og_present_opening(e);
+            if opening.tick {
+                assert!(rt::og_engine_advance(e, 1).ok);
+            }
+            if opening.whole {
+                break;
+            }
+        }
+        og_c_window_loading(-1.0);
+        for loss in 1..=3 {
+            frame(17.0);
+            // Read back the last frame so destruction is not racing a submit.
+            rt::render_frame(e).unwrap();
+            let before = rt::og_net_hash(e);
+            assert!(!before.starts_with("error:"));
+            assert!(rt::lose_device(e));
+            frame(0.0);
+            assert_eq!(rt::og_net_hash(e), before);
+            assert_eq!(rt::memory_report(e)["deviceLosses"], loss);
+            let img = rt::render_frame(e).unwrap();
+            assert!(
+                img.pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[..3] != [0, 0, 0])
+            );
+        }
+        assert!(rt::og_engine_destroy(e));
+        og_c_window_close();
+    }
+
     fn app(scale: f64) -> App {
         App {
             title: String::new(),
@@ -1240,17 +1310,7 @@ mod tests {
     #[test]
     fn a_close_leaves_the_frame_being_drawn_its_pipelines() {
         use og_gpu::pipeline_pool::{Priority, global_pool};
-        struct Idle;
-        impl og_runtime::Hooks for Idle {
-            fn dispatch(&self, _: &og_runtime::Dispatch) -> Result<Value, String> {
-                Ok(Value::Null)
-            }
-        }
-        og_runtime::set_hooks(std::rc::Rc::new(Idle));
-        og_runtime::og_host_begin_bundle();
-        let empty = og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(json!({})));
-        let game = og_runtime::og_game_game(Some(&empty));
-        let engine = og_runtime::og_engine_create(game, &empty).unwrap();
+        let engine = idle_engine();
         og_runtime::set_render_backend(engine, Some(Box::<Compiling>::default())).unwrap();
         ENGINE.set(engine);
 

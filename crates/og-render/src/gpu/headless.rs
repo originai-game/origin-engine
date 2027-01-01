@@ -26,7 +26,7 @@ impl Renderer {
 
     /// [`Renderer::recreate`] headless, blocking: a renderer like this one
     /// on a new device (after [`Renderer::lost`]).
-    pub fn recreate_blocking(&self) -> Result<Renderer, RenderError> {
+    pub fn recreate_blocking(&mut self) -> Result<Renderer, RenderError> {
         pollster::block_on(self.recreate(None))
     }
 

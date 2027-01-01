@@ -283,8 +283,17 @@ impl Renderer {
     /// current size, with this one's render scale, clock and frame
     /// keeping. Plain data, so a host can make the new renderer in a task
     /// of its own (the web's device is asked for asynchronously).
-    pub fn successor(&self) -> Successor {
-        let refused = self.lost.get().is_some_and(|l| l.refused);
+    /// On a lost Vulkan device this also releases the window for reuse.
+    pub fn successor(&mut self) -> Successor {
+        let loss = self.lost.get();
+        // A Vulkan swapchain can still own the window after device loss.
+        // Drop the reserved image, then the surface, before the host
+        // creates a new swapchain for the same window.
+        if loss.is_some() && self.info.backend == wgpu::Backend::Vulkan {
+            self.pending_surface = None;
+            self.surface = None;
+        }
+        let refused = loss.is_some_and(|l| l.refused);
         Successor {
             desc: RenderDesc {
                 width: self.out_width,
@@ -305,7 +314,7 @@ impl Renderer {
     /// [`Renderer::successor`] made at once: `surface` (with the instance
     /// it came from) for a canvas or window, `None` for a headless one.
     pub async fn recreate(
-        &self,
+        &mut self,
         surface: Option<(&wgpu::Instance, wgpu::Surface<'static>)>,
     ) -> Result<Renderer, RenderError> {
         self.successor().make(surface).await
@@ -521,7 +530,7 @@ mod tests {
         // One lost by itself is replaced however soon.
         draw(&mut third).unwrap();
         third.lose_device();
-        let fourth = third.recreate_blocking().unwrap();
+        let mut fourth = third.recreate_blocking().unwrap();
         refuse(&fourth);
 
         let mut fifth = fourth.recreate_blocking().unwrap();
