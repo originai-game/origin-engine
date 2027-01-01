@@ -38,7 +38,25 @@ fn gi_open(p: vec3<f32>) -> f32 {
 fn gi_sample_side(p: vec3f, n: vec3f, v: vec3f, open: f32) -> GiSample {
   if (!OG_GI) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
   if (probe_data.v[GI_HEADER_AT].x < 0.5) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
-  return gi_gather(p, n, v, open, true);
+  // One gather, wherever it is made: every lit pipeline carries it.
+  let past = frame.drawn.z == 1u && distance(p, frame.view_pos.xyz) < GI_ROUND && !gi_holds(p, n, v);
+  let around = select(vec3f(1.0), vec3f(0.0), past);
+  return gi_gather(select(p, frame.view_pos.xyz, past), n * around, v * around, select(open, 0.0, past), true);
+}
+
+// What a reflection probe's face shows past the field, nearer than this (m),
+// takes the light at the capture's own point: the rooms seen through a cellar's
+// door stood in the whole day, and lit its walls blue. Farther is outdoors.
+const GI_ROUND: f32 = 128.0;
+
+// Whether an entry of the field holds `p` whole.
+fn gi_holds(p: vec3f, n: vec3f, v: vec3f) -> bool {
+  let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
+  let regions = u32(probe_data.v[GI_HEADER_AT + 1u].x);
+  for (var c = 0u; c < entries; c++) {
+    if (gi_entry(c, c < regions || c + 1u == entries, p, n, v).edge >= 1.0) { return true; }
+  }
+  return false;
 }
 
 // How open the sky stands over the point of the field's gather `s`: the

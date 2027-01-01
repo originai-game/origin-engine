@@ -674,6 +674,22 @@ fn objects(scene: &crate::RenderScene, gi: &mut GiScene, held: Held<'_>) -> Vec<
     out
 }
 
+/// Whether something traced casts no shadow yet: it fades in, less than half
+/// of it shown, and no level of detail going out casts in its place.
+fn arriving(scene: &crate::RenderScene) -> bool {
+    let instances = || scene.objects.instances.iter().filter(|i| i.cast_shadows);
+    let place = |i: &crate::Instance| i.transform.to_cols_array().map(f32::to_bits);
+    let mut early = instances()
+        .filter(|i| i.fx.reveal < 0.51 && !i.fx.fade_out)
+        .peekable();
+    if early.peek().is_none() {
+        return false;
+    }
+    let leaving: std::collections::HashSet<_> =
+        instances().filter(|i| i.fx.fade_out).map(place).collect();
+    early.any(|i| !leaving.contains(&place(i)))
+}
+
 /// How many of what stands are traced beside `objects` objects: the room
 /// they leave, in steps, so that one more leaves the choice as it was.
 fn beside(objects: usize) -> usize {
@@ -1045,9 +1061,16 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     for shown in [0., 0.25] {
         drawn(&mut scene, &[(near, bark, shown), (far, card, 1. - shown)]);
         assert_eq!(traced(&scene, &mut gi), tree);
+        assert!(!arriving(&scene), "the other casts");
     }
     drawn(&mut scene, &[(near, bark, 1.)]);
     assert_eq!(traced(&scene, &mut gi), tree);
+    // One that comes alone is traced before it casts.
+    for (shown, early) in [(0., true), (0.25, true), (0.75, false), (1., false)] {
+        drawn(&mut scene, &[(near, bark, shown)]);
+        assert_eq!(traced(&scene, &mut gi), tree);
+        assert_eq!(arriving(&scene), early, "{shown}");
+    }
 
     // A stone whose metalness is 1 times a map that says it has none.
     let none = scene.add_texture(crate::TextureData {
@@ -1435,6 +1458,8 @@ pub(crate) struct GiProbes {
     colors: Colors,
     /// Whether it was said that the scene does not fit the device's buffer.
     warned: bool,
+    /// Something traced is in no shadow map yet ([`arriving`]).
+    arriving: bool,
     /// What the probes were traced with (another starts them again): the
     /// trace, the live regions and where their probes start.
     trace_desc: Option<Trace>,
@@ -1695,6 +1720,7 @@ impl GiProbes {
             scene: GiScene::default(),
             colors: Colors::new(device),
             warned: false,
+            arriving: false,
             trace_desc: None,
             sky_light: None,
             regions: Vec::new(),
@@ -1783,10 +1809,15 @@ impl GiProbes {
                 spacing,
             } = e.grid;
             let window = SHOWN * u64::from(self.period(k, e));
+            // The last cascade fades into the open sky over its outermost cell
+            // (gi_sample.wgsl `gi_entry`).
+            let rim = IVec3::splat(i32::from(!e.region && k + 1 == self.entries.len()));
             for (half, light) in [(half, RoomLight::Whole), (Vec3::ZERO, RoomLight::Point)] {
                 let lo = ((room.position - half) / spacing).floor().as_ivec3();
                 let hi = ((room.position + half) / spacing).ceil().as_ivec3();
-                let holds = |start: IVec3| lo.cmpge(start).all() && hi.cmplt(start + counts).all();
+                let holds = |start: IVec3| {
+                    lo.cmpge(start + rim).all() && hi.cmplt(start + counts - rim).all()
+                };
                 if !holds(start) || (light == RoomLight::Point && !inside) {
                     continue;
                 }
@@ -1823,7 +1854,7 @@ impl GiProbes {
         // A time jump must not bounce yesterday's irradiance back into the
         // field and then freeze it in a room capture. Gradual changes still blend.
         let sky_light = crate::sky_clear::live_light(scene);
-        let kept = !crate::sky_clear::light_changed(self.sky_light, sky_light)
+        let mut kept = !crate::sky_clear::light_changed(self.sky_light, sky_light)
             && self.live_at == live_at
             && (self.trace_desc.as_ref())
                 .is_some_and(|was| same_probes((was, &self.regions), (&trace, regions)));
@@ -1883,6 +1914,7 @@ impl GiProbes {
             false
         } else {
             let mut objects = objects(scene, &mut self.scene, &held);
+            self.arriving = arriving(scene);
             // Where they only moved, what stands is not gone over again.
             let known = self
                 .last_placed_key
@@ -1936,6 +1968,14 @@ impl GiProbes {
                     (self.colors).choose(device, &placed, standing, &self.scene.levels, cell);
                 self.follows = !(cut || left_out);
                 self.colors_over = colors.over;
+                // Before there was anything to trace every probe saw open sky,
+                // which a hall that then came kept in its reflections.
+                if self.scene.last_placed.is_empty()
+                    && !placed.is_empty()
+                    && self.restored.is_none()
+                {
+                    (kept, self.frame) = (false, 0);
+                }
                 // Colours that find other room are the same light.
                 let same = self.scene.last_placed == placed;
                 self.scene.colors = colors.starts;
@@ -2240,7 +2280,7 @@ impl GiProbes {
                         (tile * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
                         self.lit.len() as u32,
                     ],
-                    tiles: [tile as u32, 0, 0, 0],
+                    tiles: [tile as u32, u32::from(self.arriving), 0, 0],
                 }
             });
             let params: Vec<GiParams> = params.collect();
