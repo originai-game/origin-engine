@@ -306,6 +306,19 @@ impl LeafYear {
 }
 
 impl LeafYear {
+    /// How fast a deciduous tree's leaves fall on `day` as the place lives it,
+    /// against the day most do (0..1): how fast [`Leaves::fall`] grows.
+    pub fn falling(&self, day: f32) -> f32 {
+        let LeafYear::Seasonal {
+            bud, growing, fall, ..
+        } = *self
+        else {
+            return 0.0;
+        };
+        let t = (wrap(day - bud) - growing - fall[0]) / (fall[1] - fall[0]).max(1e-3);
+        (4.0 * t * (1.0 - t)).max(0.0)
+    }
+
     /// What lies under a deciduous tree on `day` as the place lives it: how
     /// much of a year's leaves, and how far they have browned (0..1 each).
     /// They come down with [`Leaves::fall`], lose a third of themselves

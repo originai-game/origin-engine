@@ -1234,7 +1234,7 @@ fn collide(
     pos: &mut Vec3,
     vel: &mut Vec3,
     dt: f32,
-) -> (bool, bool) {
+) -> (Option<Vec3>, bool) {
     let first = match solids {
         PreparedSolids::Shapes(colliders) => {
             first_entered(colliders, before, *pos, *vel, skin(before))
@@ -1244,7 +1244,7 @@ fn collide(
         }
     };
     let Some((t, n)) = first else {
-        return (false, false);
+        return (None, false);
     };
     let vn = vel.dot(n);
     let normal_part = n * vn;
@@ -1274,7 +1274,7 @@ fn collide(
                 };
         }
     }
-    (true, -vn > IMPACT_SPEED)
+    (Some(n), -vn > IMPACT_SPEED)
 }
 
 /// Puts a live particle a surface passed over on that surface; `local`: where
@@ -1711,11 +1711,11 @@ impl<'a> Carry<'a> {
 
 /// One fixed step of a live particle at `time` seconds; `origin`: the
 /// render origin its space's noise is sampled relative to; `air`: what its
-/// drag closes on ([`Carry`]); `local`: where a local-space
-/// particle's space sits in the world this step (`None`: it lives in the
-/// world, where the force fields push it). It meets the colliders where
-/// it is drawn, in the world. Returns whether it had an impact exceeding
-/// [`IMPACT_SPEED`].
+/// drag closes on ([`Carry`]); `foot`: the height its emitter stands at;
+/// `local`: where a local-space particle's space sits in the world this step
+/// (`None`: it lives in the world, where the force fields push it). It meets
+/// the colliders where it is drawn, in the world. Returns whether it had an
+/// impact exceeding [`IMPACT_SPEED`].
 #[allow(clippy::too_many_arguments)]
 fn integrate(
     e: &ParticleEmitter,
@@ -1731,11 +1731,14 @@ fn integrate(
     air: &Carry<'_>,
     fields: &Forces,
     scale: f32,
+    foot: f32,
     local: Option<Mat4>,
 ) -> bool {
     let mut pos = Vec3::from_slice(&p.pos_age[..3]);
     let mut vel = Vec3::from_slice(&p.vel_life[..3]);
-    vel += e.gravity * (scale * dt);
+    if e.blade == 0.0 {
+        vel += e.gravity * (scale * dt);
+    }
     if e.force_fields != 0.0 && local.is_none() && !fields.is_empty() {
         vel += fields.at(pos) * (e.force_fields * dt);
     }
@@ -1755,6 +1758,20 @@ fn integrate(
     // as before.
     let keep = 1.0 / (1.0 + e.drag.max(0.0) * dt);
     let air = air.at(pos, local);
+    if e.blade > 0.0 {
+        let up = pos.y - foot;
+        let (way, mut vel) = blade::fall(e.blade, p, up, (vel, air), -e.gravity.y, dt);
+        let mut at = pos + way;
+        let (normal, impact) = meet(e, solids, pos, &mut at, &mut vel, dt, local);
+        // One that lies does not creep down a slope.
+        if let (Some(n), true) = (normal, p.misc[2] == 0.0) {
+            at = pos + n * (at - pos).dot(n);
+        }
+        p.pos_age = at.extend(p.pos_age[3] + dt).to_array();
+        p.vel_life = vel.extend(p.vel_life[3]).to_array();
+        blade::land(p, at.y - foot, normal);
+        return impact;
+    }
     vel = if air == Vec3::ZERO {
         vel * keep
     } else {
@@ -1772,7 +1789,7 @@ fn integrate(
     let (touched, impact) = meet(e, solids, before, &mut pos, &mut vel, dt, local);
     // One that dies on a hit dies on ANY inward contact (matching GPU `hit`),
     // even below IMPACT_SPEED; only impacts fire collision events/sub-emitters.
-    let age = if touched && e.collision.is_some_and(|c| c.die) {
+    let age = if touched.is_some() && e.collision.is_some_and(|c| c.die) {
         p.vel_life[3]
     } else {
         p.pos_age[3] + dt
@@ -1792,23 +1809,23 @@ fn meet(
     vel: &mut Vec3,
     dt: f32,
     local: Option<Mat4>,
-) -> (bool, bool) {
+) -> (Option<Vec3>, bool) {
     match (e.collision, local) {
-        (None, _) => (false, false),
+        (None, _) => (None, false),
         (Some(c), None) => collide(solids, c, before, pos, vel, dt),
         (Some(c), Some(world)) if world.determinant() != 0.0 => {
             let mut at = world.transform_point3(*pos);
             let mut v = world.transform_vector3(*vel);
             let from = world.transform_point3(before);
             let met = collide(solids, c, from, &mut at, &mut v, dt);
-            if met.0 {
+            if met.0.is_some() {
                 let back = world.inverse();
                 (*pos, *vel) = (back.transform_point3(at), back.transform_vector3(v));
             }
             met
         }
         // A space folded flat is drawn nowhere: nothing to meet.
-        (Some(_), Some(_)) => (false, false),
+        (Some(_), Some(_)) => (None, false),
     }
 }
 
@@ -1835,7 +1852,7 @@ fn arrive(
     let from = Vec3::from_slice(&p.pos_age[..3]);
     let mut pos = from + way;
     let (touched, impact) = meet(e, solids, from, &mut pos, &mut vel, age, local);
-    let dies = touched && e.collision.is_some_and(|c| c.die);
+    let dies = touched.is_some() && e.collision.is_some_and(|c| c.die);
     p.pos_age = pos
         .extend(if dies { p.vel_life[3] } else { age })
         .to_array();
@@ -2222,8 +2239,21 @@ impl CpuParticles {
                     }
                     None if p.alive() => {
                         let hit = integrate(
-                            e, &pulls, axis, goal, p, dt, step.time, seed, &solids, own_origin,
-                            &air, fields, fscale, placement,
+                            e,
+                            &pulls,
+                            axis,
+                            goal,
+                            p,
+                            dt,
+                            step.time,
+                            seed,
+                            &solids,
+                            own_origin,
+                            &air,
+                            fields,
+                            fscale,
+                            step.transform.w_axis.y,
+                            placement,
                         );
                         if let Some(path) = path
                             && samples.1 > 0
@@ -2282,6 +2312,7 @@ impl CpuParticles {
                         &c_air,
                         fields,
                         pscale,
+                        0.0,
                         None,
                     );
                 }

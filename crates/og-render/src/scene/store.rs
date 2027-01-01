@@ -250,6 +250,7 @@ impl RenderScene {
                 scatters: Vec::new(),
                 instance_sets: Default::default(),
                 sheds: Vec::new(),
+                leaf_falls: Vec::new(),
                 ground_marks: Vec::new(),
                 raised: Vec::new(),
                 scatter_clearings: Vec::new(),

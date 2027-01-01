@@ -1,14 +1,15 @@
 //! The leaves that lie under the trees a file.scatter stands, of every
 //! species that sheds: its own leaves in its own colours, as many as its
-//! year has brought down, on whatever ground they fall on.
+//! year has brought down, on whatever ground they fall on. And what of them
+//! comes down now.
 
 use super::community::{PLANTS, TEXELS, pictures};
 use crate::present::extract::RenderState;
 use glam::Vec3;
 use og_env::season::LeafYear;
-use og_render::foliage::{LeafCalendar, LeafSeason};
-use og_render::{Grass, TextureHandle};
-use og_shape::generators::plant::{Herbs, LeafOutline};
+use og_render::foliage::{LeafCalendar, LeafFall, LeafSeason};
+use og_render::{Grass, MeshData, MeshHandle, TextureHandle, Vertex};
+use og_shape::generators::plant::{Herbs, LeafOutline, leaf_margin};
 
 /// The most species whose leaves lie apart: each is a field of its own on
 /// every terrain. The first to stand are kept.
@@ -29,6 +30,8 @@ const DEAD: Vec3 = Vec3::new(0.19, 0.08, 0.026);
 #[derive(Default)]
 pub(crate) struct Litter {
     pictures: Vec<TextureHandle>,
+    /// A leaf of each.
+    leaves: Vec<MeshHandle>,
 }
 
 /// A leaf of colour `c` once dry.
@@ -56,10 +59,23 @@ fn lies(s: &LeafSeason, drawn: Vec3, calendar: Option<LeafCalendar>) -> (f32, Ve
     )
 }
 
-/// A species' leaves strewn over cards, near white for its colour to tint.
-fn cards(s: &LeafSeason) -> [Herbs; 2] {
-    let l = &s.litter;
-    let [long, wide] = l.size.map(|v| (v / CARD).clamp(0.04, 0.6));
+/// What share of its leaves comes down today, against the day most do, and
+/// between which colours they are ([`lies`]'s arguments).
+fn falls(s: &LeafSeason, drawn: Vec3, calendar: Option<LeafCalendar>) -> (f32, [Vec3; 2]) {
+    let Some(LeafCalendar { year, day }) = calendar else {
+        return (lies(s, drawn, None).0, [drawn, drawn.lerp(DEAD, 0.4)]);
+    };
+    (
+        year.falling(og_env::season::wrap(day - s.shift)) * s.season,
+        [
+            Vec3::from(s.autumn_color),
+            Vec3::from(s.autumn_color2).lerp(DEAD, 0.5),
+        ],
+    )
+}
+
+/// A species' outline.
+fn outline(s: &LeafSeason) -> LeafOutline {
     let [
         lobes,
         lobe_depth,
@@ -70,7 +86,64 @@ fn cards(s: &LeafSeason) -> [Herbs; 2] {
         widest,
         tip,
         base,
-    ] = l.outline.map(f64::from);
+    ] = s.litter.outline.map(f64::from);
+    LeafOutline {
+        lobes: lobes as u32,
+        lobe_depth,
+        lobe_round,
+        vein_angle,
+        teeth: teeth as u32,
+        tooth_depth,
+        widest,
+        tip,
+        base,
+    }
+}
+
+/// One leaf of a species a metre long ([`LeafFall::mesh`]): cupped about its
+/// midrib and drooping to its ends, as it dries, its midrib pale.
+fn leaf(s: &LeafSeason) -> MeshData {
+    const ROWS: usize = 12;
+    let [long, wide] = s.litter.size.map(f64::from);
+    let half = leaf_margin(&outline(s), wide / long.max(1e-3), ROWS);
+    let mut m = MeshData::default();
+    for side in [1.0f32, -1.0] {
+        let first = m.vertices.len() as u32;
+        for (j, half) in half.iter().enumerate() {
+            let along = j as f32 / ROWS as f32;
+            let x = along - 0.5;
+            for across in [-1.0f32, 0.0, 1.0] {
+                let z = across * (*half as f32).max(0.006);
+                // Up at its sides, down at its ends.
+                let normal = side * Vec3::new(0.8 * x, 1.0, -0.45 * across).normalize();
+                let pale = if across == 0.0 { 1.15 } else { 0.9 };
+                m.vertices.push(Vertex {
+                    position: [x, 0.45 * z.abs() - 0.4 * x * x, z],
+                    normal: normal.to_array(),
+                    uv: [along, 0.5 + z],
+                    color: [pale, pale, pale, 1.0],
+                    ..Vertex::default()
+                });
+            }
+        }
+        for j in 0..ROWS as u32 {
+            for i in 0..2 {
+                let [a, b] = [first + j * 3 + i, first + j * 3 + i + 1];
+                let (c, d) = (a + 3, b + 3);
+                m.indices.extend(if side > 0.0 {
+                    [a, b, c, c, b, d]
+                } else {
+                    [a, c, b, c, d, b]
+                });
+            }
+        }
+    }
+    m
+}
+
+/// A species' leaves strewn over cards, near white for its colour to tint.
+fn cards(s: &LeafSeason) -> [Herbs; 2] {
+    let [long, wide] = s.litter.size.map(|v| (v / CARD).clamp(0.04, 0.6));
     let card = Herbs {
         seed: 61,
         variants: PLANTS,
@@ -82,17 +155,7 @@ fn cards(s: &LeafSeason) -> [Herbs; 2] {
         length: f64::from(long),
         width: f64::from(wide / long),
         droop: 0.0,
-        outline: LeafOutline {
-            lobes: lobes as u32,
-            lobe_depth,
-            lobe_round,
-            vein_angle,
-            teeth: teeth as u32,
-            tooth_depth,
-            widest,
-            tip,
-            base,
-        },
+        outline: outline(s),
         spike: 0.0,
         petals: 0,
         leaf_color: [1.0, 1.0, 1.0],
@@ -112,34 +175,61 @@ fn cards(s: &LeafSeason) -> [Herbs; 2] {
 
 /// Strews over each of `terrains` what the trees that stand have shed.
 pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
+    rs.scene.world.leaf_falls.clear();
     // A stylised look draws no litter.
     if rs.scene.look.stylise.is_active() {
         return;
     }
     let calendar = rs.scene.atmosphere.leaves;
+    let still = |mesh: MeshHandle| LeafFall {
+        mesh,
+        length: 0.0,
+        width: 0.0,
+        colors: [Vec3::ZERO; 2],
+        amount: 0.0,
+        share: 0.0,
+    };
+    let leaves = rs.terrain.litter.leaves.iter().copied();
+    rs.scene.world.leaf_falls.extend(leaves.map(still));
     for (species, mesh) in rs.scene.shedding() {
         let Some(f) = rs.scene.mesh_foliage(mesh) else {
             continue;
         };
         let season = f.season;
-        let (share, color) = lies(&season, season.drawn(f.albedo), calendar);
+        let drawn = season.drawn(f.albedo);
+        let (share, color) = lies(&season, drawn, calendar);
         let held = rs.scene.world.sheds.iter().position(|s| *s == species);
         // One whose leaves hang yet takes no place from another.
-        if share <= 0.0 {
+        if share <= 0.0 && held.is_none() {
             continue;
         }
         let at = match held {
             Some(at) => at,
             None if rs.scene.world.sheds.len() < SPECIES => {
-                let [drawn] = pictures(&mut rs.scene, [&cards(&season)], || {
+                let [strewn] = pictures(&mut rs.scene, [&cards(&season)], || {
                     crate::present::extract::waiting(&mut rs.backend);
                 });
-                rs.terrain.litter.pictures.push(drawn);
+                rs.terrain.litter.pictures.push(strewn);
+                let leaf = rs.scene.add_mesh(leaf(&season));
+                rs.terrain.litter.leaves.push(leaf);
+                rs.scene.world.leaf_falls.push(still(leaf));
                 rs.scene.world.sheds.push(species);
                 rs.scene.world.sheds.len() - 1
             }
             None => continue,
         };
+        let (falling, colors) = falls(&season, drawn, calendar);
+        rs.scene.world.leaf_falls[at] = LeafFall {
+            length: season.litter.size[0],
+            width: season.litter.size[1],
+            colors,
+            amount: season.litter.amount,
+            share: falling,
+            ..rs.scene.world.leaf_falls[at]
+        };
+        if share <= 0.0 {
+            continue;
+        }
         let grass = Grass {
             layers: 0,
             fallen: Some(at as u32),

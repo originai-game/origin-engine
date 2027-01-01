@@ -6,6 +6,7 @@ use og_core::math;
 use og_env::air::Air;
 use std::sync::Arc;
 
+pub mod blade;
 mod cpu;
 mod noise;
 mod schedule;
@@ -728,6 +729,11 @@ pub struct ParticleEmitter {
     /// Quad pivot offset in units of the particle's size (`[0, 0]` centre,
     /// `[0, -0.5]` bottom edge so flames and pillars rise from their spawn point).
     pub pivot: [f32; 2],
+    /// Above 0 each particle is a blade so far across (m) that falls as a leaf does,
+    /// swaying or tumbling ([`blade`]), and lies for a while where it lands: a mesh
+    /// whose +y is its face, in the world, of a system of the renderer's own.
+    #[serde(skip)]
+    pub blade: f32,
 }
 
 impl Default for ParticleEmitter {
@@ -785,6 +791,7 @@ impl Default for ParticleEmitter {
             prewarm: false,
             pivot: [0.0, 0.0],
             trail: None,
+            blade: 0.0,
         }
     }
 }

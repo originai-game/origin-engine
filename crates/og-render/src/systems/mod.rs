@@ -6,6 +6,7 @@ pub(crate) mod destruction;
 pub(crate) mod dust;
 pub(crate) mod fluids;
 pub(crate) mod groom;
+pub(crate) mod leaf_fall;
 pub(crate) mod softbody;
 pub(crate) mod stylise;
 pub(crate) mod terrain;

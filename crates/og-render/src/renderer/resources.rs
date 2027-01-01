@@ -1201,6 +1201,8 @@ pub(crate) struct WorldRenderers {
     pub(crate) water: OnDemand<water::WaterRenderer>,
     /// What wheels raise off dry ground.
     pub(crate) dust: crate::systems::dust::Dust,
+    /// What falls from the trees that shed.
+    pub(crate) leaf_fall: crate::systems::leaf_fall::Falling,
     pub(crate) fluid3d: OnDemand<fluid3d::Fluid3dRenderer>,
     pub(crate) terrain: OnDemand<terrain::TerrainRenderer>,
     /// The terrains' effect group (every frame binds it, whether or not it

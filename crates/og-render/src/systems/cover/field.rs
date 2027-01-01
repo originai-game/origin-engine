@@ -458,6 +458,14 @@ impl CoverField {
         super::canopy::Canopies { shares, trees }
     }
 
+    /// The trees the instance sets of `scene` stand.
+    pub(crate) fn trees(
+        &mut self,
+        scene: &crate::RenderScene,
+    ) -> std::sync::Arc<[super::canopy::Trees]> {
+        self.standing.of(scene, &mut self.looks)
+    }
+
     /// The covers of the last frame's scene left out of something by the
     /// renderer's bounds (`cover/limits.rs`).
     pub(crate) fn limits(&self) -> &[super::limits::CoverLimit] {

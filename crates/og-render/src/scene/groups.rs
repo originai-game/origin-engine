@@ -175,6 +175,8 @@ pub struct SceneWorld {
     /// ([`crate::foliage::LeafSeason::species`]), in the order
     /// [`crate::Grass::fallen`] counts them. One is only ever added.
     pub sheds: Vec<u64>,
+    /// What falls from each of [`Self::sheds`] now, in its order.
+    pub leaf_falls: Vec<crate::foliage::LeafFall>,
     /// Boxes nothing grows in (og.CoverClearing): no scattered copy
     /// whose root stands in one, no blade of grass.
     pub scatter_clearings: Vec<crate::ScatterClearing>,
