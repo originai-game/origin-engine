@@ -38,6 +38,7 @@ pub(crate) mod skeleton;
 pub(crate) use shared::ModelFiles;
 pub(crate) mod skin_report;
 mod twigs;
+pub mod wear;
 
 use super::conform;
 pub use blob::*;

@@ -14,6 +14,7 @@ pub enum Edit<'a> {
     Garment(GarmentRig),
     Skeleton(&'a crate::cook::source_schemas::world::import::Skeleton),
     RelaxSkin,
+    Wear(Vec<super::wear::Piece<'a>>),
     SmoothNormals,
     Lods {
         ratios: Vec<f32>,
@@ -380,9 +381,25 @@ pub fn process(
     };
     let mut garment = None;
     let mut skeleton = None;
+    let mut worn = Vec::new();
     match edit {
         Edit::Garment(rig) => garment = Some(rig),
         Edit::Skeleton(d) => skeleton = Some(d),
+        Edit::Wear(pieces) => {
+            // Bones are told by the names an import gives them.
+            let standard = |g: GltfSource, read: &dyn Fn(&str) -> Result<Vec<u8>, String>| {
+                let made = super::person::standard(&g, &Default::default(), None)?;
+                made.map_or(Ok(g), |(bytes, _)| super::load_with(&bytes, read))
+            };
+            src = standard(src, read)?;
+            for p in pieces {
+                let made = super::load_with(&p.bytes, p.read).and_then(|g| standard(g, p.read));
+                worn.push((
+                    p.name.clone(),
+                    made.map_err(|e| format!("{}: {e}", p.name))?,
+                ));
+            }
+        }
         Edit::RelaxSkin => skin_report::repair(&mut src, &Default::default(), None, None)?,
         Edit::SmoothNormals => opts.smooth_normals = true,
         Edit::Lods {
@@ -434,6 +451,10 @@ pub fn process(
     };
     if opts.smooth_normals || opts.lods.is_some() {
         geometry(&src, &mut out, &opts)?;
+    }
+    if !worn.is_empty() {
+        src.skin_notes
+            .extend(super::wear::dress(&src, &mut out, &worn)?);
     }
     if let Some(rig) = garment {
         src.skin_notes.extend(garment::bind(&src, &mut out, rig)?);

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-struct Posts {
+pub(super) struct Posts {
     points: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     triangles: Vec<[u32; 3]>,
@@ -15,7 +15,13 @@ struct Posts {
 }
 
 impl Posts {
-    fn post(mut self, name: &'static str, from: [f64; 3], to: [f64; 3], r: [f64; 2]) -> Self {
+    pub(super) fn post(
+        mut self,
+        name: &'static str,
+        from: [f64; 3],
+        to: [f64; 3],
+        r: [f64; 2],
+    ) -> Self {
         let (a, b) = (DVec3::from(from), DVec3::from(to));
         let way = (b - a).normalize();
         let side = way.any_orthonormal_vector();
@@ -47,13 +53,38 @@ impl Posts {
         self
     }
 
-    fn pair(self, names: [&'static str; 2], from: [f64; 3], to: [f64; 3], r: [f64; 2]) -> Self {
+    pub(super) fn pair(
+        self,
+        names: [&'static str; 2],
+        from: [f64; 3],
+        to: [f64; 3],
+        r: [f64; 2],
+    ) -> Self {
         let other = |p: [f64; 3]| [-p[0], p[1], p[2]];
         self.post(names[0], from, to, r)
             .post(names[1], other(from), other(to), r)
     }
 
-    fn rig(&self, spec: Value) -> Result<Rigged, String> {
+    /// The same shape at another size.
+    pub(super) fn sized(mut self, by: f32) -> Self {
+        for p in &mut self.points {
+            *p = p.map(|v| v * by);
+        }
+        self
+    }
+
+    /// Each triangle with corners of its own.
+    pub(super) fn apart(mut self) -> Self {
+        let all = self.triangles.as_flattened().to_vec();
+        self.points = all.iter().map(|&i| self.points[i as usize]).collect();
+        self.normals = all.iter().map(|&i| self.normals[i as usize]).collect();
+        self.triangles = (0..all.len() as u32 / 3)
+            .map(|t| [3 * t, 3 * t + 1, 3 * t + 2])
+            .collect();
+        self
+    }
+
+    pub(super) fn glb(&self) -> Vec<u8> {
         let mut bytes: Vec<u8> = Vec::new();
         let mut views = Vec::new();
         for data in [
@@ -68,43 +99,67 @@ impl Posts {
             [0, 1, 2].map(|k| self.points.iter().map(|p| p[k]).reduce(pick).unwrap())
         };
         let n = self.points.len();
-        let source = json!({
+        let doc = json!({
             "asset":{"version":"2.0"},
-            "buffers":[{"uri":"mesh.bin","byteLength":bytes.len()}],"bufferViews":views,
+            "buffers":[{"byteLength":bytes.len()}],"bufferViews":views,
             "accessors":[
                 {"bufferView":0,"componentType":5126,"count":n,"type":"VEC3","min":ends(f32::min),"max":ends(f32::max)},
                 {"bufferView":1,"componentType":5126,"count":n,"type":"VEC3"},
                 {"bufferView":2,"componentType":5125,"count":self.triangles.len()*3,"type":"SCALAR"}],
             "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2}]}],
             "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
-        })
-        .to_string();
+        });
+        pack(&doc, &bytes)
+    }
+
+    /// The file `skeleton` makes of it.
+    pub(super) fn rigged(&self, spec: Value) -> Result<Vec<u8>, String> {
+        let source = self.glb();
         let spec = serde_json::from_value(spec).unwrap();
-        let make = || {
-            asset::process(
-                source.as_bytes(),
-                &|_| Ok(bytes.clone()),
-                Edit::Skeleton(&spec),
-            )
-        };
+        let none = |_: &str| Err("one file".to_string());
+        let make = || asset::process(&source, &none, Edit::Skeleton(&spec));
         let (glb, _) = make()?;
         assert_eq!(glb, make()?.0, "the same model gives the same bytes");
-        Ok(Rigged::read(&glb))
+        Ok(glb)
+    }
+
+    fn rig(&self, spec: Value) -> Result<Rigged, String> {
+        Ok(Rigged::read(&self.rigged(spec)?, 0))
     }
 }
 
-struct Rigged {
+/// A GLB's document and its buffer.
+pub(super) fn unpack(glb: &[u8]) -> (Value, &[u8]) {
+    let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let doc = serde_json::from_slice(&glb[20..20 + length]).unwrap();
+    (doc, &glb[28 + length..])
+}
+
+pub(super) fn pack(doc: &Value, bin: &[u8]) -> Vec<u8> {
+    let mut text = doc.to_string().into_bytes();
+    text.resize(text.len().next_multiple_of(4), b' ');
+    let word = |n: usize| (n as u32).to_le_bytes();
+    let mut out = b"glTF\x02\0\0\0".to_vec();
+    out.extend(word(28 + text.len() + bin.len()));
+    out.extend(word(text.len()));
+    out.extend(b"JSON");
+    out.extend(text);
+    out.extend(word(bin.len()));
+    out.extend(b"BIN\0");
+    out.extend(bin);
+    out
+}
+
+pub(super) struct Rigged {
     /// Each bone's joint.
     joints: BTreeMap<String, DVec3>,
     /// Each vertex's place, and its bones with their shares.
-    skin: Vec<(DVec3, Vec<(String, f32)>)>,
+    pub(super) skin: Vec<(DVec3, Vec<(String, f32)>)>,
 }
 
 impl Rigged {
-    fn read(glb: &[u8]) -> Rigged {
-        let word = |at: usize| u32::from_le_bytes(glb[at..at + 4].try_into().unwrap()) as usize;
-        let doc: Value = serde_json::from_slice(&glb[20..20 + word(12)]).unwrap();
-        let bin = &glb[28 + word(12)..];
+    pub(super) fn read(glb: &[u8], mesh: usize) -> Rigged {
+        let (doc, bin) = unpack(glb);
         let floats = |accessor: &Value| -> Vec<f32> {
             let a = &doc["accessors"][accessor.as_u64().unwrap() as usize];
             let view = &doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
@@ -142,7 +197,7 @@ impl Rigged {
                 (n.clone(), m.w_axis.truncate().as_dvec3())
             })
             .collect();
-        let a = &doc["meshes"][0]["primitives"][0]["attributes"];
+        let a = &doc["meshes"][mesh]["primitives"][0]["attributes"];
         let (at, bones, shares) = (
             floats(&a["POSITION"]),
             floats(&a["JOINTS_0"]),
@@ -176,7 +231,7 @@ impl Rigged {
     }
 
     /// Everything where `there` holds follows only bones `own` names.
-    fn follows(&self, there: impl Fn(DVec3) -> bool, own: &[&str]) {
+    pub(super) fn follows(&self, there: impl Fn(DVec3) -> bool, own: &[&str]) {
         let mut seen = 0;
         for (p, row) in self.skin.iter().filter(|v| there(v.0)) {
             seen += 1;
@@ -189,7 +244,7 @@ impl Rigged {
     }
 }
 
-fn person(hand: [f64; 3]) -> Posts {
+pub(super) fn person(hand: [f64; 3]) -> Posts {
     Posts::default()
         .post("torso", [0., 0.84, 0.], [0., 1.46, 0.], [0.14, 0.14])
         .post("shoulders", [-0.2, 1.42, 0.], [0.2, 1.42, 0.], [0.06, 0.06])

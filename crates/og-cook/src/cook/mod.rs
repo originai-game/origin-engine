@@ -34,7 +34,7 @@ use systems::{
     surface, table, terrain, ui_part, vfx,
 };
 mod formats;
-pub use formats::model::{asset, issues as model_issues, mesh_ops};
+pub use formats::model::{asset, issues as model_issues, mesh_ops, wear};
 #[cfg(feature = "basis")]
 pub use formats::texture::encode_ktx2;
 /// A source image decoded to RGBA8.

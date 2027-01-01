@@ -394,23 +394,24 @@ pub(crate) fn import(
             })
         })
         .collect();
-    let transfers: Vec<_> = sources
+    let transfers: Vec<Vec<String>> = sources
         .iter()
         .map(|s| {
             if s.kind != &model::MODEL {
-                return None;
+                return Vec::new();
             }
-            if let Some(m) = &s.authored_model {
-                return m
-                    .process()
-                    .and_then(model::process::transfer::source)
-                    .map(str::to_string);
-            }
-            s.settings
-                .model()
-                .and_then(|d| d.process.as_ref())
+            let import = s.settings.model();
+            let process = match &s.authored_model {
+                Some(m) => m.process(),
+                None => import.and_then(|d| d.process.as_ref()),
+            };
+            let worn = import.into_iter().flat_map(|d| &d.wear);
+            (process
                 .and_then(model::process::transfer::source)
-                .map(str::to_string)
+                .into_iter())
+            .chain(worn.map(|r| r.id.as_str()))
+            .map(str::to_string)
+            .collect()
         })
         .collect();
     let dependencies: Vec<_> = operands
@@ -505,7 +506,7 @@ pub(crate) fn import(
         }
         let bases: BTreeMap<_, _> = ready
             .iter()
-            .filter_map(|&i| transfers[i].as_ref())
+            .flat_map(|&i| &transfers[i])
             .filter_map(|id| {
                 let s = &sources[*ids.get(id)?];
                 let mut files = s.gltf.as_ref()?.external_files();
@@ -988,13 +989,34 @@ fn import_source(
                 None => (g, None),
             };
             let (grown, notes) = model::fingers::grow(&g)?;
-            match grown {
-                Some(grown) => rewritten(g, (grown, notes)),
+            let (g, bytes) = match grown {
+                Some(grown) => rewritten(g, (grown, notes))?,
                 None => {
                     g.skin_notes.extend(notes);
-                    Ok((g, bytes))
+                    (g, bytes)
                 }
+            };
+            let worn = imported_model.map_or(&[][..], |d| &d.wear);
+            if worn.is_empty() {
+                return Ok((g, bytes));
             }
+            let garments = worn
+                .iter()
+                .map(|r| {
+                    let made = bases
+                        .get(&r.id)
+                        .ok_or_else(|| format!("wear: '{}' did not import as a model", r.id))?;
+                    let name = r.id.rsplit('/').next().unwrap_or(&r.id).to_string();
+                    let read = |file: &str| {
+                        (made.files.iter().find(|f| f.0 == file))
+                            .map(|f| f.1.clone())
+                            .ok_or_else(|| format!("wear: {name}: {file} was not read"))
+                    };
+                    Ok((name.clone(), model::load_with(&made.bytes, &read)?))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let made = model::wear::dressed(&g, &garments)?;
+            rewritten(g, made)
         };
         match model::load_with(&s.bytes, &read).and_then(standard) {
             Ok((mut g, bytes)) => {

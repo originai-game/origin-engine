@@ -1108,6 +1108,12 @@ pub fn cook_report_json(report: &Report, cooked: &Path, budgets: &Budgets) -> Va
         if !skin.is_empty() {
             entry["skinDiagnostics"] = json!(skin);
         }
+        let wear: Vec<_> = (a.notes.iter())
+            .filter_map(|n| n.strip_prefix("wear: "))
+            .collect();
+        if !wear.is_empty() {
+            entry["wear"] = json!(wear);
+        }
         // A scene's HLOD (`systems/hlod.rs`): its tree, each proxy, the
         // models left to themselves by reason.
         let hlod: Vec<_> = a
@@ -1125,6 +1131,8 @@ pub fn cook_report_json(report: &Report, cooked: &Path, budgets: &Budgets) -> Va
                 "skinStretch"
             } else if n.starts_with("warning: skin influences:") {
                 "skinInfluences"
+            } else if n.starts_with("warning: wear:") {
+                "wear"
             } else if n.starts_with("warning: mesh:") {
                 "meshIssues"
             } else if n.starts_with("warning: morph targets:") {
