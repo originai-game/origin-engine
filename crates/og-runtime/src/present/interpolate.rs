@@ -80,6 +80,9 @@ pub(crate) struct InterpState {
     pub display: bool,
     /// Where the last frame saw the world from, and at what tick.
     shown: Option<(u64, Vec3)>,
+    /// The last tick og.Camera cut at that no frame has drawn: a frame that
+    /// catches up runs several, and the cut may be in any of them.
+    undrawn: Option<u64>,
     /// The tick of a cut the display has not shown yet, and whether the frames
     /// here are still drawn out of its sight ([`InterpState::cut_waits`]).
     unshown: Option<u64>,
@@ -269,7 +272,8 @@ impl InterpState {
     /// The tick og.Camera, now at `position`, cut at, where no frame has shown
     /// it there yet.
     pub(crate) fn cut_to_show(&self, tick: u64, position: Vec3) -> Option<u64> {
-        (self.unshown).or_else(|| self.camera_jumped(tick, position).then_some(tick))
+        (self.unshown.or(self.undrawn))
+            .or_else(|| self.camera_jumped(tick, position).then_some(tick))
     }
 
     /// The last picture stands past the cut of tick `at`: this frame is drawn
@@ -290,10 +294,11 @@ impl InterpState {
     /// there since the last one, however many ticks that frame is late. A
     /// frame on a tick has no two poses to blend, and cuts all the same.
     pub(crate) fn draws(&mut self, tick: u64, position: Vec3) -> bool {
-        let jumped = self.shown.is_some_and(|(at, from)| {
-            let ticks = tick.saturating_sub(at).max(1) as f32;
-            self.jumps((position - from) / ticks)
-        });
+        let jumped = self.undrawn.take().is_some()
+            || self.shown.is_some_and(|(at, from)| {
+                let ticks = tick.saturating_sub(at).max(1) as f32;
+                self.jumps((position - from) / ticks)
+            });
         self.shown = Some((tick, position));
         // Each frame till the first on show: none is to adapt from another
         // that had less of the place.
@@ -313,12 +318,11 @@ impl InterpState {
             .map(|(at, _)| at)
     }
 
-    /// A frame shows the cut of tick `at` at `tick`, with more on its way
-    /// (`more`) or all there; what came in this tick shows by the next.
-    pub(crate) fn arrives(&mut self, at: u64, tick: u64, more: bool) {
+    /// A frame shows the cut of tick `at`: what comes there `until` that tick
+    /// is there at once.
+    pub(crate) fn arrives(&mut self, at: u64, until: u64) {
         self.unseen = false;
-        let until = self.arrival.filter(|a| a.0 == at).map_or(tick, |a| a.1);
-        self.arrival = Some((at, if more { tick + 1 } else { until }));
+        self.arrival = Some((at, until));
     }
 
     /// og.render.snap of `entity` (bits) at `tick`.
@@ -422,6 +426,12 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     );
     let zero = crate::world::origin::zero(world, rs.draw.origin.as_ref());
     let s = &mut rs.interp;
+    if let Some(c) = &camera
+        && s.camera_jumped(tick, c.position)
+        && (s.shown).is_none_or(|(at, from)| at < tick || at == tick && from != c.position)
+    {
+        s.undrawn = Some(tick);
+    }
     s.camera = camera.as_ref().map(|c| {
         let (p, q) = camera_pose(c);
         (tick, p, q, Optics::of(c))

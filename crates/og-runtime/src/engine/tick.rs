@@ -714,7 +714,7 @@ const CUT_MS: f64 = 100.0;
 /// which decode in the background, in ms.
 const DECODE_MS: f64 = 50.0;
 /// The ticks after a cut in which what comes late is drawn whole as it comes.
-const ARRIVAL_TICKS: u64 = 60;
+const ARRIVAL_TICKS: u64 = 180;
 
 /// Decides whether the last picture stands for this tick too while its frame is
 /// drawn unseen: the camera cut to where a cell is still to spawn, as the next
@@ -783,13 +783,17 @@ fn cut_waits(eng: &Engine, paused: bool) {
     let waits = more
         && !paused
         && cut.is_some()
-        && (at..at + ticks).contains(&tick)
-        && (!displayed || waited + tick_ms <= CUT_MS);
+        && if displayed {
+            waited + tick_ms <= CUT_MS
+        } else {
+            (at..at + ticks).contains(&tick)
+        };
     let interp = &mut eng.render.borrow_mut().interp;
     if waits {
         interp.cut_waits(at, now);
     } else {
-        interp.arrives(at, tick, more && tick < at + ARRIVAL_TICKS);
+        // With more on its way, past the next frame: that one may run several ticks.
+        interp.arrives(at, if more { at + ARRIVAL_TICKS } else { tick });
     }
 }
 
