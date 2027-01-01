@@ -5,6 +5,7 @@
 
 use super::{NONE, Tree};
 use og_text::fonts::Collection;
+use og_ui_model::Rect;
 
 /// The sizes tried are this far apart: a word that grows by a letter does not
 /// resize the screen it is on.
@@ -31,8 +32,37 @@ impl Tree {
         ))
     }
 
+    /// The box `rect` of `e`'s, in layout space, as the `shrinkTo` elements round it
+    /// draw it, and their scale. What only moves or squeezes it for show (a
+    /// pressed button's) is left out.
+    pub(super) fn shrunk_box(&self, e: u32, mut rect: Rect) -> (Rect, f32) {
+        let mut scale = 1.0;
+        if self.shrinkers.is_empty() {
+            return (rect, scale);
+        }
+        let mut a = e;
+        while a != NONE {
+            if let Some((k, by)) = self.shrink_of(a) {
+                let (x, y, ..) = self.abs.get(a as usize).copied().unwrap_or_default();
+                let b = self.arena.box_of(self.els[a as usize].node);
+                let (cx, cy) = (x + b.w / 2.0, y + b.h / 2.0);
+                rect = Rect::new(
+                    cx + (rect.x - cx) * k + by[0],
+                    cy + (rect.y - cy) * k + by[1],
+                    rect.width * k,
+                    rect.height * k,
+                );
+                scale *= k;
+            }
+            a = self.els[a as usize].arena_parent;
+        }
+        (rect, scale)
+    }
+
     /// Finds the largest size each `shrinkTo` element's content fits at. Runs
-    /// after a layout and leaves a settled one.
+    /// after a layout and leaves a settled one. It starts from the size the
+    /// element has: where words change and their room does not, that one and
+    /// the next larger are all it lays out.
     pub(super) fn settle_shrinks(&mut self, fonts: &mut Collection) {
         if self.shrinkers.is_empty() {
             return;
@@ -44,29 +74,33 @@ impl Tree {
             .retain(|&e| !els[e as usize].dead && per[e as usize].shrink_to > 0.0);
         for i in 0..self.shrinkers.len() {
             let e = self.shrinkers[i];
-            self.shrink(fonts, e, 1.0);
-            if self.runs_over(e) == [false; 2] {
-                self.spill(e, [false; 2]);
-                continue;
-            }
-            let least = self.input.per[e as usize].shrink_to;
-            let size = |step: u32| (1.0 - STEP * step as f32).max(least);
-            let (mut over, mut fits) = (0, ((1.0 - least) / STEP).ceil() as u32);
-            self.shrink(fonts, e, size(fits));
-            let spills = self.runs_over(e);
-            if spills == [false; 2] {
-                while fits - over > 1 {
-                    let half = (over + fits) / 2;
-                    self.shrink(fonts, e, size(half));
-                    if self.runs_over(e) != [false; 2] {
-                        over = half;
-                    } else {
-                        fits = half;
-                    }
+            let p = &self.input.per[e as usize];
+            let least = p.shrink_to;
+            let size = |step: i32| (1.0 - STEP * step as f32).max(least);
+            let last = ((1.0 - least) / STEP - 1e-3).ceil() as i32;
+            let had = (((1.0 - p.shrunk) / STEP).round() as i32).min(last);
+            // The smallest size known to be too large, and the largest known to fit.
+            let (mut over, mut fits) = (-1, last + 1);
+            let (mut at, mut spills) = (had, [false; 2]);
+            loop {
+                self.shrink(fonts, e, size(at));
+                let runs = self.runs_over(e);
+                if runs == [false; 2] {
+                    fits = at;
+                } else {
+                    (over, spills) = (at, runs);
                 }
-                self.shrink(fonts, e, size(fits));
+                if fits - over == 1 {
+                    break;
+                }
+                at = if at == had && had > 0 {
+                    at + if over == at { 1 } else { -1 }
+                } else {
+                    (over + fits) / 2
+                };
             }
-            self.spill(e, spills);
+            self.shrink(fonts, e, size(fits.min(last)));
+            self.spill(e, if fits > last { spills } else { [false; 2] });
         }
     }
 
