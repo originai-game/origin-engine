@@ -182,12 +182,10 @@ fn collect_matching_files(
 }
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap();
-    let root_str = root.to_str().expect("UTF-8 root path");
+    // Cargo's answer at this run, not env!'s at this script's compile: a copy of
+    // the checkout with its target/ runs the script compiled for the original.
+    let package = std::env::var_os("CARGO_MANIFEST_DIR").expect("run by cargo");
+    let root = Path::new(&package).parent().unwrap().parent().unwrap();
 
     let mut sources: Vec<String> = vec![
         "Cargo.lock".into(),
@@ -219,23 +217,27 @@ fn main() {
     }
     let files: Vec<String> = file_set.into_iter().collect();
 
-    println!("cargo:rerun-if-changed={root_str}/crates");
-    println!("cargo:rerun-if-changed={root_str}/third_party");
-    println!("cargo:rerun-if-changed={root_str}/templates/looks");
+    // From the package, so that a copied checkout watches its own files.
+    println!("cargo:rerun-if-changed=../../crates");
+    println!("cargo:rerun-if-changed=../../third_party");
+    println!("cargo:rerun-if-changed=../../templates/looks");
     // Entry by entry, without the module written below: watching the directory
     // that holds it ran this again, and relinked every host, on the next build.
     for entry in fs::read_dir(root.join("packages/engine/src")).expect("og-build-id: engine src") {
-        let path = entry.expect("og-build-id: read_dir entry").path();
-        if !path.ends_with("build-identity.ts") {
-            println!("cargo:rerun-if-changed={}", path.display());
+        let name = entry.expect("og-build-id: read_dir entry").file_name();
+        if name != "build-identity.ts" {
+            println!(
+                "cargo:rerun-if-changed=../../packages/engine/src/{}",
+                name.display()
+            );
         }
     }
-    println!("cargo:rerun-if-changed={root_str}/packages/engine/shell");
-    println!("cargo:rerun-if-changed={root_str}/rust-toolchain.toml");
-    println!("cargo:rerun-if-changed={root_str}/Cargo.lock");
-    println!("cargo:rerun-if-changed={root_str}/Cargo.toml");
+    println!("cargo:rerun-if-changed=../../packages/engine/shell");
+    println!("cargo:rerun-if-changed=../../rust-toolchain.toml");
+    println!("cargo:rerun-if-changed=../../Cargo.lock");
+    println!("cargo:rerun-if-changed=../../Cargo.toml");
     for (_, path) in &embedded {
-        println!("cargo:rerun-if-changed={root_str}/{path}");
+        println!("cargo:rerun-if-changed=../../{path}");
     }
 
     let workspace_dag = dag::build_workspace_dag(root);
