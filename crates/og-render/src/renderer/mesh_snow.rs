@@ -43,6 +43,7 @@ pub(crate) struct MeshSnow {
 struct Gpu {
     samples: u32,
     made: crate::deferred::Deferred<Pipelines>,
+    fill_layout: wgpu::BindGroupLayout,
     /// The snow's points before any has fallen, its faces and how much of it
     /// lies (laid.rs); and its points where it stands, the shader's to write.
     laid: wgpu::Buffer,
@@ -69,7 +70,7 @@ const VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
 impl Pipelines {
     fn new(
         device: &wgpu::Device,
-        [frame, fx]: &[wgpu::BindGroupLayout; 2],
+        [frame, fx, fill]: &[wgpu::BindGroupLayout; 3],
         shadow_layout: &wgpu::PipelineLayout,
         source: String,
         filter: (&'static str, f64),
@@ -81,11 +82,18 @@ impl Pipelines {
             immediate_size: 0,
         });
         let module = crate::shader(device, "mesh snow", source);
+        let fill_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("mesh snow fill"),
+            bind_group_layouts: &[Some(fill)],
+            immediate_size: 0,
+        });
         let fill = crate::traffic::create_compute_pipeline(
             device,
             &wgpu::ComputePipelineDescriptor {
                 label: Some("mesh snow"),
-                layout: None,
+                // (A browser compiles one without a layout at once, on the
+                // task that shows every window's frames.)
+                layout: Some(&fill_layout),
                 module: &module,
                 entry_point: Some("accumulate"),
                 compilation_options: Default::default(),
@@ -187,6 +195,34 @@ impl Pipelines {
     }
 }
 
+/// What the shader that stands the snow binds (mesh_snow.wgsl `accumulate`),
+/// the frame and its shelter map at their places in frame.wgsl.
+fn fill_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    use crate::shadow_atlas::{atlas_layout_entry, compare_layout_entry};
+    let compute = wgpu::ShaderStages::COMPUTE;
+    let storage = |binding, read_only| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: compute,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("mesh snow fill"),
+        entries: &[
+            crate::uniform_entry(0, compute),
+            atlas_layout_entry(1, compute),
+            compare_layout_entry(2, compute),
+            storage(24, false),
+            storage(25, true),
+            storage(26, true),
+        ],
+    })
+}
+
 impl Gpu {
     fn new(r: &Renderer) -> Self {
         let device = &r.device;
@@ -210,7 +246,12 @@ impl Gpu {
             wgpu::BufferUsages::INDEX,
         );
         let shares = buffer((laid::PAGES * size_of::<f32>()) as u64, storage);
-        let layouts = [r.shared.frame_layout.clone(), r.shared.fx_layout.clone()];
+        let fill_layout = fill_layout(device);
+        let layouts = [
+            r.shared.frame_layout.clone(),
+            r.shared.fx_layout.clone(),
+            fill_layout.clone(),
+        ];
         let shadow_layout = r.shadows.shadow_layouts[0].clone();
         let (features, full) = (r.info.without.features(), r.info.tier == Tier::Full);
         let (filter, samples) = (r.frame_features.filter_constant(), r.samples);
@@ -221,6 +262,7 @@ impl Gpu {
                 let source = features.compose_lit(source(), full);
                 Pipelines::new(&device, &layouts, &shadow_layout, source, filter, samples)
             }),
+            fill_layout,
             laid,
             indices,
             shares,
@@ -301,7 +343,7 @@ impl Renderer {
         let n = snow.shell.laid.points();
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh snow"),
-            layout: &made.fill.get_bind_group_layout(0),
+            layout: &gpu.fill_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
