@@ -241,12 +241,17 @@ fn foliage_of(
         top: d.top,
         canopy_center: crown.map_or(glam::Vec3::ZERO, |c| c.centre),
         leaves: d.leaves,
-        season: og_render::foliage::LeafSeason {
-            season: d.season.season,
-            autumn_color: colour(&d.season.autumn_color),
-            autumn_color2: colour(&d.season.autumn_color2),
-            shift: d.season.season_shift,
-            litter: og_render::foliage::LeafLitter::PLAIN,
+        // Wood sheds nothing: a season shrinks every vertex it is given to.
+        season: if d.leaves {
+            og_render::foliage::LeafSeason {
+                season: d.season.season,
+                autumn_color: colour(&d.season.autumn_color),
+                autumn_color2: colour(&d.season.autumn_color2),
+                shift: d.season.season_shift,
+                litter: og_render::foliage::LeafLitter::PLAIN,
+            }
+        } else {
+            og_render::foliage::LeafSeason::EVERGREEN
         },
         crown: crown.map_or(glam::Vec3::ZERO, |c| c.half_extent),
         extinction: crown.map_or(0.0, |c| c.extinction),
@@ -897,4 +902,27 @@ pub fn og_render_merge_geometries(world: u32, desc: Option<&[u8]>) -> Result<u64
         og_shape::generators::merge(&refs)
             .map_err(|e| e.replacen("part ", "desc.parts[", 1).replacen(':', "]:", 1))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_leaves_shed_with_the_year() {
+        let given = |leaves| {
+            let d = wire::GeometryFoliageDesc {
+                pivots: vec![0.0; 4],
+                anchors: vec![0.0; 4],
+                leaves,
+                season: wire::LeafSeason {
+                    season: 1.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            foliage_of(d, 1).expect("foliage").season.season
+        };
+        assert_eq!([given(true), given(false)], [1.0, 0.0]);
+    }
 }
