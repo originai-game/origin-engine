@@ -29,8 +29,8 @@ export interface KeyHintsProps {
 /**
  * A row of input hints, each a key cap and what it does. The caps follow the
  * device last used and the player's rebinding, so a hint never names a key
- * in its text. On touch it leaves out the actions no key is pressed for: `Hud`
- * puts those under the thumbs.
+ * in its text. On touch it leaves out the actions no key is pressed for: the
+ * game's own buttons, in the `touch` of `Hud`, say what they do.
  *
  * ```tsx
  * <KeyHints class="absolute bottom-6 end-6" hints={[

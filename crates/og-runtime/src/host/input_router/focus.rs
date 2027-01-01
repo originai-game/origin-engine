@@ -176,7 +176,7 @@ fn hit_touch_zone(snapshot: &UiInputSnapshot, x: f32, y: f32) -> Option<u32> {
         .map(|z| z.node_id)
 }
 
-fn hit_capture_region(snapshot: &UiInputSnapshot, x: f32, y: f32) -> Option<u32> {
+pub(super) fn hit_capture_region(snapshot: &UiInputSnapshot, x: f32, y: f32) -> Option<u32> {
     for region in &snapshot.capture_regions {
         if region.contains(x, y) {
             return if region.is_spotlight_hole {

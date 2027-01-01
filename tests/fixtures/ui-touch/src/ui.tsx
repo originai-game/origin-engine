@@ -1,18 +1,19 @@
 import { og, type World } from "@origingame/engine";
-import { For, Show, Text, View, mount, useStore, useWorld } from "@origingame/engine/ui";
-import { AbilitySlot, Button, ChoiceList, Hud, KeyHints, MenuEntry, MenuList, Screen, TouchButton, defineScreenStack } from "@origingame/engine/ui/controls";
+import { For, Image, Show, Text, TouchPrimitive, View, mount, setSkin, useStore, useWorld } from "@origingame/engine/ui";
+import { AbilitySlot, Button, Hud, KeyHints, MenuEntry, MenuList, Screen, TouchButton, TouchPause, VirtualJoystick, defineScreenStack } from "@origingame/engine/ui/controls";
 
 export const screens = defineScreenStack({
   id: "ui", state: "session", initial: "playing",
   screens: {
     playing: { world: "run", above: "hold", maps: ["session", "gameplay"], hud: true },
+    driving: { world: "run", above: "hold", maps: ["session", "car"], hud: true },
     paused: { hud: false, maps: ["menu"] },
     title: { world: "run", hud: false, maps: ["menu"] },
   },
   pause: { from: "playing", open: "paused" },
 });
 
-/** Which HUD is up: `own` lays out the thumb itself, `bare` has no screen stack, `chosen` and `none` are given their actions. */
+/** Which HUD is up: `own` has touch controls of the game's, `bare` has none and no screen stack, `chosen` is given its actions and a skin that draws one of them, `dash` has a bar drawn for a monitor. */
 export const mode = (world: World) => og.ui.scope(world, "ui-touch", { session: true }).writable("mode", "own");
 
 const Guard = () => <AbilitySlot id="guard" icon="base/ui/shield" name="Guard" action="guard" cooldown={3} cooldownMax={6} />;
@@ -22,17 +23,21 @@ function Play() {
   return (
     <>
       <Show when={now() === "own"}>
-        <Hud stack={screens} move="rig.move" bottomEnd={() => <Guard />} bottomStart={() => <KeyHints hints={[{ action: "strike", label: "Swing" }, { action: "tap", label: "Look closer" }]} />}>
-          <TouchButton action="horn" label="Horn" class="absolute start-4 top-4" />
-          <View class="absolute start-1/3 top-1/3 w-48">
-            <ChoiceList choices={[{ index: 0, text: "Who goes there?" }]} actions={["ask"]} onChoose={() => {}} />
-            <Button id="lamp" label="Lamp" action="lamp" onPress={() => {}} class="pointer-events-auto">Lamp</Button>
-          </View>
+        <Hud stack={screens} bottomEnd={() => <Guard />} bottomStart={() => <KeyHints hints={[{ action: "strike", label: "Swing" }, { action: "tap", label: "Look closer" }]} />}
+          touch={() => (
+            <>
+              <VirtualJoystick id="stick" action="rig.move" class="absolute start-8 bottom-6" />
+              <TouchPrimitive.Root id="swing" kind="button" action="strike" label="Swing" class="absolute end-6 bottom-6 size-20 pointer-events-auto active:scale-90"><Image hidden src="base/ui/shield" class="size-full" /></TouchPrimitive.Root>
+              <TouchPause label="Halt" class="absolute end-4 top-4" />
+            </>
+          )}>
+          <Button id="lamp" label="Lamp" action="lamp" onPress={() => {}} class="absolute end-40 top-1/2">Lamp</Button>
         </Hud>
       </Show>
       <Show when={now() === "bare"}><Hud bottomEnd={() => <Text>Distance</Text>} /></Show>
-      <Show when={now() === "chosen"}><Hud stack={screens} pause={false} bottomEnd={() => <Guard />} actions={[{ action: "horn", label: "Horn", icon: "base/ui/shield" }]} /></Show>
-      <Show when={now() === "none"}><Hud stack={screens} pause="Halt" actions={[]} /></Show>
+      <Show when={now() === "chosen"}><Hud stack={screens} look={false} bottomEnd={() => <Guard />} pause="Halt" move="rig.move" actions={[{ action: "horn", label: "Horn", icon: "base/ui/shield", button: "horn" }, { action: "tap", label: "Tap", icon: "base/ui/shield" }]} /></Show>
+      <Show when={now() === "dash"}><Hud stack={screens} topStart={() => <View agentId="fuel" class="flex-none w-[520px] h-10" />} topEnd={() => <Text>Lap 2</Text>} top={() => <View agentId="rival" class="flex-none w-[680px] h-8" />}
+        touch={() => <><TouchButton action="gas" label="Gas" class="absolute end-4 bottom-4" /><TouchButton action="steer" value={-1} label="Left" class="absolute left-4 bottom-4" /><TouchButton action="steer" value={1} label="Right" class="absolute left-24 bottom-4" /></>} /></Show>
     </>
   );
 }
@@ -62,6 +67,7 @@ function Menus() {
 }
 
 export function mountUi(world: World): void {
+  setSkin(world, { parts: { horn: { class: "rounded-full" } } });
   mount(world, Play, {});
   mount(world, Menus, {}, { layer: "menu" });
 }

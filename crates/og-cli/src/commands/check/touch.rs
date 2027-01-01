@@ -94,10 +94,10 @@ fn parameter<'a>(
     })
 }
 
-/// Whether a phone's player needs a control for the action `call` declares:
-/// not for one a touch does, nor for an extra of the gamepad's, which a
-/// keyboard has no key for either.
-fn needs_a_thumb<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
+/// The controls the action `call` declares is bound to, each with the side of
+/// its binding it stands on (`control`, `up`, `negative`); None when they are
+/// not written out.
+fn bound<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> Option<Vec<(&'a str, &'a str)>> {
     let bindings = call
         .arguments
         .iter()
@@ -108,7 +108,7 @@ fn needs_a_thumb<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
             _ => None,
         });
     let Some(Expression::ArrayExpression(list)) = bindings else {
-        return true;
+        return None;
     };
     let read: Option<Vec<_>> = list
         .elements
@@ -118,19 +118,33 @@ fn needs_a_thumb<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
             _ => None,
         })
         .collect();
-    let Some(read) = read else {
-        return true;
-    };
-    let controls: Vec<_> = read
-        .iter()
-        .flat_map(|o| &o.properties)
-        .filter_map(|p| match p {
-            ObjectPropertyKind::ObjectProperty(p) => Some(literal(resolve(&p.value, sem)?)?.1),
-            ObjectPropertyKind::SpreadProperty(_) => None,
-        })
-        .collect();
-    !controls.contains(&"touch")
-        && (controls.is_empty() || controls.iter().any(|c| !c.starts_with("pad.")))
+    Some(
+        read?
+            .iter()
+            .flat_map(|o| &o.properties)
+            .filter_map(|p| match p {
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    let side = match &p.key {
+                        PropertyKey::StaticIdentifier(k) => k.name.as_str(),
+                        PropertyKey::StringLiteral(k) => k.value.as_str()?,
+                        _ => return None,
+                    };
+                    Some((side, literal(resolve(&p.value, sem)?)?.1))
+                }
+                ObjectPropertyKind::SpreadProperty(_) => None,
+            })
+            .collect(),
+    )
+}
+
+/// Whether a phone's player needs a control for the action `call` declares:
+/// not for one a touch does, nor for an extra of the gamepad's, which a
+/// keyboard has no key for either.
+fn needs_a_control(controls: Option<&[(&str, &str)]>) -> bool {
+    controls.is_none_or(|all| {
+        !all.iter().any(|&(_, c)| c == "touch")
+            && (all.is_empty() || all.iter().any(|(_, c)| !c.starts_with("pad.")))
+    })
 }
 
 /// A game's sources as they parsed, by their paths.
@@ -140,8 +154,8 @@ type Sources<'a> = [(&'a Path, Semantic<'a>)];
 #[derive(Default)]
 struct Declared {
     names: BTreeSet<String>,
-    /// The axes among them, which no button drives.
-    axes: BTreeSet<String>,
+    /// The first of them on the mouse's movement: the camera's.
+    camera: Option<String>,
     makers: Vec<Maker>,
 }
 
@@ -227,12 +241,14 @@ impl Declared {
                 }
             }
             (Some(e), None) => {
-                if let Some((_, name)) = literal(e)
-                    && needs_a_thumb(call, sem)
-                {
-                    self.names.insert(name.to_owned());
-                    if an_axis(call, sem) {
-                        self.axes.insert(name.to_owned());
+                if let Some((_, name)) = literal(e) {
+                    let controls = bound(call, sem);
+                    let controls = controls.as_deref();
+                    if needs_a_control(controls) {
+                        self.names.insert(name.to_owned());
+                        if controls.is_some_and(|all| all.contains(&("control", "mouse.xy"))) {
+                            self.camera.get_or_insert_with(|| name.to_owned());
+                        }
                     }
                 }
             }
@@ -241,35 +257,22 @@ impl Declared {
     }
 }
 
-/// Whether `call` declares an axis, by a `kind` it says itself or passes on.
-fn an_axis<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
-    let axis = |e: &'a Expression<'a>| {
-        resolve(e, sem)
-            .and_then(literal)
-            .is_some_and(|(_, kind)| matches!(kind, "axis" | "axis2"))
-    };
-    call.arguments
-        .iter()
-        .filter_map(Argument::as_expression)
-        .any(|a| match resolve(a, sem) {
-            Some(Expression::ObjectExpression(o)) => property(o, "kind").is_some_and(axis),
-            Some(_) => axis(a),
-            None => false,
-        })
-}
-
 #[derive(Default)]
 struct Driven {
     names: BTreeSet<String>,
     /// A touch control's action is made at run time, so none can be called missing.
     open: bool,
-    /// A `Hud` left to itself puts the buttons under the thumb.
-    buttons: bool,
+    /// A `Hud` is left to turn the camera by the glass's right half.
+    drags: bool,
 }
 
 impl Driven {
     fn drive<'a>(&mut self, e: &'a Expression<'a>, sem: &Semantic<'a>) {
-        match resolve(e, sem).and_then(literal) {
+        let e = resolve(e, sem);
+        if let Some(Expression::BooleanLiteral(_)) = e {
+            return;
+        }
+        match e.and_then(literal) {
             Some((_, name)) => {
                 self.names.insert(name.to_owned());
             }
@@ -293,16 +296,25 @@ impl Driven {
                     }
                 }
                 AstKind::JSXOpeningElement(tag) => {
-                    let Some((module, control)) = imported(&tag.name, sem) else {
+                    // `TouchPrimitive.Root` is a part of what was imported.
+                    let whole = || match &tag.name {
+                        JSXElementName::MemberExpression(m) => match &m.object {
+                            JSXMemberExpressionObject::IdentifierReference(id) => {
+                                import_of(id, None, sem)
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let Some((module, control)) = imported(&tag.name, sem).or_else(whole) else {
                         continue;
                     };
                     if !module.starts_with("@origingame/engine/ui") || SHOWS.contains(&control) {
                         continue;
                     }
-                    // A spread may hold the `actions` as well as not.
-                    self.buttons |= control == "Hud"
+                    self.drags |= control == "Hud"
                         && !tag.attributes.iter().any(|a| {
-                            matches!(a, JSXAttributeItem::Attribute(a) if a.is_identifier("actions"))
+                            matches!(a, JSXAttributeItem::Attribute(a) if a.is_identifier("look"))
                         });
                     for a in &tag.attributes {
                         let JSXAttributeItem::Attribute(a) = a else {
@@ -363,8 +375,11 @@ pub(super) fn unreached(files: &[(PathBuf, String)]) -> Option<serde_json::Value
     let declared = Declared::of(&sources);
     let missing: Vec<_> = declared
         .names
-        .difference(&driven.names)
-        .filter(|&name| !driven.buttons || declared.axes.contains(name))
+        .iter()
+        .filter(|&name| {
+            !driven.names.contains(name)
+                && !(driven.drags && declared.camera.as_ref() == Some(name))
+        })
         .collect();
     if missing.is_empty() {
         return None;
@@ -379,6 +394,6 @@ pub(super) fn unreached(files: &[(PathBuf, String)]) -> Option<serde_json::Value
         "code": "touch-action",
         "actions": missing,
         "message": format!("no touch control drives {names}, and the game is made for phones"),
-        "fix": "a button: leave `actions` out of `Hud`, which then finds it, or add it there, or give it a `TouchButton`; an axis: `move` or `look` of `Hud`, or a `VirtualJoystick`",
+        "fix": "draw its control with the rest of the phone's screen (`og brief uiScreen`) and place it in the `touch` of `Hud`: a `TouchButton` or a `VirtualJoystick` with a part of the skin, or a `TouchPrimitive` round a picture",
     }))
 }

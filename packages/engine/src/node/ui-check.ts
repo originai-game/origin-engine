@@ -45,7 +45,7 @@ export type {
 } from "./ui-check/schema.ts";
 export { neighbour, padFindings, padGraph } from "./ui-check/navigation.ts";
 export { luminance, median, pct, textBoxes, type TextBox } from "./ui-check/pixels.ts";
-export { cellName, formatText, measureExtremes, mergeFindings, designText, plainText } from "./ui-check/report.ts";
+export { cellName, formatText, measureExtremes, mergeFindings, designText, plainText, touchText } from "./ui-check/report.ts";
 export { screensFromHelp, screensFromPlaytest } from "./ui-check/screens.ts";
 
 /** Interactive ARIA roles operated by pointer, keyboard, or gamepad. */

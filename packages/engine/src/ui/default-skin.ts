@@ -67,7 +67,7 @@ const cap: SkinPart = {
   pieces: { label: "text-fg group-data-pressed/part:text-fg-inverse text-shadow-none" },
 };
 
-// Round, as the arcs under the thumb are laid out for.
+// Round, as the arcs of a `Hud`'s `actions` are laid out for.
 const touch = `rounded-full ${GROUND}/70`;
 
 export const DEFAULT_PARTS: Readonly<Record<string, SkinPart>> = {

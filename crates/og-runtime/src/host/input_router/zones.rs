@@ -20,7 +20,8 @@ pub struct TouchZoneRouter {
 
 impl TouchZoneRouter {
     /// Samples all active `zones` (in back-to-front stacking paint order)
-    /// against `pointers` and returns:
+    /// against `pointers`, `pressed` telling where a control of the interface
+    /// takes a press, and returns:
     /// 1. Deterministic 16B fixed-point [`NormalizedVirtualAction`]s for
     ///    `og-input::ActionMap` (zero per-frame heap string allocations);
     /// 2. Visual-only [`UiZoneFeedback`]s for `og-ui::Tree::apply_zone_feedback`.
@@ -29,6 +30,7 @@ impl TouchZoneRouter {
         zones: &[UiTouchZone],
         pointers: &Pointers,
         surface: InputSurface,
+        pressed: impl Fn(f32, f32) -> bool,
     ) -> (Vec<NormalizedVirtualAction>, Vec<UiZoneFeedback>) {
         // Assign each down pointer exclusively to one zone in reverse paint
         // order (topmost wins): Button/Stick/Pad claim before Look, and Cancel
@@ -61,10 +63,12 @@ impl TouchZoneRouter {
                 }
                 best.map(|(k, _)| k)
             });
+            // A camera's drag is unseen: what the game drew over it keeps its finger.
             owner[id as usize] = control.or_else(|| {
                 zones
                     .iter()
                     .rposition(|z| z.kind == UiZoneKind::Look && z.contains(start.x, start.y))
+                    .filter(|_| !pressed(start.x, start.y))
             });
         }
 
@@ -349,6 +353,8 @@ mod tests {
         router: TouchZoneRouter,
         zones: Vec<UiTouchZone>,
         feedback: Vec<UiZoneFeedback>,
+        /// Across, where a control of the interface takes a press.
+        pressed: std::ops::Range<f32>,
     }
 
     impl ZoneRig {
@@ -368,6 +374,7 @@ mod tests {
                 router: TouchZoneRouter::default(),
                 zones,
                 feedback: Vec::new(),
+                pressed: 0.0..0.0,
             }
         }
 
@@ -378,7 +385,9 @@ mod tests {
             let pointers = *self.world.resource::<Pointers>().unwrap();
             let (virtual_actions, feedback) =
                 self.router
-                    .resolve(&self.zones, &pointers, InputSurface::Coarse);
+                    .resolve(&self.zones, &pointers, InputSurface::Coarse, |x, _| {
+                        self.pressed.contains(&x)
+                    });
             self.feedback = feedback;
             self.map
                 .lock()

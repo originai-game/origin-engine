@@ -420,6 +420,13 @@ export function usePart(kind: string, name?: () => string | undefined): Accessor
   });
 }
 
+/** Answers whether the skin has a part of that name, as the skin changes: for a control that shows nothing rather than the engine's plain look. */
+export function useOwnPart(): (name: string) => boolean {
+  const ui = useContext(RendererContext);
+  if (!ui) throw new Error("og.ui: useOwnPart is read inside a mount");
+  return (name) => ui.skin()?.parts[name] !== undefined;
+}
+
 /** The skin's timeline `name`, for `Timeline`: its beats, and the errors for what it lacks. */
 export function useSkinTimeline(name: () => string): { beat(beat: string): SkinTimeline[string] | undefined } {
   const ui = useContext(RendererContext);
