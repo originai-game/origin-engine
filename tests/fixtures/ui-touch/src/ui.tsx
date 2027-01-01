@@ -44,6 +44,7 @@ function Menus() {
       <Screen stack={screens} name="title" class="justify-center items-start ps-[7%]">
         <Text class="text-[168px] leading-[168px]">Ember</Text>
         <Text class="mt-7">The fire is still lit.</Text>
+        <KeyHints class="absolute bottom-4 end-4" hints={[{ action: "confirm", label: "Choose" }]} />
         <MenuList label="Title" class="mt-12 gap-1">
           <For each={["start", "settings", "credits"]}>{(id) => <MenuEntry id={id()} label={id()} class="h-[52px]" autofocus={id() === "start"} />}</For>
         </MenuList>
