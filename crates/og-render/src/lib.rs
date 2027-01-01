@@ -482,8 +482,9 @@ pub use water::{
 };
 pub use weather::{
     Air as WeatherAir, BOLT_CORE, Deck as WeatherDeck, DrawnWeather, Fall as WeatherFall,
-    Precipitation, SurfaceWeather, WeatherBody, WeatherFacts, WeatherForm, WeatherKind,
-    WeatherLook, add_lightning, lightning_bolt, lightning_branches, lightning_flash, weather,
+    Precipitation, SurfaceWeather, WeatherAhead, WeatherBody, WeatherFacts, WeatherForm,
+    WeatherKind, WeatherLook, add_lightning, lightning_bolt, lightning_branches, lightning_flash,
+    weather,
 };
 /// The wgpu this crate is built on, for hosts that create surfaces or pass views.
 pub use wgpu;
@@ -661,6 +662,9 @@ pub struct Renderer {
     /// web's always, a window's behind its loading screen
     /// ([`Renderer::retry_first`]).
     awaiting_display: bool,
+    /// The samples rain's pipelines were asked for at, and whether they were
+    /// started ([`Renderer::ask_rain`]).
+    rain_asked: Option<(Vec<u32>, bool)>,
     planned_display: bool,
     /// The loading screen, once one was drawn.
     #[cfg(not(target_arch = "wasm32"))]

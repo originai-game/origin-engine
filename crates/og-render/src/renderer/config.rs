@@ -965,6 +965,9 @@ pub struct FrameStats {
     /// some to settle or to grow, or a surface is draped for where the eye
     /// was. (An object that keeps turning is not waited for.)
     pub snow_pending: bool,
+    /// Something the frame drew cannot be drawn wet yet, or snowed on: what
+    /// draws it so is being made ([`crate::WeatherAhead`]).
+    pub weather_lacks: [bool; 2],
     /// Bytes of instance transforms (and, with object motion, their previous
     /// transforms) written to the GPU this frame: only the 4 KiB blocks a
     /// draw reads that changed since the last frame (0 for a scene that

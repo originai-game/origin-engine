@@ -242,14 +242,57 @@ impl Renderer {
     /// frame's samples and, where a played frame draws with it
     /// ([`Self::plays_marked`]), at its twin's.
     fn warm_loaded_effects(&mut self) -> bool {
+        let samples = self.played_samples();
+        self.particles.gpu.warm_loaded(&self.device, &samples)
+    }
+
+    fn played_samples(&self) -> Vec<u32> {
         use crate::post::reactive::Marking;
-        let samples = [self.samples, Marking::Attached.samples(self.samples)];
-        let samples = if self.plays_marked() {
-            &samples[..]
-        } else {
-            &samples[..1]
+        let marked = Marking::Attached.samples(self.samples);
+        let marked = self.plays_marked().then_some(marked);
+        std::iter::once(self.samples).chain(marked).collect()
+    }
+
+    /// Asks for what rain and snow fall with where the scene's weather may
+    /// bring them ([`crate::WeatherAhead`]): readied behind a loading screen,
+    /// and compiled from the first frame after it.
+    pub(crate) fn ask_rain(&mut self, scene: &RenderScene) {
+        let Some(ahead) = scene.atmosphere.weather_ahead else {
+            return;
         };
-        self.particles.gpu.warm_loaded(&self.device, samples)
+        let samples = self.played_samples();
+        let asked = (samples.clone(), !ahead.waits);
+        if deferred::waits() || self.rain_asked.as_ref() == Some(&asked) {
+            return;
+        }
+        self.rain_asked = Some(asked);
+        let blends = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND);
+        let lens = self.info.tier == Tier::Full
+            && self.info.caps.contains(Caps::COMPUTE)
+            && (scene.look.post.lens_rain).is_some_and(|l| l.amount > 0.0);
+        let mut ask = || {
+            self.particles.gpu.ask_rain(&self.device, &samples);
+            if blends {
+                use crate::oit::{ParticleOit, Source};
+                self.warm_oit(vec![Source::Particles(ParticleOit::Billboard, false, None)]);
+            }
+            self.volumetric.ask_fog(
+                (&self.device, &self.queue),
+                &self.shared.frame_layout,
+                &samples,
+                (self.width, self.height),
+                &scene.frame.quality,
+            );
+            if lens {
+                for pipeline in self.post.lens_rain.warm() {
+                    pipeline.warm();
+                }
+            }
+        };
+        match ahead.waits {
+            true => deferred::unstarted(ask),
+            false => ask(),
+        }
     }
 
     /// The OIT pipelines of what the loaded emitters and effect materials
@@ -271,6 +314,12 @@ impl Renderer {
         if sources.is_empty() || !self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND) {
             return false;
         }
+        self.warm_oit(sources)
+    }
+
+    /// The OIT pipelines of `sources`, in the mode a frame of this size
+    /// runs. True when this call asked for some.
+    fn warm_oit(&mut self, sources: Vec<crate::oit::Source>) -> bool {
         let mode = self.oit.frame_mode(
             &self.device,
             &self.queue,
@@ -285,15 +334,17 @@ impl Renderer {
             &[mode]
         };
         let samples = self.samples;
-        let made = |s: &crate::oit::Source| {
-            (modes.iter()).all(|&m| self.oit.pipelines.contains_key(&(*s, m, samples)))
-        };
-        let missing: Vec<_> = sources.into_iter().filter(|s| !made(s)).collect();
-        if missing.is_empty() {
-            return false;
+        let keys = |s| modes.iter().map(move |&m| (s, m, samples));
+        let made = |s: &_| keys(*s).all(|k| self.oit.pipelines.contains_key(&k));
+        let missing: Vec<_> = sources.iter().copied().filter(|s| !made(s)).collect();
+        if !missing.is_empty() {
+            self.ensure_oit_pipelines(mode, &[], &[], &[], &missing, &[], &[]);
         }
-        self.ensure_oit_pipelines(mode, &[], &[], &[], &missing, &[], &[]);
-        true
+        self.ensure_oit_resolve(mode, &self.played_samples(), false);
+        for key in sources.into_iter().flat_map(keys) {
+            self.oit.pipelines[&key].start(self.frame_features);
+        }
+        !missing.is_empty()
     }
 
     /// The full variants of the lit, depth and OIT pipelines that a frame

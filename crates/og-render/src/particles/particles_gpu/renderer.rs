@@ -155,6 +155,21 @@ impl ParticleRenderer {
         }
     }
 
+    /// Asks for what falling weather steps with, and is drawn with at each of
+    /// `samples`.
+    pub(crate) fn ask_rain(&mut self, device: &wgpu::Device, samples: &[u32]) {
+        use crate::deferred::Start;
+        self.sim.start();
+        self.compact_pipeline.start();
+        for &s in samples {
+            let key = (FxBlend::Ordered, s, DrawKind::Billboard, Look::default());
+            if !self.draw.contains_key(&key) {
+                self.make_draw(device, key, &[]);
+            }
+            self.draw[&key].start();
+        }
+    }
+
     /// Carries every system across a move of the render origin (`origin.rs`).
     pub(crate) fn shift(&mut self, d: Vec3) {
         let moved = |m: &mut Option<Mat4>| {

@@ -1086,6 +1086,7 @@ impl Renderer {
             glass: Box::new(glass),
             glass_targets: None,
             awaiting_display: cfg!(target_arch = "wasm32"),
+            rain_asked: None,
             planned_display: false,
             #[cfg(not(target_arch = "wasm32"))]
             splash: None,

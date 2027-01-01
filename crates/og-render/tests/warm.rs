@@ -3,10 +3,11 @@
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
-    AlphaMode, Antialias, Background, Camera, DebrisPiece, Exposure, InstanceFx, LakeForm,
-    LakeOutline, LensRain, LightDesc, Material, ParticleEmitter, ParticleSystem, QualityPreset,
-    RenderDesc, RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance, StandardMaterial,
-    SurfaceWeather, WaterBody, WaterForm, WaterReflection, frame_skipped, pipeline_counts, shapes,
+    AlphaMode, Antialias, Background, Camera, DebrisPiece, DrawnWeather, Exposure, InstanceFx,
+    LakeForm, LakeOutline, LensRain, LightDesc, Material, ParticleEmitter, ParticleSystem,
+    QualityPreset, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance,
+    StandardMaterial, SurfaceWeather, WaterBody, WaterForm, WaterReflection, WeatherAhead,
+    WeatherBody, WeatherKind, frame_skipped, pipeline_counts, shapes, weather,
 };
 
 const SIZE: u32 = 128;
@@ -824,6 +825,91 @@ fn weather_and_a_mirror_never_hold_a_display_frame_for_their_pipelines() {
     played(&mut scene, "particles");
     scene.world.water[0].reflection = WaterReflection::Planar;
     played(&mut scene, "a mirror");
+}
+
+/// A scene whose weather may turn asks behind its own pipelines for what rain
+/// and snow are drawn with. Once those are made, no frame goes without any of
+/// it when they come.
+#[test]
+#[ignore = "requires GPU"]
+fn the_first_rain_and_snow_draw_with_what_was_made_before_them() {
+    let mut scene = RenderScene::new();
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let cube = shapes::cuboid(Vec3::new(1.0, 2.0, 1.0));
+    let skin = SkinData {
+        joints: vec![[0; 4]; cube.vertices.len()],
+        weights: vec![[1.0, 0.0, 0.0, 0.0]; cube.vertices.len()],
+    };
+    let body = scene.add_skinned_mesh(cube.clone(), skin);
+    let cube = scene.add_mesh(cube);
+    let grey = scene.add_material(Material::default());
+    scene.add_instance(slab, grey, Mat4::from_translation(Vec3::Y * -1.0));
+    scene.add_instance(cube, grey, Mat4::IDENTITY);
+    (scene.objects.joint_palettes).push(vec![Mat4::IDENTITY].into());
+    let at = Mat4::from_translation(Vec3::X * 2.0);
+    (scene.objects.skinned_instances).push(SkinnedInstance::new(body, grey, at, 0));
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 1.5, 6.0),
+        ..Default::default()
+    };
+    scene.look.post.lens_rain = Some(LensRain { amount: 1.0 });
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    let mut made = |scene: &mut RenderScene, ahead| {
+        scene.atmosphere.weather_ahead = ahead;
+        for _ in 0..4 {
+            for _ in 0..4 {
+                draw(&mut renderer, scene);
+            }
+            settle();
+        }
+        pipeline_counts().1
+    };
+    let ahead = |waits| {
+        Some(WeatherAhead {
+            waits,
+            lies: !waits,
+            due: false,
+        })
+    };
+    let alone = made(&mut scene, None);
+    let covered = made(&mut scene, ahead(true));
+    assert_eq!(covered, alone, "compiled while a loading screen waits");
+    assert!(made(&mut scene, ahead(false)) > alone);
+    let rain = SurfaceWeather {
+        rain: 1.0,
+        wetness: 1.0,
+        ..Default::default()
+    };
+    let snow = SurfaceWeather {
+        snow: 1.0,
+        snow_depth: 0.1,
+        ..Default::default()
+    };
+    for (kind, lies) in [(WeatherKind::Rain, rain), (WeatherKind::Snow, snow)] {
+        let now = DrawnWeather::now(&kind.form(), 1.0, &Default::default());
+        let bodies = [&WeatherBody::of(kind), &WeatherBody::CLEAR];
+        let falls = weather(&now, bodies, Vec3::ZERO, Vec3::ZERO, 18.0, None);
+        scene.effects.particles = (falls.precipitation.iter())
+            .map(|p| {
+                let emitter = scene.add_emitter(p.emitter.clone());
+                ParticleSystem::new(p.id, emitter, Mat4::IDENTITY, 1, 0)
+            })
+            .collect();
+        scene.atmosphere.surface_weather = Some(lies);
+        for _ in 0..8 {
+            for s in &mut scene.effects.particles {
+                s.tick = scene.frame.tick + 1;
+            }
+            draw(&mut renderer, &mut scene);
+            assert_eq!(frame_skipped(), 0, "{kind:?}: drawn without something");
+        }
+    }
 }
 
 /// What is new to the picture waits for the pipelines that will draw it, and

@@ -70,16 +70,26 @@ const NARROW_AFTER: u64 = 60;
 /// another mask.
 const EVICT_AFTER: u64 = 600;
 
+/// Frames that something one of them drew counts as lacking for
+/// ([`weather_lacks`]): a room's capture draws one of its faces a frame.
+const LACKS_FOR: u64 = 8;
+
 #[cfg(not(target_arch = "wasm32"))]
 mod clock {
+    use crate::deferred::Priority;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     static CLOCK: AtomicU64 = AtomicU64::new(0);
     static IDLE: AtomicBool = AtomicBool::new(false);
     static AHEAD: AtomicBool = AtomicBool::new(false);
+    static WEATHERS: AtomicBool = AtomicBool::new(false);
+    static WEATHERS_NOW: AtomicBool = AtomicBool::new(false);
+    static LACKS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-    pub(super) fn begin(idle: bool, ahead: bool) {
+    pub(super) fn begin(idle: bool, ahead: bool, weathers: Option<Priority>) {
         CLOCK.fetch_add(1, Ordering::Relaxed);
+        WEATHERS.store(weathers.is_some(), Ordering::Relaxed);
+        WEATHERS_NOW.store(weathers == Some(Priority::Frame), Ordering::Relaxed);
         IDLE.store(idle, Ordering::Relaxed);
         AHEAD.store(idle && ahead, Ordering::Relaxed);
     }
@@ -92,6 +102,26 @@ mod clock {
         IDLE.load(Ordering::Relaxed)
     }
 
+    pub(super) fn weathers() -> Option<Priority> {
+        let now = WEATHERS_NOW.load(Ordering::Relaxed);
+        (WEATHERS.load(Ordering::Relaxed)).then_some(match now {
+            true => Priority::Frame,
+            false => Priority::Background,
+        })
+    }
+
+    pub(super) fn lack(wet: bool) {
+        let until = now() + super::LACKS_FOR;
+        if wet {
+            LACKS[0].store(until, Ordering::Relaxed);
+        }
+        LACKS[1].store(until, Ordering::Relaxed);
+    }
+
+    pub(super) fn lacks() -> [bool; 2] {
+        LACKS.each_ref().map(|l| now() < l.load(Ordering::Relaxed))
+    }
+
     /// Whether this frame may still ask for a full variant; asks once.
     pub(super) fn take_ahead() -> bool {
         AHEAD.swap(false, Ordering::Relaxed)
@@ -101,14 +131,18 @@ mod clock {
 #[cfg(target_arch = "wasm32")]
 mod clock {
     use super::Shared;
+    use crate::deferred::Priority;
 
     thread_local! {
         static CLOCK: Shared<u64> = const { Shared::new(0) };
         static IDLE: Shared<bool> = const { Shared::new(false) };
         static AHEAD: Shared<bool> = const { Shared::new(false) };
+        static WEATHERS: Shared<Option<Priority>> = const { Shared::new(None) };
+        static LACKS: Shared<[u64; 2]> = const { Shared::new([0; 2]) };
     }
 
-    pub(super) fn begin(idle: bool, ahead: bool) {
+    pub(super) fn begin(idle: bool, ahead: bool, weathers: Option<Priority>) {
+        WEATHERS.set(weathers);
         CLOCK.with(|c| c.set(c.get() + 1));
         IDLE.set(idle);
         AHEAD.set(idle && ahead);
@@ -122,6 +156,19 @@ mod clock {
         IDLE.get()
     }
 
+    pub(super) fn weathers() -> Option<Priority> {
+        WEATHERS.get()
+    }
+
+    pub(super) fn lack(wet: bool) {
+        let until = now() + super::LACKS_FOR;
+        LACKS.set([if wet { until } else { LACKS.get()[0] }, until]);
+    }
+
+    pub(super) fn lacks() -> [bool; 2] {
+        LACKS.get().map(|until| now() < until)
+    }
+
     /// Whether this frame may still ask for a full variant; asks once.
     pub(super) fn take_ahead() -> bool {
         AHEAD.replace(false)
@@ -129,9 +176,17 @@ mod clock {
 }
 
 /// Counts a frame begun (`Renderer::render`): whether it is an idle display
-/// frame, and whether such a frame asks for a full variant ahead of its use.
-pub(crate) fn begin_frame(idle: bool, ahead: bool) {
-    clock::begin(idle, ahead);
+/// frame, whether such a frame asks for a full variant ahead of its use, and
+/// at what priority for what draws rain and snow where they lie, if they may
+/// (`Variants::ask_weathered`).
+pub(crate) fn begin_frame(idle: bool, ahead: bool, weathers: Option<Priority>) {
+    clock::begin(idle, ahead, weathers);
+}
+
+/// Whether something the last frames drew cannot yet be drawn wet, and snowed
+/// on.
+pub(crate) fn weather_lacks() -> [bool; 2] {
+    clock::lacks()
 }
 
 fn now() -> u64 {
@@ -371,6 +426,44 @@ impl<C: Cell> Variants<C> {
         }
     }
 
+    /// Asks for what draws `wanted` under rain and snow, where a scene's
+    /// weather may bring them ([`crate::WeatherAhead`]), and notes that the
+    /// frame lacks it until it is made. One variant has all that the frames
+    /// draw with now, and both: it takes as long to compile as the narrowest.
+    /// It has the effects too, which a pipeline's next batch may draw with
+    /// where this one does not.
+    fn ask_weathered(&self, wanted: Features) {
+        let weather = Features::WEATHER | Features::DEPOSITS;
+        let Some(priority) = clock::weathers().filter(|_| !wanted.contains(weather)) else {
+            return;
+        };
+        if self.cover(wanted | weather).is_some() {
+            return;
+        }
+        clock::lack(!wanted.contains(Features::WEATHER));
+        let since = now().saturating_sub(1);
+        let (mut all, mut free) = (wanted | weather | Features::EFFECTS, false);
+        for slot in &self.bucket(wanted).lean {
+            match slot.get() {
+                Some(l) if l.features.contains(wanted | weather) => {
+                    return l.cell.start_at(priority);
+                }
+                Some(l) if l.used.get() >= since => all = all | l.features,
+                Some(_) => {}
+                None => free = true,
+            }
+        }
+        // (Asked for behind first: raising it from there puts it before all
+        // that waits, where a new request would queue after.)
+        let full = self.full_for(wanted);
+        let cell = match free && all | Features::FILTERS != Features::ALL {
+            true => (self.insert_lean(all, Priority::Background)).map_or(full, |l| &l.cell),
+            false => full,
+        };
+        cell.start_at(Priority::Background);
+        cell.start_at(priority);
+    }
+
     /// Whether a frame drew with a lean variant of it last frame or this one.
     pub(crate) fn drawn(&self) -> bool {
         self.drawn_with(|_| true)
@@ -425,6 +518,7 @@ impl<C: Cell> Variants<C> {
         if wanted | Features::FILTERS == Features::ALL {
             return full.get();
         }
+        self.ask_weathered(wanted);
         let now = now();
         let exact = self.exact(wanted);
         if let Some(lean) = exact {
@@ -495,6 +589,7 @@ impl<C: Cell> Variants<C> {
         if wanted | Features::FILTERS == Features::ALL {
             return full.poll();
         }
+        self.ask_weathered(wanted);
         let now = now();
         if let Some(lean) = self.exact(wanted) {
             lean.used.set(now);
@@ -648,7 +743,7 @@ mod tests {
     #[test]
     fn sharing_waits_for_the_requested_pass_then_switches_only_when_ready() {
         let _display = crate::deferred::FramePolicy::open(false);
-        begin_frame(false, false);
+        begin_frame(false, false, None);
         let make = || {
             Variants::new(Features::ALL, |id| StubCell {
                 id,
@@ -675,7 +770,7 @@ mod tests {
     #[test]
     fn a_feature_that_turns_on_draws_meanwhile_with_every_one_already_shown() {
         let _display = crate::deferred::FramePolicy::open(false);
-        begin_frame(false, false);
+        begin_frame(false, false, None);
         let variants = Variants::new(Features::ALL, |id| StubCell {
             id,
             ready: Shared::new(!id.contains(Features::LOCAL_LIGHTS)),

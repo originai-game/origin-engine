@@ -169,6 +169,19 @@ pub fn weather(
     }
 }
 
+/// The rain and snow a scene's weather may turn to. What they are drawn
+/// with compiles behind the scene's own, once no loading screen waits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WeatherAhead {
+    /// A loading screen waits for the scene's own: nothing compiles yet.
+    pub waits: bool,
+    /// Whether they wet and cover what they fall on.
+    pub lies: bool,
+    /// Whether some already lies undrawn: what draws it then compiles before
+    /// anything else that waits.
+    pub due: bool,
+}
+
 impl WeatherLook {
     /// The rain or snow it has falling now, on surfaces that stay dry under
     /// it; `None` while none falls. (What drifts, dust and sand, blows in under a roof:

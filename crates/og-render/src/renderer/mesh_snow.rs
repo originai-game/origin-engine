@@ -49,6 +49,8 @@ struct Gpu {
     indices: wgpu::Buffer,
     shares: wgpu::Buffer,
     vertices: wgpu::Buffer,
+    /// Nothing is written to them yet.
+    blank: bool,
 }
 
 struct Pipelines {
@@ -223,18 +225,45 @@ impl Gpu {
             indices,
             shares,
             vertices,
+            blank: true,
         }
     }
 }
 
 impl Renderer {
+    fn snows_on_meshes(&self) -> bool {
+        self.info.tier == Tier::Full
+            && self.info.caps.contains(Caps::COMPUTE | Caps::MRT)
+            && !self.info.without.contains(LitFeatures::SURFACE_WEATHER)
+    }
+
+    fn mesh_snow_gpu(&mut self) -> &mut Gpu {
+        let made = self.world.mesh_snow.gpu.take();
+        let gpu = made.filter(|g| g.samples == self.samples);
+        let gpu = gpu.unwrap_or_else(|| Gpu::new(self));
+        self.world.mesh_snow.gpu.insert(gpu)
+    }
+
+    /// Asks for what the snow is drawn with where the weather may bring some
+    /// ([`crate::WeatherAhead`]): behind the frames, until some lies.
+    pub(super) fn ask_mesh_snow(&mut self, scene: &RenderScene) {
+        use crate::deferred::Priority;
+        let ahead = scene.atmosphere.weather_ahead.filter(|w| w.lies);
+        if let Some(w) = ahead.filter(|_| self.snows_on_meshes()) {
+            let made = &self.mesh_snow_gpu().made;
+            made.start_at(Priority::Background);
+            if w.due {
+                made.start_at(Priority::Frame);
+            }
+        }
+    }
+
     pub(super) fn prepare_mesh_snow(&mut self, scene: &RenderScene, eye: Vec3) {
+        let draws = self.snows_on_meshes();
         let snow = &mut self.world.mesh_snow;
         snow.caster_bounds = None;
         snow.shown = false;
-        if self.info.tier != Tier::Full
-            || !self.info.caps.contains(Caps::COMPUTE | Caps::MRT)
-            || self.info.without.contains(LitFeatures::SURFACE_WEATHER)
+        if !draws
             || !scene
                 .atmosphere
                 .surface_weather
@@ -248,10 +277,7 @@ impl Renderer {
         if snow.shell.laid.is_empty() {
             return;
         }
-        let new = snow.gpu.as_ref().is_none_or(|g| g.samples != self.samples);
-        if new {
-            self.world.mesh_snow.gpu = Some(Gpu::new(self));
-        }
+        let new = std::mem::take(&mut self.mesh_snow_gpu().blank);
         let snow = &mut self.world.mesh_snow;
         let gpu = snow.gpu.as_ref().expect("snow prepared");
         let buffers = [&gpu.laid, &gpu.indices, &gpu.shares];

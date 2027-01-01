@@ -74,7 +74,7 @@
 
 mod variants;
 
-pub(crate) use variants::{Variants, begin_frame};
+pub(crate) use variants::{Variants, begin_frame, weather_lacks};
 
 /// A render pipeline's variants.
 pub(crate) type RenderVariants = Variants<crate::deferred::Deferred<wgpu::RenderPipeline>>;

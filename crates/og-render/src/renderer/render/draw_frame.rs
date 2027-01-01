@@ -91,6 +91,12 @@ impl Renderer {
         crate::pipeline_features::begin_frame(
             visible && crate::deferred::compiler_idle(),
             !scene.frame.awaited,
+            (scene.atmosphere.weather_ahead)
+                .filter(|w| w.lies && !crate::deferred::waits())
+                .map(|w| match w.due {
+                    true => crate::deferred::Priority::Frame,
+                    false => crate::deferred::Priority::Background,
+                }),
         );
         let mut stages = Stages::start(self.timing.clock);
         crate::deferred::take_waited_us();
@@ -149,6 +155,7 @@ impl Renderer {
             crate::pipeline_features::Features::EFFECTS,
             self.lit.plain_effects || self.rw.cache.any_effects,
         );
+        self.ask_rain(scene);
         if let Some(t) = self.world.terrain.get_mut() {
             t.features = self.frame_features;
         }
@@ -344,7 +351,7 @@ impl Renderer {
             &mut stages,
         )?;
         // 5. Pre-graph compute, bindings, graph execution & frame submission.
-        let stats =
+        let mut stats =
             self.node_bind_and_encode(scene, target, prep, fx, cw, ug, frames, plans, &mut stages)?;
         // The frame is whole as drawn, so what it metered and cached holds,
         // but not yet the scene's.
@@ -357,6 +364,7 @@ impl Renderer {
         }
         if scene.frame.display && crate::deferred::skipped_now() == 0 {
             self.awaiting_display = false;
+            self.ask_mesh_snow(scene);
             if visible && aurora == 0 && !scene.frame.awaited && crate::deferred::compiler_idle() {
                 let sky = &self.sky.sky_look_pipeline;
                 let clouds = &self.sky.clouds_low.sky;
@@ -376,6 +384,7 @@ impl Renderer {
             }
         }
         self.timing.stage_ms = stages.done;
+        stats.weather_lacks = crate::pipeline_features::weather_lacks();
         Ok(stats)
     }
 

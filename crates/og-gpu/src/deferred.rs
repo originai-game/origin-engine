@@ -88,11 +88,12 @@ struct Frame {
     skipping: u32,
     skipped: u32,
     depth: u32,
+    unstarted: bool,
 }
 
 thread_local! {
     static FRAME: Cell<Frame> = const {
-        Cell::new(Frame { waits: true, skipping: 0, skipped: 0, depth: 0 })
+        Cell::new(Frame { waits: true, skipping: 0, skipped: 0, depth: 0, unstarted: false })
     };
     static LAST_SKIPPED: Cell<u32> = const { Cell::new(0) };
 }
@@ -104,6 +105,7 @@ fn frame<R>(f: impl FnOnce(&mut Frame) -> R) -> R {
             skipping: 0,
             skipped: 0,
             depth: 0,
+            unstarted: false,
         });
         let r = f(&mut frame);
         c.set(frame);
@@ -166,6 +168,14 @@ impl Drop for Skipping {
             }
         });
     }
+}
+
+/// Runs `make`: what it asks for is made ready to compile, and none starts.
+pub fn unstarted<R>(make: impl FnOnce() -> R) -> R {
+    let outer = frame(|f| std::mem::replace(&mut f.unstarted, true));
+    let r = make();
+    frame(|f| f.unstarted = outer);
+    r
 }
 
 pub fn waits() -> bool {
@@ -451,7 +461,7 @@ impl Deferred<wgpu::ComputePipeline> {
 
 impl<T: AnywhereOnce + 'static> Deferred<T> {
     pub fn start_at(&self, priority: Priority) {
-        if self.value.get().is_some() {
+        if self.value.get().is_some() || frame(|f| f.unstarted) {
             return;
         }
         if let Some(ticket) = self.ticket.get() {
