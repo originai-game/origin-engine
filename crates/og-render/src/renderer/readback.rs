@@ -443,7 +443,7 @@ impl Renderer {
     /// drawn in the irradiance field's light, or where there is none.
     pub fn room_keeps(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
         (self.probes.ready(p, scene, self.room_lit(p, scene)))
-            .is_some_and(|c| c.lit || !self.traces_field(scene))
+            .is_some_and(|c| c.lit == Some(true) || !self.traces_field(scene))
     }
 
     /// Whether no later frame draws `p`'s capture again while its room and
@@ -451,7 +451,7 @@ impl Renderer {
     /// not reach the room.
     pub fn room_settled(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
         let lit = self.room_lit(p, scene);
-        (self.probes.ready(p, scene, lit)).is_some_and(|c| c.lit || lit.is_none())
+        (self.probes.ready(p, scene, lit)).is_some_and(|c| c.lit == Some(true) || lit.is_none())
     }
 
     /// Whether the view shows `p`'s room large: the camera is in its reach, or
