@@ -282,7 +282,9 @@ fn frame_here(
     let after = eng.state.borrow().accumulator_ms;
     let prev_interp = eng.render.borrow_detached().interp.drawn.is_some();
     let alpha = super::interpolate::frame_alpha(before, after, tick_ms, ticks < due, prev_interp);
-    let drawn = if crate::present::display::needs_frame(eng, ticks) {
+    let needed = crate::present::display::needs_frame(eng, ticks);
+    let drawn = if needed {
+        cut_waits(eng, paused);
         render(eng, alpha, interval_ms, t0)
     } else {
         Ok(false)
@@ -703,6 +705,91 @@ fn drain_completed_frame(eng: &Engine) -> Result<(), String> {
     match err {
         Some(e) => Err(e),
         None => Ok(()),
+    }
+}
+
+/// The longest the last picture stands for what a cut shows, in ms.
+const CUT_MS: f64 = 100.0;
+/// The longest a frame of a cut waits for the models its cells just spawned,
+/// which decode in the background, in ms.
+const DECODE_MS: f64 = 50.0;
+/// The ticks after a cut in which what comes late is drawn whole as it comes.
+const ARRIVAL_TICKS: u64 = 60;
+
+/// Decides whether the last picture stands for this tick too while its frame is
+/// drawn unseen: the camera cut to where a cell is still to spawn, as the next
+/// tick starts, or, on the display, whose models and textures are on their way.
+/// Shown now, a room would stand empty for a frame.
+fn cut_waits(eng: &Engine, paused: bool) {
+    let Ok(world) = eng.world_ref() else {
+        return;
+    };
+    let tick = world.time().tick;
+    let tick_ms = 1000.0 / f64::from(world.time().rate.max(1));
+    let (cut, arriving) = {
+        let rs = eng.render.borrow_detached();
+        let camera = crate::present::extract::read_resource::<crate::host::wire::record::Camera>(
+            &world,
+            rs.camera.as_ref(),
+        );
+        let cut = (camera.filter(|_| rs.backend.is_some()))
+            .and_then(|c| rs.interp.cut_to_show(tick, c.position));
+        (cut, rs.interp.arriving(tick))
+    };
+    let Some(at) = cut.or(arriving) else {
+        return;
+    };
+    // How long they take is the machine's, which no script's frame shows.
+    let displayed = eng.render.borrow_detached().display.kind.displayed();
+    drop(world);
+    if displayed {
+        // What the workers have done since the tick began: put in place at the
+        // next one, it would miss this frame.
+        let began = rprobe::now_ms();
+        loop {
+            super::assets::retranscode(eng);
+            super::stream::refresh(eng);
+            let decoding = (eng.world_ref())
+                .is_ok_and(|world| crate::world::stream::cells::decoding(eng, &world));
+            // A page decodes them as it asks for them.
+            if cfg!(target_arch = "wasm32")
+                || cut.is_none()
+                || !decoding
+                || rprobe::now_ms() - began >= DECODE_MS
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+    let Ok(world) = eng.world_ref() else {
+        return;
+    };
+    let now = rprobe::now_ms();
+    let (coming, waited) = {
+        let rs = eng.render.borrow();
+        let uploads = || {
+            (rs.backend.as_ref())
+                .and_then(|b| b.textures_awaited(&rs.scene))
+                .is_some_and(|awaited| !awaited.is_empty())
+        };
+        let coming = displayed && (rs.decoded.preparing() || rs.reveal.holding() || uploads());
+        (coming, rs.interp.waited(now))
+    };
+    let more = crate::world::stream::cells::spawning(eng, &world)
+        || coming
+        || (displayed && crate::world::stream::cells::decoding(eng, &world));
+    let ticks = ((CUT_MS / tick_ms) as u64).max(1);
+    let waits = more
+        && !paused
+        && cut.is_some()
+        && (at..at + ticks).contains(&tick)
+        && (!displayed || waited + tick_ms <= CUT_MS);
+    let interp = &mut eng.render.borrow_mut().interp;
+    if waits {
+        interp.cut_waits(at, now);
+    } else {
+        interp.arrives(at, tick, more && tick < at + ARRIVAL_TICKS);
     }
 }
 

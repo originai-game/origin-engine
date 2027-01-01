@@ -5,6 +5,10 @@ use super::*;
 /// The most materials that take a new sampler in one frame.
 const RESAMPLED_PER_FRAME: usize = 32;
 
+/// How much more than one on show a frame drawn unseen uploads: a few are all
+/// the time a camera cut has to bring what it shows.
+const UNSEEN_UPLOADS: u64 = 4;
+
 impl Renderer {
     /// Whether this scene texture's current revision reached the GPU,
     /// rather than its upload being deferred behind the frame budget.
@@ -313,10 +317,19 @@ impl Renderer {
             && !restoring
             && !self.awaiting_display;
         let whole = self.uploads_whole || self.capturing || first;
-        let upload_budget = if whole || !scene.frame.display {
+        // The first picture of a camera cut has nothing before it to stand in
+        // for what it lacks.
+        let shows_cut = scene.frame.camera_cut && !scene.frame.unseen;
+        let upload_budget = if whole || !scene.frame.display || shows_cut {
             0
         } else {
-            UPLOAD_BUDGET.load(std::sync::atomic::Ordering::Relaxed)
+            let budget = UPLOAD_BUDGET.load(std::sync::atomic::Ordering::Relaxed);
+            budget
+                * if scene.frame.unseen {
+                    UNSEEN_UPLOADS
+                } else {
+                    1
+                }
         };
         let mut budget = crate::gpu::upload_budget::UploadBudget::new(upload_budget);
 

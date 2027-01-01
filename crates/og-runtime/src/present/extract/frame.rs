@@ -238,13 +238,15 @@ fn camera(rs: &mut RenderState, b: &Begun) -> View {
     scene.frame.plate = plate;
     scene.frame.plate_over = None;
     scene.frame.camera_cut = false;
+    scene.frame.unseen = rs.interp.display && rs.interp.unseen;
     let (mut origin, mut look_along) = (Vec3::ZERO, None);
     if let Some(c) = camera {
         // Pose and optics blended with the tick before's between ticks.
         let (drawn, cut) = super::interpolate::drawn_camera(&rs.interp, c);
         let c = drawn.as_ref().unwrap_or(c);
         let (position, rot) = super::interpolate::camera_pose(c);
-        scene.frame.camera_cut = cut;
+        scene.frame.camera_cut =
+            (rs.interp.display && rs.interp.draws(scene.frame.tick, position)) || cut;
         scene.frame.camera = super::super::lens::view(c, size.0 as f32 / size.1.max(1) as f32);
         origin = render_origin(position, zero);
         look_along = Some(og_core::facing::camera_forward(rot));

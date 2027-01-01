@@ -468,9 +468,11 @@ pub(super) fn models(
         // the pixels, the old one exactly the others, as an HLOD proxy and
         // its models do; a model and its impostor likewise, the model as
         // a whole. A model fading in, cross-fading with a proxy, posed or
-        // in a crowd switches at once, as a part does after a jump or
-        // while its model fades with its impostor.
+        // in a crowd switches at once, as every model does in a camera cut's
+        // frame, and a part after a jump or while its model fades with its
+        // impostor.
         let fades = look.fx.reveal >= 1.0
+            && !rs.scene.frame.camera_cut
             && crossed.is_none()
             && !posed.contains(&e)
             && !r.crowd

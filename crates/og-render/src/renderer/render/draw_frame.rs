@@ -10,6 +10,10 @@ impl Renderer {
         scene: &RenderScene,
         target: &RenderTarget,
     ) -> Result<FrameStats, RenderError> {
+        if scene.frame.unseen && !matches!(target, RenderTarget::View(_)) {
+            let hidden = self.temporal.persistent.beside(&self.device);
+            return self.render(scene, &RenderTarget::View(&hidden));
+        }
         if let Some(reason) = self.lost() {
             return Err(RenderError::DeviceLost(reason));
         }

@@ -137,6 +137,7 @@ impl RenderScene {
                 frame_dt_s: 0.0,
                 camera: Camera::default(),
                 camera_cut: false,
+                unseen: false,
                 loading: false,
                 awaited: false,
                 probes_wait: false,

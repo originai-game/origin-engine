@@ -1246,7 +1246,7 @@ pub struct RenderSettings {
     /// Draw what moves between the last two ticks: a frame between ticks blends entities, og.Camera and skinned joints from the tick before the last to the last, showing the world up to one tick late. Frames on a tick boundary, screenshots and captures draw the last tick. Presentation only.
     #[og::default(true)]
     pub interpolate: bool,
-    /// An entity or og.Camera that moved further than this between the last two ticks is drawn at the last tick, not blended: a teleport or a respawn this far needs no og.render.snap. 0 never snaps by distance.
+    /// An entity or og.Camera that moved further than this between the last two ticks is drawn at the last tick, not blended: a teleport or a respawn this far needs no og.render.snap. og.Camera's is a cut: what it comes to is drawn whole, without fading in. 0 never snaps by distance.
     #[og::default(10)]
     #[og::min(0)]
     #[og::unit(m)]
