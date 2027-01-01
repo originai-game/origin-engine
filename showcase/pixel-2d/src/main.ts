@@ -12,7 +12,6 @@ import { Sway, VineSway, hangingFacts, startHangings } from "./hangings.ts";
 import { JumpLog, SubmitInput, inputFacts, startInput } from "./input.ts";
 import { Lava, LavaBurns, lavaFacts, startLava } from "./lava.ts";
 import { LevelLog, LevelTiles, levelFacts, startLevel } from "./level.ts";
-import { LoadingDone, startLoading } from "./loading.ts";
 import { Embers, Gather, pickupFacts, startPickups } from "./pickups.ts";
 import { Platforms, Rides, platformFacts, startPlatforms } from "./platforms.ts";
 import { RunnerControl, runnerFacts } from "./runner.ts";
@@ -38,7 +37,6 @@ function start(world: World): void {
   og.runAssets(world, startAudio);
   startCamera(world);
   startUi(world);
-  startLoading(world);
 }
 
 function restart(world: World): void {
@@ -71,7 +69,6 @@ export default og.game({
     PlayFx,
     Soundtrack,
     CameraDirector,
-    LoadingDone,
     ...og.systems.cameras,
     ...og.systems.viewportFit,
   ],

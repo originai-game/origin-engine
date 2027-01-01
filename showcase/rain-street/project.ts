@@ -14,7 +14,7 @@ export default defineProject({
 },
   server: { entry: "server/main.ts", contract: "server/contract.ts" },
   look: ref("base/looks/rain-street"),
-  publish: { loading: "game", probe: "player", out: "dist", gate: "none" },
+  publish: { loading: { color: "#07090d" }, probe: "player", out: "dist", gate: "none" },
   create: {
   "form": "3d",
   "genre": "rpg",

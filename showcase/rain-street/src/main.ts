@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { Case, foundOf } from "./case.ts";
-import { Build, Loading, LoadingDone, built, startLoading } from "./loading.ts";
+import { Build, Loading, built, startLoading } from "./loading.ts";
 import { Doors, Player, Speaking, TalkView, startPlayer } from "./player.ts";
 import { startHour } from "./sky.ts";
 import { Conversation, Faces, Talk, Verdict } from "./talk.ts";
@@ -12,7 +12,7 @@ export default og.game({
   states: screens.states,
   resources: [Loading, Case, Speaking, Talk],
   go: { entity: "detective", move: "move" },
-  systems: [Build, LoadingDone, screens.router, NewGame, ...og.systems.interact, Player, Doors, TalkView, Conversation, Faces, Verdict, ...og.systems.rig],
+  systems: [Build, screens.router, NewGame, ...og.systems.interact, Player, Doors, TalkView, Conversation, Faces, Verdict, ...og.systems.rig],
   commands: screens.commands,
   commandHelp: screens.commandHelp,
   start(world) {

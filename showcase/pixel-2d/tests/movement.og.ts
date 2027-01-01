@@ -18,7 +18,6 @@ test("the runner runs, jumps in coyote time and from a buffered press, dashes, a
       "a runner picks up an ember",
       "a runner shoves a crate",
       "the view follows the runner",
-      "loading is done",
     ],
     commands: timeline([
       [0.05, "show:playing"],
