@@ -18,9 +18,9 @@ struct CompactTile {
   end_tile: u32,
   live_count: u32,
   live_offset: u32,
-  // Distant rain (`shows`). Below 0: kept for the main camera. Above: for
+  // Distant rain (`shows`). -1: kept for the main camera. Above 0: for
   // the views and probes, the finest of which spans a metre at depth 1 with
-  // so many pixels. 0: not that rain.
+  // so many pixels. 0: not that rain. -2: no rain, kept for the main camera.
   rain: f32,
 };
 
@@ -34,11 +34,23 @@ struct CompactTile {
 @group(0) @binding(7) var<uniform> view: ParticleView;  // the main camera's
 
 const TRAIL_POINTS: u32 = 8u;
+// How many pixels long a falling leaf is where none sees it any more.
+const LEAF_FAINT: f32 = 1.25;
+
+// Whether what reaches `reach` from `at` can lie in the view of rows `m`.
+fn in_view(m: mat4x4<f32>, at: vec4<f32>, reach: f32) -> bool {
+  let sides = array(m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1]);
+  for (var i = 0u; i < 4u; i++) {
+    if (dot(sides[i], at) < -reach * length(sides[i].xyz)) { return false; }
+  }
+  return true;
+}
 
 // Whether a particle is drawn: it lives, has a size, and as distant rain is
 // one of the share drawn (`rain_kept`) with a drop that can lie in the view.
 // Each such particle is ten quads, and most are beside or behind the eye.
-// The other eyes look anywhere: theirs are the most any of them draws.
+// The other eyes look anywhere: theirs are the most any of them draws. A
+// falling leaf is drawn where it can lie in the view too, and be made out.
 fn shows(p: Particle, rain: f32) -> bool {
   if (p.pos_age.w >= p.vel_life.w || p.misc.x <= 0.0) { return false; }
   if (rain == 0.0) { return true; }
@@ -46,15 +58,15 @@ fn shows(p: Particle, rain: f32) -> bool {
   let m = transpose(view.view_proj);
   let at = vec4<f32>(p.pos_age.xyz, 1.0);
   let lens = 0.5 * view.screen.y * abs(dot(m[1].xyz, view.cam_up.xyz));
+  if (rain < -1.0) {
+    return p.misc.x * lens > LEAF_FAINT * dot(m[3], at)
+      && in_view(m, at, p.misc.x + 0.1 * length(p.vel_life.xyz));
+  }
   if (!rain_drawn(p, rain_kept(dot(m[3], at), lens, p.misc.x))) { return false; }
   // Its drops' scatter, their streaks and a tick's fall.
   let reach = 1.74 * RAIN_SCATTER + 0.1 * length(p.vel_life.xyz);
   if (distance(p.pos_age.xyz, view.cam_pos.xyz) > RAIN_FAR + reach) { return false; }
-  let sides = array(m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1]);
-  for (var i = 0u; i < 4u; i++) {
-    if (dot(sides[i], at) < -reach * length(sides[i].xyz)) { return false; }
-  }
-  return true;
+  return in_view(m, at, reach);
 }
 
 var<workgroup> wg_prefix: array<u32, 64>;

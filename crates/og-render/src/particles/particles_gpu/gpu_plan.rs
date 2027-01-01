@@ -62,8 +62,8 @@ pub(super) struct CompactPlanner<'a> {
 impl CompactPlanner<'_> {
     /// Plans compaction for one GPU system (and optionally its paired trail
     /// when `e.trail.is_some_and(|t| t.head)`), returning `(head, trail)`.
-    /// `drops`: the quads a particle draws; `rain`: who sees it as distant
-    /// rain (particles_compact.wgsl `CompactTile`).
+    /// `drops`: the quads a particle draws; `rain`: who sees it, as distant
+    /// rain or not (particles_compact.wgsl `CompactTile`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn plan(
         &mut self,
@@ -157,6 +157,7 @@ impl CompactPlanner<'_> {
             },
             pool_fallback,
             eyes: None,
+            seen: rain < -1.0,
         };
         let trail = pair_trail.then_some(CompactDraw {
             particles_offset: head.particles_offset,
@@ -165,6 +166,7 @@ impl CompactPlanner<'_> {
             index_count: 0,
             pool_fallback,
             eyes: None,
+            seen: rain < -1.0,
         });
         (head, trail)
     }
@@ -740,6 +742,13 @@ pub(super) fn plan_gpu_system(
         let can_compact = cx.indirect && (actual_kind != DrawKind::Mesh || cx.mesh_index_count > 0);
         let far = og_render_data::PrecipitationLayer::DistantRain;
         let rain = e.precipitation == far;
+        // Thousands of leaves fall all round the eye, each a mesh.
+        let leaves = e.blade > 0.0 && e.space == SimulationSpace::World;
+        let seen = match (rain, leaves) {
+            (true, _) => -1.0,
+            (_, true) => -2.0,
+            _ => 0.0,
+        };
         let (head_source, trail_source) = if can_compact {
             let mut planner = CompactPlanner {
                 tiles: &mut pool.compact_tiles_cpu,
@@ -754,7 +763,7 @@ pub(super) fn plan_gpu_system(
                 &slots,
                 actual_kind,
                 cx.mesh_index_count,
-                (0..drops, if rain { -1.0 } else { 0.0 }),
+                (0..drops, seen),
                 pair_trail,
             );
             if rain && let Some(lens) = finest_eye(cx.scene) {
@@ -766,7 +775,7 @@ pub(super) fn plan_gpu_system(
             }
             work.compact_particle_slots = planner.particle_slots;
             work.compact_trail_slots = planner.trail_slots;
-            if rain {
+            if seen < 0.0 {
                 // Its indirect draw counts what is in view.
                 counted = None;
             }

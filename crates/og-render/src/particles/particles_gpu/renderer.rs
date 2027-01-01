@@ -1187,6 +1187,9 @@ impl ParticleRenderer {
                     }
                     continue;
                 }
+                VertexSource::Compact(c) if c.seen && part == ParticlePart::All => {
+                    VertexSource::Pool(c.pool_fallback)
+                }
                 source => source,
             };
             if let VertexSource::Compact(c) = source {

@@ -269,6 +269,9 @@ struct CompactDraw {
     /// Distant rain as the views and probes draw it, one quad a particle:
     /// where its own particles and draw arguments start.
     eyes: Option<(u64, u64)>,
+    /// Compacted to what the main camera sees: the views and probes draw the
+    /// raw slots.
+    seen: bool,
 }
 
 /// Where a [`FrameSystem`]'s vertex data comes from when drawing.
