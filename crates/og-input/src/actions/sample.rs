@@ -435,21 +435,26 @@ impl ActionMap {
                 return;
             }
         }
-        let p = r.pointers;
-        let touch_mask = if r.surface.is_coarse() { !0 } else { !1 };
-        if p.pressed & touch_mask != 0 {
-            self.device = Device::Touch;
-            return;
-        }
-        let keys = (0..4).any(|w| r.input.word(KeySet::Pressed, w) != 0);
-        let mouse = !r.surface.is_coarse()
-            && (r.input.buttons_pressed != 0
-                || r.input.wheel != Vec2::ZERO
-                || p.movement != Vec2::ZERO);
-        if keys || mouse {
-            self.device = Device::KeyboardMouse;
+        let used = self.ui_device.take();
+        if let Some(device) = used.or_else(|| device_used(r.input, r.pointers, r.surface)) {
+            self.device = device;
         }
     }
+}
+
+/// What the player used this tick, of a touch screen and a keyboard with its
+/// mouse.
+pub fn device_used(input: &Input, pointers: &Pointers, surface: InputSurface) -> Option<Device> {
+    let touch_mask = if surface.is_coarse() { !0 } else { !1 };
+    if pointers.pressed & touch_mask != 0 {
+        return Some(Device::Touch);
+    }
+    let keys = (0..4).any(|w| input.word(KeySet::Pressed, w) != 0);
+    let mouse = !surface.is_coarse()
+        && (input.buttons_pressed != 0
+            || input.wheel != Vec2::ZERO
+            || pointers.movement != Vec2::ZERO);
+    (keys || mouse).then_some(Device::KeyboardMouse)
 }
 
 /// Decomposes a bound control into the held atoms tracked for cross-map
