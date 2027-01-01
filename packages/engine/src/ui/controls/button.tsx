@@ -1,4 +1,4 @@
-import { Icon, Show, Text, View, createSignal, usePart, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, createSignal, useDrives, usePart, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { StateFrames, useLit } from "./plate";
 
@@ -85,6 +85,7 @@ export interface ButtonProps extends ButtonOptions, HostProps {
  */
 export function Button(props: ButtonProps): UiChild {
   const look = usePart("button", () => props.part);
+  useDrives(() => (props.onPress ? props.action : undefined));
   const states = useLit(props);
   const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} shrink-0 ${look().piece("icon")}`;
   const liveHold = createSignal(0);

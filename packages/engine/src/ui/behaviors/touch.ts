@@ -1,5 +1,5 @@
 import { RendererContext } from "../rt.ts";
-import { useContext } from "../signals.ts";
+import { type Accessor, createContext, createRenderEffect, onCleanup, useContext } from "../signals.ts";
 import type { UiNode } from "../types.ts";
 import { definePrimitive } from "./primitive.ts";
 
@@ -19,6 +19,25 @@ export interface TouchOptions {
   aim?: string | undefined;
 }
 
+/** Whether the touch controls made here are a `Hud`'s own, which it does not count as the game's. */
+export const HudThumbContext = createContext(false);
+
+/** Says that a finger drives `action` on the control made here, so a `Hud` gives it no button of its own. */
+export function useDrives(action: () => string | undefined): void {
+  const renderer = useContext(RendererContext)!;
+  if (useContext(HudThumbContext)) return;
+  createRenderEffect(() => {
+    const name = action();
+    if (name) onCleanup(renderer.touches(name));
+  });
+}
+
+/** The actions a control of the game's own drives on touch now. */
+export function useTouched(): (action: string) => boolean {
+  const touched: Accessor<ReadonlyMap<string, number>> = useContext(RendererContext)!.touched;
+  return (action) => touched().has(action);
+}
+
 /**
  * A retained input zone driven by real touch or semantic held input.
  * `vector` takes normalized stick/pad deflection or a button's aim before
@@ -34,6 +53,10 @@ export const TouchPrimitive = definePrimitive({
   api: (ctx) => {
     const renderer = useContext(RendererContext)!;
     let node: UiNode | undefined;
+    useDrives(() => {
+      const o = ctx.options();
+      return o.kind === "button" && !o.disabled ? o.action : undefined;
+    });
     const drive = (value: { x: number; y: number } | null) => {
       if (node && (!ctx.options().disabled || value === null)) renderer.control(node.id, value);
     };

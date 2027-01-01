@@ -1,5 +1,5 @@
 import type { TextSpan } from "@origingame/engine";
-import { For, Show, Text, View, useViewport, usePart, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { For, Show, Text, View, useDrives, useViewport, usePart, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { Pressable } from "./pressable";
 import { RichText } from "./rich-text";
@@ -77,8 +77,9 @@ export function ChoiceList(props: ChoiceListProps): UiChild {
           </View>
         </Show>
         <For each={rows()} key={(c) => String(c.index)}>
-          {(c, at) => (
-            <Pressable
+          {(c, at) => {
+            useDrives(() => props.actions?.[at()]);
+            return <Pressable
               id={`choice-${c().index}`}
               label={c().text}
               description={c().enabled === false ? c().reason : undefined}
@@ -104,8 +105,8 @@ export function ChoiceList(props: ChoiceListProps): UiChild {
                   <Text class={`text-start ${look().piece("reason")}`}>{c().reason}</Text>
                 </Show>
               </View>
-            </Pressable>
-          )}
+            </Pressable>;
+          }}
         </For>
       </View>
     </Show>

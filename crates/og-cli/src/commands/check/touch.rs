@@ -140,11 +140,13 @@ type Sources<'a> = [(&'a Path, Semantic<'a>)];
 #[derive(Default)]
 struct Declared {
     names: BTreeSet<String>,
+    /// The axes among them, which no button drives.
+    axes: BTreeSet<String>,
     makers: Vec<Maker>,
 }
 
 impl Declared {
-    fn of(sources: &Sources<'_>) -> BTreeSet<String> {
+    fn of(sources: &Sources<'_>) -> Declared {
         let mut out = Declared::default();
         out.calls(sources, 1, Some("name"), |_, call, _| {
             call.callee
@@ -176,7 +178,7 @@ impl Declared {
             });
             next += 1;
         }
-        out.names
+        out
     }
 
     /// Reads argument `arg` of every call that `is` one of a maker.
@@ -229,6 +231,9 @@ impl Declared {
                     && needs_a_thumb(call, sem)
                 {
                     self.names.insert(name.to_owned());
+                    if an_axis(call, sem) {
+                        self.axes.insert(name.to_owned());
+                    }
                 }
             }
             _ => {}
@@ -236,11 +241,30 @@ impl Declared {
     }
 }
 
+/// Whether `call` declares an axis, by a `kind` it says itself or passes on.
+fn an_axis<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
+    let axis = |e: &'a Expression<'a>| {
+        resolve(e, sem)
+            .and_then(literal)
+            .is_some_and(|(_, kind)| matches!(kind, "axis" | "axis2"))
+    };
+    call.arguments
+        .iter()
+        .filter_map(Argument::as_expression)
+        .any(|a| match resolve(a, sem) {
+            Some(Expression::ObjectExpression(o)) => property(o, "kind").is_some_and(axis),
+            Some(_) => axis(a),
+            None => false,
+        })
+}
+
 #[derive(Default)]
 struct Driven {
     names: BTreeSet<String>,
     /// A touch control's action is made at run time, so none can be called missing.
     open: bool,
+    /// A `Hud` left to itself puts the buttons under the thumb.
+    buttons: bool,
 }
 
 impl Driven {
@@ -275,6 +299,11 @@ impl Driven {
                     if !module.starts_with("@origingame/engine/ui") || SHOWS.contains(&control) {
                         continue;
                     }
+                    // A spread may hold the `actions` as well as not.
+                    self.buttons |= control == "Hud"
+                        && !tag.attributes.iter().any(|a| {
+                            matches!(a, JSXAttributeItem::Attribute(a) if a.is_identifier("actions"))
+                        });
                     for a in &tag.attributes {
                         let JSXAttributeItem::Attribute(a) = a else {
                             continue;
@@ -332,7 +361,11 @@ pub(super) fn unreached(files: &[(PathBuf, String)]) -> Option<serde_json::Value
         return None;
     }
     let declared = Declared::of(&sources);
-    let missing: Vec<_> = declared.difference(&driven.names).collect();
+    let missing: Vec<_> = declared
+        .names
+        .difference(&driven.names)
+        .filter(|&name| !driven.buttons || declared.axes.contains(name))
+        .collect();
     if missing.is_empty() {
         return None;
     }
@@ -346,6 +379,6 @@ pub(super) fn unreached(files: &[(PathBuf, String)]) -> Option<serde_json::Value
         "code": "touch-action",
         "actions": missing,
         "message": format!("no touch control drives {names}, and the game is made for phones"),
-        "fix": "add it to the `actions` of `Hud`, or give it a `TouchButton`",
+        "fix": "a button: leave `actions` out of `Hud`, which then finds it, or add it there, or give it a `TouchButton`; an axis: `move` or `look` of `Hud`, or a `VirtualJoystick`",
     }))
 }

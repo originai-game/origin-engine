@@ -71,7 +71,7 @@ export const HOST_PROPS: ReadonlySet<string> = new Set([
   "anchorMatchWidth", "anchorConstrainSize", "anchorSafeArea",
   "flyTo", "flyTime", "flyDelay", "flyArc",
   "lift", "occlusion", "worldSize", "worldNormal", "declutter", "priority",
-  "clamp", "clampMargin", "edgeRotate", "scaleAt", "scaleMin", "scaleMax", "maxDistance", "lod",
+  "shrinkTo", "clamp", "clampMargin", "edgeRotate", "scaleAt", "scaleMin", "scaleMax", "maxDistance", "lod",
   // Accessibility (`a11y.rs`)
   "role", "label", "description", "valueText", "checked", "pressed", "selected",
   "expanded", "busy", "invalid", "required", "hidden", "current", "level", "live",
@@ -188,6 +188,19 @@ export class Renderer {
   readonly locale = createSignal("");
   /** The world's skin (`setSkin`); null is the engine's plain look. */
   readonly skin = createSignal<Skin | null>(null);
+  /** The actions a control of the game's own drives on touch, by how many do: `Hud` leaves them to it. */
+  readonly touched = createSignal<ReadonlyMap<string, number>>(new Map());
+  /** A control drives `action` on touch until the answer is called. */
+  touches(action: string): () => void {
+    const count = (by: number) => this.touched.update((was) => {
+      const now = new Map(was), n = (now.get(action) ?? 0) + by;
+      if (n > 0) now.set(action, n);
+      else now.delete(action);
+      return now;
+    });
+    count(1);
+    return () => count(-1);
+  }
   /** Current UI viewport, updated only when wire bytes change. */
   readonly viewport = createSignal<Viewport | null>(null, { equals: false });
 
