@@ -1286,7 +1286,12 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     // A detached clump no longer forms a continuous surface. It does
     // not inject its entire liquid volume as air when entering the pool.
     let air = clamp(abs(p.position.w) - 1.0, 0.0, 1.0);
-    let foam = max(pinch, air);
+    // As the sheet turns down from the brink, carry its clear core on
+    // the strand kernel too. Otherwise the last overlapping spheres end
+    // in a rounded cap. This changes coverage, not entrained air or spray.
+    let fall = max(0.0, -p.v.y) / max(length(p.v.xyz), 1e-6);
+    let sheet = select(0.0, smoothstep(0.0, 1.0, fall), jet);
+    let foam = max(max(pinch, air), sheet);
     let phase = hash(head[SEED], i, 7u);
     let reach = 1.2 * word(H) * clamp(spacing, 0.6, limit) * mix(1.0, 0.28 + 0.44 * phase, pinch);
     // In a steady jet two parcels emitted Δt apart separate by v Δt.
