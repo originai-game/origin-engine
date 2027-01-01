@@ -287,6 +287,68 @@ fn a_village_on_a_slope_is_one_walk_into_every_building() {
     assert_eq!(buildings.len(), 12, "{buildings:?}");
 }
 
+/// A dungeon is one walk from the land to every chamber, the lair's by its
+/// door alone: that is shut and no use opens it, and the key lies this side.
+#[test]
+fn a_dungeon_s_lair_is_behind_a_locked_door_and_its_key_before_it() {
+    let root = crate::temp::TempDir::new("places-dungeon");
+    crate::init_project(&root);
+    cook(&root, "{use:'dungeon',seed:3,plan:{count:4}}").unwrap_or_else(|e| panic!("{e}"));
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let bytes = bundle.read("base/inn#nav").unwrap();
+    let (meta, tiles) = bundle.navmesh("base/inn#nav", &bytes).unwrap();
+    let links = bundle.navmesh_links("base/inn#nav", &bytes).unwrap();
+    let [(door, link)] = &links[..] else {
+        panic!("{} doors", links.len());
+    };
+    assert!(!link.open, "the lair's door stands open");
+    let shut = NavMesh::from_tiles(meta, tiles)
+        .unwrap()
+        .with_links(links.clone());
+    let mut open = shut.clone();
+    assert!(open.set_link_open(*door, true));
+
+    let bytes = bundle.read("base/inn#spots").unwrap();
+    let spots = bundle.table("base/inn#spots", &bytes).unwrap();
+    let position = og_core::Layout::of(&spots.schema)
+        .range(spots.schema.field_index("position").unwrap())
+        .start;
+    let places: std::collections::BTreeMap<&str, Vec3> = (spots.rows.iter())
+        .map(|r| {
+            let axis = |k: usize| {
+                let i = position + 4 * k;
+                f32::from_le_bytes(r.bytes[i..i + 4].try_into().unwrap())
+            };
+            (r.id.as_str(), Vec3::new(axis(0), axis(1), axis(2)))
+        })
+        .collect();
+    let walks = |mesh: &NavMesh, to: &str| {
+        mesh.find_path(places["start"], places[to], Vec3::new(0.7, 0.5, 0.7))
+            .is_some_and(|p| p.complete)
+    };
+    let rooms = || places.keys().filter(|id| id.starts_with("room-"));
+    assert_eq!(rooms().count(), 4);
+    for id in rooms() {
+        assert!(walks(&open, id), "no way to {id}");
+    }
+    let behind: Vec<_> = rooms().filter(|id| !walks(&shut, id)).collect();
+    assert_eq!(behind.len(), 1, "behind the locked door: {behind:?}");
+    assert!(walks(&shut, "key"), "the key lies behind its own door");
+
+    let scene = bundle.load_scene("base/inn").unwrap();
+    let leaf = (scene.entities.iter())
+        .position(|e| e.name.ends_with("/door"))
+        .expect("a door");
+    let usable = (scene.components.iter())
+        .find(|c| c.name == "og.Interactable")
+        .expect("a door one uses");
+    let disabled = og_core::Layout::of(&usable.schema)
+        .range(usable.schema.field_index("disabled").expect("locked"))
+        .start;
+    let bytes = usable.get(leaf).expect("the door is used");
+    assert_eq!(bytes[disabled], 1, "its door opens without the key");
+}
+
 /// The buildings of the place cooked at `root`, each with a way in from
 /// where one starts by its own front door alone.
 fn walked(root: &std::path::Path) -> Vec<String> {

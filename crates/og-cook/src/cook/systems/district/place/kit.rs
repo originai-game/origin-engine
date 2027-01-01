@@ -243,6 +243,13 @@ static SPECS: &[Spec] = &[
         false,
         r#"{"kind":"sconce","size":{"x":0.14,"y":0.34,"z":0.17}}"#,
     ),
+    // What alone lights a room under the ground, a forearm off its wall.
+    spec(
+        "torch",
+        1,
+        false,
+        r#"{"kind":"sconce","size":{"x":0.24,"y":0.5,"z":0.42}}"#,
+    ),
     spec(
         "rug",
         1,

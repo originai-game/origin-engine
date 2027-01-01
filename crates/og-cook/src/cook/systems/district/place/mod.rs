@@ -15,12 +15,16 @@
 //! models the author put in the furniture's place ([`navmesh::Reach`]).
 
 mod dress;
+mod dungeon;
+mod gear;
+mod hewn;
 mod kit;
 mod outhouse;
 mod settlement;
 mod spawns;
 mod town;
 mod uses;
+mod vault;
 pub(super) mod village;
 
 use super::buildings::{Raiser, collision_glb, leaves, model_glb, swing};
@@ -687,11 +691,14 @@ fn known(d: &PlaceInput) -> Result<(), String> {
 /// Builds all but a village.
 pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result<Output, String> {
     known(d)?;
+    if d.r#use == Use::Dungeon {
+        return hewn::build(rel, d, materials);
+    }
     let Some((usual, ..)) = uses::usual(d.r#use) else {
         return town::build(rel, d, materials);
     };
     if d.plan.is_some() {
-        return Err("plan: only a street or a village has one".into());
+        return Err("plan: only a street, a village or a dungeon has one".into());
     }
     let one = Building {
         r#use: d.r#use,
@@ -750,7 +757,7 @@ fn entity_of(
     }
     // What lights a room casts shadows; a flame by a wall or on a table lights
     // what is round it, and the mantel under one shuts nothing off.
-    let wide = thing.solid || matches!(thing.name, "chandelier" | "pendant");
+    let wide = thing.solid || matches!(thing.name, "chandelier" | "pendant" | "torch");
     for (n, l) in crate::cook::model_text::prop_lights(made)
         .iter()
         .enumerate()
@@ -761,7 +768,12 @@ fn entity_of(
                 "og.Transform": {"position": l.position.to_array()},
                 "og.PointLight": {
                     "color": l.color.to_array(), "intensity": l.intensity * LIT,
-                    "distance": if wide { l.range * LIT.sqrt() } else { l.range },
+                    // A torch has a chamber to itself, and lights its middle.
+                    "distance": match thing.name {
+                        "torch" => 1.6 * l.range * LIT.sqrt(),
+                        _ if wide => l.range * LIT.sqrt(),
+                        _ => l.range,
+                    },
                     "radius": 0.04, "castShadow": wide,
                 },
             },
