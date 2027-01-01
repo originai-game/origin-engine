@@ -51,8 +51,16 @@ use std::sync::OnceLock;
 /// then graded into that terrain and its yards levelled, and the place is put
 /// where the terrain is. `start` is where its first lane comes in, a `spawn`
 /// where that goes out.
+///
+/// A `dungeon` is chambers of stone 6 m under the land with passages between
+/// them (`plan.count` chambers, 9 when nothing is said), and stairs down into
+/// the first. One way leads to the last, the lair, whose door is locked: an
+/// og.Door whose og.Interactable is `disabled`, which the game enables once
+/// the key is found. Its spots are `start` on the land by the stairs, a `room`
+/// and a `spawn` for each chamber with what it is for as `role`, and `key`,
+/// where the key belongs: always this side of the locked door.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, street, high street, row of houses, level, playable scene, enterable building, village, hamlet, settlement, farmstead, village green"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, street, high street, row of houses, level, playable scene, enterable building, village, hamlet, settlement, farmstead, village green, dungeon, crypt, catacombs, underground"))]
 #[serde(deny_unknown_fields)]
 pub struct PlaceInput {
     /// Another seed is another of the same: other rooms, other furniture.
@@ -102,7 +110,7 @@ pub struct PlaceInput {
     pub plan: Option<Plan>,
 }
 
-/// The ground of a street or a village; what is left out is filled in.
+/// The ground of a street, a village or a dungeon; what is left out is filled in.
 #[derive(Default, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
@@ -119,7 +127,8 @@ pub struct Plan {
     /// omitted, 10 m by that lane's middle.
     #[schemars(extend("x-og-unit" = "m"))]
     pub green: Option<[f64; 3]>,
-    /// How many buildings a village has; omitted, 12.
+    /// How many buildings a village has, omitted 12; or chambers a dungeon,
+    /// 3 to 24, omitted 9.
     #[schemars(range(min = 1, max = 64))]
     pub count: Option<u32>,
     /// The terrain a village lies on, as a district's; omitted, its own.
@@ -152,7 +161,7 @@ pub struct Plan {
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct Building {
-    /// Any but `street` and `village`.
+    /// Any but `street`, `village` and `dungeon`.
     pub r#use: Use,
     /// Its share of the places each kind has not taken once; omitted, 1. 0: it
     /// stands once.
@@ -182,6 +191,7 @@ pub enum Use {
     Shop,
     Street,
     Village,
+    Dungeon,
 }
 
 /// How furniture is made, as og.procgen.prop's PropMake.

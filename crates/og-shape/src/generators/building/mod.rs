@@ -371,6 +371,21 @@ pub struct Leaf {
 }
 
 impl Leaf {
+    /// A leaf `size` wide, high and thick made as `make` and drawn in `form`,
+    /// its hinge's foot at `position`.
+    pub fn new(make: &LeafMake, size: DVec3, form: Form, position: DVec3, yaw: f64) -> Leaf {
+        let (mesh, iron) = leaf::leaf(make, size, form);
+        Leaf {
+            position,
+            yaw,
+            width: size.x,
+            height: size.y,
+            thickness: size.z,
+            mesh,
+            iron,
+        }
+    }
+
     fn of(s: trim::LeafShape, yaw: f64) -> Leaf {
         Leaf {
             position: s.hinge,

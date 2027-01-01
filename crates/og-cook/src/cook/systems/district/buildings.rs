@@ -680,34 +680,14 @@ impl<'a> Raiser<'a> {
         // names itself as the door's `mesh`), used through og.Interactable,
         // its box kinematic.
         for (j, (d, l)) in leaves(made).into_iter().enumerate() {
-            let mut parts: Acc = BTreeMap::new();
-            for (label, mesh) in [("leaf", &l.mesh), ("iron", &l.iron)] {
-                if !mesh.indices.is_empty() {
-                    let look = self.library.draw(label, desc.seed, whose)?;
-                    add_mesh(&mut parts, &look, mesh, glam::DVec3::ZERO);
-                }
-            }
-            let model = self.leaf_model(&parts, depth)?;
-            self.link += 1;
-            let p = l.position - origin;
-            children.push(json!({
-                "name": format!("{name}/door-{j}"),
-                "model": {"$ogRef": model},
-                "components": {
-                    "og.Transform": {
-                        "position": p.as_vec3().to_array(),
-                        "quaternion": DQuat::from_rotation_y(l.yaw).as_quat().to_array(),
-                    },
-                    "og.RigidBody": {"kind": "kinematic"},
-                    "og.Collider": {
-                        "shape": "box",
-                        "size": [l.width, l.height, l.thickness],
-                        "offset": [l.width / 2.0, l.height / 2.0, 0.0],
-                    },
-                    "og.Interactable": {},
-                    "og.Door": {"link": self.link, "swing": swing(d)},
-                },
-            }));
+            let door = format!("{name}/door-{j}");
+            children.push(self.door(
+                &door,
+                l,
+                swing(d),
+                (desc.seed, whose),
+                l.position - origin,
+            )?);
         }
         let entity = json!({
             "name": name,
@@ -718,6 +698,45 @@ impl<'a> Raiser<'a> {
             "children": children,
         });
         Ok((entity, top))
+    }
+
+    /// The leaf `l` as og.Door `name`, its hinge's foot at `at`, which turns
+    /// `swing` as it opens and has the next link.
+    pub(super) fn door(
+        &mut self,
+        name: &str,
+        l: &b::Leaf,
+        swing: f64,
+        (seed, whose): (u64, &str),
+        at: glam::DVec3,
+    ) -> Result<serde_json::Value, String> {
+        let mut parts: Acc = BTreeMap::new();
+        for (label, mesh) in [("leaf", &l.mesh), ("iron", &l.iron)] {
+            if !mesh.indices.is_empty() {
+                let look = self.library.draw(label, seed, whose)?;
+                add_mesh(&mut parts, &look, mesh, glam::DVec3::ZERO);
+            }
+        }
+        let model = self.leaf_model(&parts, self.rel.matches('/').count())?;
+        self.link += 1;
+        Ok(json!({
+            "name": name,
+            "model": {"$ogRef": model},
+            "components": {
+                "og.Transform": {
+                    "position": at.as_vec3().to_array(),
+                    "quaternion": DQuat::from_rotation_y(l.yaw).as_quat().to_array(),
+                },
+                "og.RigidBody": {"kind": "kinematic"},
+                "og.Collider": {
+                    "shape": "box",
+                    "size": [l.width, l.height, l.thickness],
+                    "offset": [l.width / 2.0, l.height / 2.0, 0.0],
+                },
+                "og.Interactable": {},
+                "og.Door": {"link": self.link, "swing": swing},
+            },
+        }))
     }
 
     /// The model of a leaf's drawn parts: leaves alike (the same meshes in
