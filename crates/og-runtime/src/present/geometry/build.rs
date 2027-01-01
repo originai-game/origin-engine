@@ -145,9 +145,13 @@ pub fn og_render_update_geometry(
     let mesh_data = mesh_of_desc(&d)?;
     drop(d);
     {
-        let rs = eng.render.borrow();
+        let rs = eng.render.try_borrow_inputs().expect("render state");
+        let meshes = TickMeshes {
+            scene: rs.submitted_frame().map_or(&rs.scene, |f| f.scene),
+            next: &rs.deferred_meshes,
+        };
         let mesh = (rs.geometries.get(index))
-            .and_then(|m| rs.scene.mesh(*m))
+            .and_then(|m| meshes.mesh(*m))
             .ok_or_else(|| format!("geometry {geometry} is not alive"))?;
         if !rs.geo.dynamic.contains(&index) {
             return Err(format!(
@@ -162,19 +166,27 @@ pub fn og_render_update_geometry(
 }
 
 /// Gives geometry `index`, a dynamic one, another mesh: drawn, and its
-/// physics mesh.
+/// physics mesh. A frame being drawn keeps the one it has, and the next one
+/// takes this (`RenderState::deferred_meshes`).
 pub(crate) fn rewrite(
     eng: &Engine,
     index: usize,
     mesh_data: og_render::MeshData,
 ) -> Result<(), String> {
     let physics = {
-        let mut rs = eng.render.borrow_mut();
+        let mut rs = eng.render.try_borrow_inputs().expect("render state");
         let handle = rs.geometries[index];
         let physics = rs.geo.physics.contains(&index) && !mesh_data.indices.is_empty();
         let for_physics = physics.then(|| super::modules::mesh_of(&mesh_data));
-        rs.scene.set_mesh(handle, mesh_data);
+        if rs.submitted_frame().is_some() {
+            rs.deferred_meshes
+                .insert(handle.index(), (handle, mesh_data));
+        } else {
+            rs.scene.set_mesh(handle, mesh_data);
+        }
+        // Several meshes that waited for one frame share a revision.
         rs.geo.bvh.remove(&handle.index());
+        rs.geo.bounds.remove(&handle.index());
         for_physics
     };
     if let Some(m) = physics {

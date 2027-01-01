@@ -467,6 +467,10 @@ pub(crate) struct RenderState {
     /// Public slots issued this tick. Only the worker's scene can allocate
     /// the corresponding renderer handles, in creation order on return.
     pub deferred_materials: Vec<(usize, og_render::StandardMaterial)>,
+    /// Dynamic geometries' new meshes for the next frame, by mesh index:
+    /// what a tick wrote while the renderer drew the last one. A tick reads
+    /// them through [`TickMeshes`].
+    pub deferred_meshes: BTreeMap<usize, (MeshHandle, og_render::MeshData)>,
     /// Text-entry update deferred while a pipelined frame was in flight.
     pub deferred_text_entry: Option<(Value, Option<String>)>,
     /// Cursor shape update deferred while a pipelined frame was in flight.
@@ -672,6 +676,29 @@ pub(crate) fn inputs<'a>(
     submitted.expect("frame inputs").scene
 }
 
+/// The meshes as a tick reads them: the scene's ([`inputs`]) under those
+/// written since the renderer took it ([`RenderState::deferred_meshes`]), so
+/// what a tick finds does not depend on whether a frame is being drawn.
+#[derive(Clone, Copy)]
+pub(crate) struct TickMeshes<'a> {
+    pub scene: &'a RenderScene,
+    pub next: &'a BTreeMap<usize, (MeshHandle, og_render::MeshData)>,
+}
+
+impl<'a> TickMeshes<'a> {
+    pub(crate) fn mesh(&self, handle: MeshHandle) -> Option<&'a og_render::MeshData> {
+        match self.next.get(&handle.index()) {
+            Some((h, mesh)) => (*h == handle).then_some(mesh),
+            None => self.scene.mesh(handle),
+        }
+    }
+
+    /// The mesh's revision, a waiting one's as the scene will count it.
+    pub(crate) fn revision(&self, index: usize) -> u64 {
+        self.scene.mesh_revision(index) + u64::from(self.next.contains_key(&index))
+    }
+}
+
 impl RenderState {
     /// Only read-only inputs are available until the renderer returns.
     /// Backends that cannot share them fall back to a normal borrow.
@@ -798,6 +825,7 @@ impl RenderState {
             last_error: None,
             deferred_params: Vec::new(),
             deferred_materials: Vec::new(),
+            deferred_meshes: BTreeMap::new(),
             deferred_text_entry: None,
             deferred_cursor: None,
         }
@@ -932,6 +960,10 @@ impl RenderState {
                         self.scene.set_post_param(h, &name, &value)
                     }
                 };
+                debug_assert!(applied);
+            }
+            for (handle, mesh) in std::mem::take(&mut self.deferred_meshes).into_values() {
+                let applied = self.scene.set_mesh(handle, mesh);
                 debug_assert!(applied);
             }
         }
@@ -1440,6 +1472,95 @@ mod tests {
             assert!(rs.deferred_params.is_empty());
         }
         assert_eq!(joins.load(Ordering::SeqCst), 1);
+        drop(eng);
+        crate::og_engine_destroy(id);
+    }
+
+    /// A geometry rewritten while a frame is drawn: that frame keeps the mesh
+    /// it was given, a tick reads the new one, and the next frame takes it.
+    #[test]
+    fn a_rewritten_geometry_leaves_the_frame_in_flight_and_is_read_at_once() {
+        use crate::present::geometry::{Sightline, mesh_bounds};
+        use og_api::wire::{self, BufferGeometryDesc};
+        // A square across the z axis, its middle `x` aside.
+        let square = |x: f32, dynamic| {
+            wire::encode_value(&BufferGeometryDesc {
+                positions: vec![
+                    x - 1.,
+                    -1.,
+                    -5.,
+                    x + 1.,
+                    -1.,
+                    -5.,
+                    x + 1.,
+                    1.,
+                    -5.,
+                    x - 1.,
+                    1.,
+                    -5.,
+                ],
+                indices: Some(vec![0, 1, 2, 0, 2, 3]),
+                dynamic,
+                ..Default::default()
+            })
+        };
+        crate::og_host_begin_bundle();
+        let empty = crate::wire::encode_value(&crate::wire::WireValue::from(serde_json::json!({})));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&empty)), &empty).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        let cell = &eng.render;
+        let joins = Arc::new(AtomicUsize::new(0));
+        cell.borrow_mut().backend = Some(Box::new(MockPipelinedBackend::new(
+            joins.clone(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )));
+        let made = |dynamic| {
+            crate::og_render_buffer_geometry(id, Some(square(100., dynamic))).unwrap() as f64
+        };
+        let (moving, fixed) = (made(true), made(false));
+        let index = crate::world::assets::index_of(moving).unwrap();
+        let mesh = cell.borrow().geometries[index];
+        // Where a tick finds the square, and whether it stands in a sight
+        // down the axis.
+        let found = || {
+            let rs = &mut *cell.try_borrow_inputs().unwrap();
+            let meshes = TickMeshes {
+                scene: inputs(&rs.scene, &rs.backend, &rs.pending_frame),
+                next: &rs.deferred_meshes,
+            };
+            let sight = Sightline::new(Vec3::ZERO, Vec3::NEG_Z * 10.).unwrap();
+            let hit = sight.hits(&mut rs.geo, meshes, mesh, Mat4::IDENTITY);
+            (meshes.mesh(mesh).unwrap().vertices[0].position[0], hit)
+        };
+        let update = |to, x| crate::og_render_update_geometry(id, to, Some(square(x, true)));
+        let drawn = |scene: &RenderScene| scene.mesh(mesh).unwrap().vertices[0].position[0];
+        assert_eq!(found(), (99., false));
+        // More than one tick may write it beside one frame.
+        dispatch_in_flight(cell, 10);
+        for (x, hit) in [(0., true), (50., false), (0.5, true)] {
+            update(moving, x).unwrap();
+            assert_eq!(found(), (x - 1., hit));
+        }
+        assert!(update(fixed, 0.).unwrap_err().contains("is static"));
+        assert!(update(fixed + 1., 0.).unwrap_err().contains("is not alive"));
+        assert_eq!(
+            drawn(cell.borrow_detached().submitted_frame().unwrap().scene),
+            99.
+        );
+        assert_eq!(joins.load(Ordering::SeqCst), 0);
+        {
+            let rs = &mut *cell.borrow_mut();
+            assert_eq!(drawn(&rs.scene), -0.5);
+            assert!(rs.deferred_meshes.is_empty());
+            assert_eq!(mesh_bounds(rs, mesh).unwrap().0.x, -0.5);
+        }
+        assert_eq!(joins.load(Ordering::SeqCst), 1);
+        // With no frame being drawn it goes straight to the scene.
+        update(moving, 3.).unwrap();
+        assert_eq!(drawn(&cell.borrow().scene), 2.);
+        assert_eq!(found(), (2., false));
         drop(eng);
         crate::og_engine_destroy(id);
     }

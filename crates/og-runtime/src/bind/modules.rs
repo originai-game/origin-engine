@@ -351,10 +351,15 @@ fn end_ui(
             fx,
             backend,
             pending_frame,
+            deferred_meshes,
             ..
         } = rs
     {
         let scene = crate::present::extract::inputs(scene, backend, pending_frame);
+        let meshes = crate::present::extract::TickMeshes {
+            scene,
+            next: deferred_meshes,
+        };
         // Apply visual-only touch zone feedback from HostInputRouter.
         next.sync_materials(ui_draw, scene);
         {
@@ -397,7 +402,7 @@ fn end_ui(
             // What hides an anchored node with `occlusion`:
             // the meshes drawn as the tick started.
             &mut |from, to, skip| {
-                crate::present::geometry::blocked(geo, scene, models, geometries, (from, to), skip)
+                crate::present::geometry::blocked(geo, meshes, models, geometries, (from, to), skip)
             },
         );
         missing = next.take_missing();

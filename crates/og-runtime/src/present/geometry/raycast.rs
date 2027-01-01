@@ -8,19 +8,19 @@ use super::*;
 /// megabytes to make, which a game that never asks would hold for nothing.
 fn bvh_met(
     g: &mut GeoState,
-    scene: &og_render::RenderScene,
+    meshes: TickMeshes,
     mesh: MeshHandle,
     (origin, dir, reach): (Vec3, Vec3, f32),
 ) -> Option<Rc<Bvh>> {
-    let rev = scene.mesh_revision(mesh.index());
+    let rev = meshes.revision(mesh.index());
     if let Some((r, b)) = g.bvh.get(&mesh.index())
         && *r == rev
     {
         return Some(b.clone());
     }
-    let (min, max) = g.mesh_bounds(scene, mesh)?;
+    let (min, max) = g.mesh_bounds(meshes, mesh)?;
     og_core::bvh::slab(min, max, origin, dir.recip(), reach)?;
-    let b = Rc::new(Bvh::build(scene.mesh(mesh)?));
+    let b = Rc::new(Bvh::build(meshes.mesh(mesh)?));
     g.bvh.insert(mesh.index(), (rev, b.clone()));
     Some(b)
 }
@@ -265,7 +265,16 @@ pub fn og_render_raycast(
             Rc::new(targets)
         };
         let mut rs = eng.render.borrow_mut();
-        let RenderState { geo: g, scene, .. } = &mut *rs;
+        let RenderState {
+            geo: g,
+            scene,
+            deferred_meshes,
+            ..
+        } = &mut *rs;
+        let meshes = TickMeshes {
+            scene,
+            next: deferred_meshes,
+        };
         let mut hits = Vec::new();
         let mut reach = max;
         for t in list
@@ -280,8 +289,8 @@ pub fn og_render_raycast(
             // Not normalised: t along it is the world distance.
             let lo = inv.transform_point3(origin);
             let ld = inv.transform_vector3(dir);
-            let bvh = bvh_met(g, scene, t.mesh, (lo, ld, reach));
-            let Some((mesh, bvh)) = scene.mesh(t.mesh).zip(bvh) else {
+            let bvh = bvh_met(g, meshes, t.mesh, (lo, ld, reach));
+            let Some((mesh, bvh)) = meshes.mesh(t.mesh).zip(bvh) else {
                 continue;
             };
             let normal_m = inv.transpose();
@@ -324,7 +333,7 @@ pub fn og_render_raycast(
 /// anchored elements). Nothing occludes before a tick has recorded.
 pub(crate) fn blocked(
     g: &mut GeoState,
-    scene: &og_render::RenderScene,
+    meshes: TickMeshes,
     models: &IdMap<u64, Parts>,
     geometries: &crate::world::assets::Slots<MeshHandle>,
     (from, to): (Vec3, Vec3),
@@ -342,7 +351,7 @@ pub(crate) fn blocked(
     };
     list.iter()
         .filter(|t| t.visible && Some(t.entity) != skip)
-        .any(|t| ray.hits(g, scene, t.mesh, t.transform))
+        .any(|t| ray.hits(g, meshes, t.mesh, t.transform))
 }
 
 pub(crate) struct Sightline {
@@ -369,7 +378,7 @@ impl Sightline {
     pub(crate) fn hits(
         &self,
         g: &mut GeoState,
-        scene: &og_render::RenderScene,
+        meshes: TickMeshes,
         mesh: MeshHandle,
         transform: Mat4,
     ) -> bool {
@@ -381,8 +390,8 @@ impl Sightline {
         // Not normalised: t along it is the world distance.
         let lo = inv.transform_point3(self.from);
         let ld = inv.transform_vector3(self.dir);
-        let bvh = bvh_met(g, scene, mesh, (lo, ld, self.reach));
-        let Some((data, bvh)) = scene.mesh(mesh).zip(bvh) else {
+        let bvh = bvh_met(g, meshes, mesh, (lo, ld, self.reach));
+        let Some((data, bvh)) = meshes.mesh(mesh).zip(bvh) else {
             return false;
         };
         !bvh.raycast(data, lo, ld, self.reach, true).is_empty()

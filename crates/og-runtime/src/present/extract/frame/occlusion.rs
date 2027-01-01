@@ -124,7 +124,15 @@ pub(super) fn apply(
                 4
             } else if let Some(ray) = &ray
                 && !subject
-                && ray.hits(&mut rs.geo, &rs.scene, inst.mesh, inst.transform)
+                && ray.hits(
+                    &mut rs.geo,
+                    TickMeshes {
+                        scene: &rs.scene,
+                        next: &rs.deferred_meshes,
+                    },
+                    inst.mesh,
+                    inst.transform,
+                )
             {
                 1 << slot
             } else {

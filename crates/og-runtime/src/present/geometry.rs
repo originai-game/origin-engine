@@ -14,7 +14,7 @@
 use crate::engine::{Engine, engine, running};
 use crate::host::api::{add_geometry, place_geometry, uv_repeat};
 use crate::host::wire;
-use crate::present::extract::{Hierarchy, Parts, RenderState};
+use crate::present::extract::{Hierarchy, Parts, RenderState, TickMeshes};
 use crate::world::assets::{self, index_of};
 use glam::{DVec2, DVec3, Mat4, Quat, Vec2, Vec3};
 use og_core::IdMap;
@@ -357,22 +357,22 @@ fn tick(eng: &Engine) -> u64 {
 /// A mesh's box in its own space, kept per revision (the bounds view's
 /// and the review cameras' `crate::author::review`).
 pub(crate) fn mesh_bounds(rs: &mut RenderState, mesh: MeshHandle) -> Option<(Vec3, Vec3)> {
-    rs.geo.mesh_bounds(&rs.scene, mesh)
+    let meshes = TickMeshes {
+        scene: &rs.scene,
+        next: &rs.deferred_meshes,
+    };
+    rs.geo.mesh_bounds(meshes, mesh)
 }
 
 impl GeoState {
-    fn mesh_bounds(
-        &mut self,
-        scene: &og_render::RenderScene,
-        mesh: MeshHandle,
-    ) -> Option<(Vec3, Vec3)> {
-        let rev = scene.mesh_revision(mesh.index());
+    fn mesh_bounds(&mut self, meshes: TickMeshes, mesh: MeshHandle) -> Option<(Vec3, Vec3)> {
+        let rev = meshes.revision(mesh.index());
         if let Some(&(r, a, b)) = self.bounds.get(&mesh.index())
             && r == rev
         {
             return Some((a, b));
         }
-        let (min, max) = scene.mesh(mesh)?.bounds().unwrap_or_default();
+        let (min, max) = meshes.mesh(mesh)?.bounds().unwrap_or_default();
         self.bounds.insert(mesh.index(), (rev, min, max));
         Some((min, max))
     }
