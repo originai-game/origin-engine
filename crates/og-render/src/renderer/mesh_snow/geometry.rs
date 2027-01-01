@@ -3,7 +3,7 @@
 //! into one surface (top.rs), are split as finely as the eye is near, and
 //! carry a skirt down where that surface ends.
 
-use super::bed::{Beds, Carried, Lies, Lying};
+use super::bed::{Beds, Carried, Lies, Lying, upright};
 use super::settle::{Bed, FULL};
 use super::top::Top;
 use super::*;
@@ -183,12 +183,15 @@ impl Shell {
                 if let Some(mesh) = scene.mesh(instance.mesh) {
                     let revision = scene.mesh_revisions()[instance.mesh.index()];
                     let clustered = scene.meshlet_drawable(instance.mesh, instance.material);
+                    let turn = glam::Mat3::from_mat4(model);
+                    let lean = upright(turn);
                     let lying = Lying {
                         instance: k,
                         mesh: (instance.mesh.index(), revision),
                         data: mesh,
-                        turn: glam::Mat3::from_mat4(model),
-                        span: 2.0 * span,
+                        turn,
+                        lean,
+                        span: 2.0 * (lean.abs() * half),
                         distance,
                         dense: clustered,
                         flat: m.flatShading != 0,
