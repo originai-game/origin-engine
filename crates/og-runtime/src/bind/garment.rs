@@ -18,7 +18,7 @@
 use crate::engine::engine;
 use crate::present::fx::{FxState, SkinnedModel};
 use glam::{Mat4, Vec3};
-use og_anim::cooked::Wear;
+use og_anim::cooked::{Hang, Wear};
 use og_core::capsule::Capsule;
 use og_ecs::{Entity, QueryDesc, SystemDesc, World};
 use og_physics::{Garment, GarmentPose, GarmentRig, Parent, PhysicsSystem, Transform};
@@ -28,13 +28,36 @@ use std::collections::BTreeMap;
 mod fitted;
 mod proxy;
 
-fn weld_key(asset: u64, g: &Garment) -> (u64, u32, u32, u32) {
+/// What tells a model's welds apart: the model, the mesh, `proxySpacing`,
+/// `pinTop` and `pinFade`.
+type WeldKey = (u64, u32, u32, u32, u32);
+
+fn weld_key(asset: u64, g: &Garment) -> WeldKey {
     (
         asset,
         g.mesh,
         g.proxy_spacing.to_bits(),
         g.pin_top.to_bits(),
+        g.pin_fade.to_bits(),
     )
+}
+
+/// The garment `world.instantiate` puts on a person wearing cloth that hangs:
+/// for looks, and held by its own length, the body and its pinned top.
+pub(crate) fn hanging(hang: &Hang) -> serde_json::Value {
+    serde_json::json!({
+        "mesh": hang.mesh,
+        "pinTop": hang.pin_top,
+        "pinFade": hang.pin_fade,
+        "maxDistance": 2,
+        // Closer than a knee is round, so that none shows between its points.
+        "proxySpacing": 0.05,
+        "substeps": 4,
+        "iterations": 4,
+        "simulation": "visual",
+        // A person is about fifty pixels tall there.
+        "sleepDistance": 30,
+    })
 }
 
 /// The name of the garment pose system.
@@ -47,6 +70,7 @@ pub(crate) struct Weld {
     /// The rig's key for og.physics (the model id and mesh, hashed).
     pub key: u64,
     wear: Wear,
+    hang: Option<std::sync::Arc<Hang>>,
     /// Garment.mesh selects the first bound instance in scene order.
     node: usize,
     skin_index: u32,
@@ -60,6 +84,9 @@ pub(crate) struct Weld {
     pub point_of: Vec<Vec<u32>>,
     /// Per point: its first vertex's joints and weights.
     pub skin: Vec<([u16; 4], [f32; 4])>,
+    /// Those of cloth that hangs as the skeleton alone moves it: about the
+    /// legs, where `skin` has it follow the hips.
+    worn: Option<Vec<([u16; 4], [f32; 4])>>,
     /// Per point: its first vertex's normal at rest.
     pub normal: Vec<Vec3>,
     /// Per primitive, per vertex: 1 when its rest normal faces as its
@@ -74,8 +101,8 @@ pub(crate) struct Weld {
 /// state's effects, beside the skins it is made from).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Garments {
-    /// Welds by (model asset handle bits, glTF mesh).
-    pub welds: BTreeMap<(u64, u32, u32, u32), Weld>,
+    /// Welds by model and what shapes them.
+    pub welds: BTreeMap<WeldKey, Weld>,
     /// Each entity's garment (model asset, mesh, component, world capsules),
     /// as the last tick posed it.
     pub posed: BTreeMap<u64, (u64, u32, Garment, Vec<og_render::VisualCapsule>)>,
@@ -91,14 +118,15 @@ fn key_of(id: &str, mesh: u32) -> u64 {
     h.finish()
 }
 
-/// Welds glTF mesh `mesh` of a loaded model: `None` when the model has no
+/// Welds the glTF mesh of a loaded model `g` names: `None` when the model has no
 /// primitive of it, or one of them is not skinned.
 pub(crate) fn weld(
     scene: &RenderScene,
     info: &crate::present::fx::ModelInfo,
     skin: &SkinnedModel,
-    mesh: u32,
+    g: &Garment,
 ) -> Option<Weld> {
+    let mesh = g.mesh;
     let node = info.part_nodes.iter().copied().find(|&n| {
         skin.skeleton.nodes[n].mesh == mesh && skin.deformation.node_skins[n] != og_anim::NONE
     })?;
@@ -119,6 +147,8 @@ pub(crate) fn weld(
     let mut w = Weld {
         key: key_of(&info.id, mesh),
         wear: first.wear,
+        hang: first.hang.clone(),
+        worn: None,
         node,
         skin_index: skin.deformation.node_skins[node],
         bind_rest: Vec::new(),
@@ -200,6 +230,10 @@ pub(crate) fn weld(
     skin.skeleton
         .palette(w.skin_index, &skin.skeleton.rest_pose(), &mut palette);
     w.bind_rest = pose(&w, &palette).0;
+    if w.wear == Wear::Painted {
+        w.worn = w.hang.is_some().then(|| w.skin.clone());
+        loosen(&mut w, &skin.skeleton, g);
+    }
     w.draw = w
         .point_of
         .iter()
@@ -218,6 +252,68 @@ pub(crate) fn weld(
     Some(w)
 }
 
+/// Frees the cloth by degrees below its pinned top. What hangs from the hips
+/// then follows them, not each leg: targets that part with the legs would
+/// tear it between them.
+fn loosen(w: &mut Weld, skeleton: &og_anim::SkeletonAsset, g: &Garment) {
+    let top = w.bind_rest.iter().fold(f32::MIN, |m, p| m.max(p.y)) - g.pin_top.max(0.);
+    if g.pin_fade > 0. {
+        for (f, p) in w.rig.freedom.iter_mut().zip(&w.bind_rest) {
+            *f *= ((top - p.y) / g.pin_fade).clamp(0., 1.);
+        }
+    }
+    if w.hang.is_none() {
+        return;
+    }
+    let joints = &skeleton.skins[w.skin_index as usize].joints;
+    let named = |joint: u16, names: &[&str]| {
+        (joints.get(joint as usize)).is_some_and(|&n| {
+            names
+                .iter()
+                .any(|p| skeleton.nodes[n as usize].name.contains(p))
+        })
+    };
+    let Some(hips) = (0..joints.len() as u16).find(|&j| named(j, &["hips"])) else {
+        return;
+    };
+    for (i, (ids, weights)) in w.skin.iter_mut().enumerate() {
+        let of = |names: &[&str]| -> f32 {
+            (ids.iter().zip(&*weights))
+                .filter(|(j, _)| named(**j, names))
+                .map(|(_, w)| *w)
+                .sum()
+        };
+        if of(&["Arm", "Hand"]) > 0.25 {
+            w.rig.freedom[i] = 0.;
+        }
+        let free = if w.bind_rest[i].y < top {
+            w.rig.freedom[i].clamp(0., 1.)
+        } else {
+            0.
+        };
+        if free <= 0. {
+            continue;
+        }
+        let mut taken = 0.;
+        for (j, w) in ids.iter().zip(&mut *weights) {
+            if *j != hips {
+                taken += *w * free;
+                *w *= 1. - free;
+            }
+        }
+        // Into the hips' own place, or the least of the four's.
+        let at = (0..4)
+            .find(|&k| ids[k] == hips && weights[k] > 0.)
+            .unwrap_or_else(|| {
+                let least = (1..4).fold(0, |m, k| if weights[k] < weights[m] { k } else { m });
+                taken += weights[least];
+                (ids[least], weights[least]) = (hips, 0.);
+                least
+            });
+        weights[at] += taken;
+    }
+}
+
 /// The garment's points as `palette` poses them, in the model's space,
 /// with their normals.
 pub(crate) fn pose(w: &Weld, palette: &[Mat4]) -> (Vec<Vec3>, Vec<Vec3>) {
@@ -229,6 +325,18 @@ pub(crate) fn pose(w: &Weld, palette: &[Mat4]) -> (Vec<Vec3>, Vec<Vec3>) {
         normals.push(m.transform_vector3(*n).normalize_or_zero());
     }
     (points, normals)
+}
+
+/// Where the skeleton alone has hanging cloth, in the world. It starts there,
+/// around the legs: begun by the hips, a leg in stride would be outside it and
+/// stay so. None for a garment whose targets are that already.
+fn worn(w: &Weld, palette: &[Mat4], world: Mat4) -> Option<Vec<Vec3>> {
+    let skin = w.worn.as_ref()?;
+    let at = |(r, (joints, weights)): (&Vec3, &([u16; 4], [f32; 4]))| {
+        let m = world * og_render::skin_matrix(joints, weights, palette);
+        m.transform_point3(*r)
+    };
+    Some(w.rig.rest.iter().zip(skin).map(at).collect())
 }
 
 /// The system that poses every og.Garment by its model's skin each tick
@@ -344,11 +452,28 @@ pub(crate) fn schedule(
                     );
                     let world = Mat4::from_scale_rotation_translation(s, r, p);
                     let mut capsules = Vec::new();
-                    if g.body_radius > 0.0 {
+                    let scale = s.abs().max_element();
+                    if let Some(hang) = w.hang.as_ref().filter(|_| g.body_radius <= 0.0) {
+                        // A link between two points cuts across what is round
+                        // under it: as much is added as it cuts.
+                        let clear = |r: f32| (r * r + 0.25 * g.proxy_spacing * g.proxy_spacing).sqrt();
+                        for (ends, thick) in &hang.on {
+                            let [a, b] = ends.map(|n| {
+                                let node = out.nodes[n as usize];
+                                world.transform_point3(node.w_axis.truncate())
+                            });
+                            capsules.push(Capsule {
+                                a,
+                                b,
+                                radius_a: clear(thick[0]) * scale,
+                                radius_b: clear(thick[1]) * scale,
+                            });
+                        }
+                    } else if g.body_radius > 0.0 {
                         let skeleton = &rig_asset;
                         if let Some(skin) = skeleton.skins.get(out.skin as usize)
                         {
-                            let radius = g.body_radius * s.abs().max_element();
+                            let radius = g.body_radius * scale;
                             for &i in &skin.joints {
                                 let mut parent = skeleton.nodes[i as usize].parent;
                                 while parent != og_anim::NONE && !skin.joints.contains(&parent) {
@@ -386,6 +511,7 @@ pub(crate) fn schedule(
                             e,
                             GarmentPose {
                                 targets: points.iter().map(|x| world.transform_point3(*x)).collect(),
+                                start: worn(w, &out.palette, world).unwrap_or_default(),
                                 normals: normals.iter().map(|n| (r * *n).normalize_or_zero()).collect(),
                                 scale: s.abs().max_element(),
                                 capsules,
@@ -419,7 +545,7 @@ fn welded<'a>(
         let Some(skin) = fx.skins.get(&info.id) else {
             return Ok(None);
         };
-        let Some(mut w) = weld(scene, info, skin, g.mesh) else {
+        let Some(mut w) = weld(scene, info, skin, g) else {
             return Err(og_core::Error::new(
                 og_core::ErrorKind::Invalid,
                 format!(
@@ -445,6 +571,7 @@ fn welded<'a>(
             proxy::build(&mut w, g.proxy_spacing, g.pin_top);
             w.key ^= (u64::from(key.2) << 32) | u64::from(key.3);
         }
+        w.key ^= u64::from(key.4).rotate_left(16);
         w.rig.pins_baked = w.draw[0].proxy.is_some();
         entry.insert(w);
     }
@@ -495,7 +622,7 @@ pub(crate) fn deformed(
         .unwrap_or(primary);
     let palette = &scene.objects.joint_palettes[index as usize].matrices;
     // SIMULATION_VISUAL: the renderer simulates it from this frame's
-    // skinned pose (the tick's points are its targets), for looks only.
+    // skinned pose, for looks only.
     let (points, targets, visual) = if garment.simulation == og_physics::SIMULATION_VISUAL {
         let (posed, normals) = pose(w, palette);
         let turn = world.inverse().transpose();
@@ -522,7 +649,8 @@ pub(crate) fn deformed(
             physics.map_or(Vec3::ZERO, |p| p.air_at((min + max) * 0.5)),
             1.0 / scene.frame.tick_rate.max(1e-3),
         );
-        (targets.clone(), targets, Some(std::sync::Arc::new(body)))
+        let points = worn(w, palette, world).map_or_else(|| targets.clone(), std::sync::Arc::new);
+        (points, targets, Some(std::sync::Arc::new(body)))
     } else {
         let Some(sim) = physics.and_then(|p| p.garment_points(Entity::from_bits(entity))) else {
             return out;
@@ -629,7 +757,12 @@ fn visual_body(
     og_render::VisualBody {
         pinned,
         reach: reach.into(),
-        backstop: g.backstop.max(0.0) * scale,
+        // Hanging cloth goes where the legs push it, behind its skin too.
+        backstop: if w.hang.is_some() && g.backstop_radius <= 0. {
+            1e3
+        } else {
+            g.backstop.max(0.0) * scale
+        },
         backstop_radius: g.backstop_radius.max(0.0) * scale,
         substeps: g.substeps.clamp(1, 16),
         keep: og_core::math::damping_keep(g.damping, dt / g.substeps.clamp(1, 16) as f32),

@@ -266,7 +266,7 @@ pub struct Cloth {
     pub simulation: Simulation,
 }
 
-/// A skinned small-step XPBD garment with area-lumped masses and relative-air drag and lift. Scaled maxDistance bounds each point about its skinned target; backstopRadius enables a spherical backstop behind it. bodyRadius enables skeleton capsules. Generated wear keeps its corrective pose shapes; imported cloth uses pinTop and vertex red times alpha, without blendshapes. teleportDistance resets large pose jumps. Gameplay garments load at boot and exchange momentum with dynamic bodies. A streamed visual garment runs only while resident and has no tick points. 3D only.
+/// A skinned small-step XPBD garment with area-lumped masses and relative-air drag and lift. Scaled maxDistance bounds each point about its skinned target; backstopRadius enables a spherical backstop behind it. bodyRadius enables skeleton capsules. Generated wear keeps its corrective pose shapes; imported cloth uses pinTop and vertex red times alpha, without blendshapes. teleportDistance resets large pose jumps. world.instantiate puts one (visual, with settings for it) on a model whose import's `wear` has a hanging hem, a long skirt or coat, the lowest where it has two: set its fields to change it, remove it to leave the cloth on the skeleton. It fades back to the skeleton from 15 m to 30 m from the camera (sleepDistance), and costs nothing beyond. To have that cloth in world state, `world.set(person, og.Garment, { simulation: "gameplay", proxySpacing: 0.09, iterations: 1 })` is light enough for a few people. Gameplay garments load at boot and exchange momentum with dynamic bodies. A streamed visual garment runs only while resident and has no tick points. 3D only.
 #[og::component]
 pub struct Garment {
     /// The glTF mesh of the entity's model that is the garment (its primitives together), as og.Blendshapes.mesh. On a generated human select a wear top or bottom, not shoes, head or body. The fitted skin follows the joints; the hem or trouser legs can swing out from it.
@@ -295,6 +295,10 @@ pub struct Garment {
     #[og::unit(m)]
     #[og::tunable]
     pub pinTop: f32,
+    /// The height below pinTop over which imported cloth comes free of the skeleton, from held to all of maxDistance (0: at once).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub pinFade: f32,
     /// Offset of the spherical backstop behind the skin, scaled by the pose; used with backstopRadius.
     #[og::min(0)]
     #[og::unit(m)]
@@ -304,7 +308,7 @@ pub struct Garment {
     #[og::min(0)]
     #[og::unit(m)]
     pub backstopRadius: f32,
-    /// Radius of skeleton bone capsules in model metres, scaled by the character (0: off). Hosts may supply tapered capsules through GarmentPose.
+    /// Radius of skeleton bone capsules in model metres, scaled by the character. 0: as thick as `wear` measured the body where the garment hangs, else none.
     #[og::min(0)]
     #[og::unit(m)]
     pub bodyRadius: f32,
@@ -334,7 +338,7 @@ pub struct Garment {
     #[og::min(0)]
     #[og::tunable]
     pub bending: f32,
-    /// Constraint passes per substep.
+    /// Constraint passes per substep; visual solves bending, the body and garment contact once in them.
     #[og::default(6)]
     #[og::min(1)]
     #[og::max(64)]

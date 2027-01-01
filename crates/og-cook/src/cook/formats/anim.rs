@@ -633,6 +633,37 @@ fn hidden_at_rest(json: Option<&serde_json::Value>, new_index: &[u32]) -> Vec<u3
     hidden
 }
 
+/// The meshes `wear` found hanging, lowest hem first, as og-anim's
+/// `cooked::Hang` reads them: the mesh, `pinTop`, `pinFade`, and a count of
+/// bones with the nodes at their ends and how thick the body is there.
+fn hanging(meshes: &[serde_json::Value], json: &serde_json::Value, new_index: &[u32]) -> Vec<u32> {
+    let node = |name: &serde_json::Value| {
+        let nodes = json["nodes"].as_array()?;
+        let at = nodes.iter().position(|n| n["name"] == *name)?;
+        new_index.get(at).copied().filter(|&i| i != NONE)
+    };
+    let number = |v: &serde_json::Value| v.as_f64().unwrap_or_default();
+    let mut all: Vec<_> = (meshes.iter().enumerate())
+        .map(|(i, m)| (i, &m["extras"]["ogHang"]))
+        .filter(|(_, h)| h.is_object())
+        .collect();
+    all.sort_by(|a, b| number(&a.1["hem"]).total_cmp(&number(&b.1["hem"])));
+    let mut out = Vec::new();
+    for (mesh, h) in all {
+        out.push(mesh as u32);
+        out.extend(["pinTop", "pinFade"].map(|k| (number(&h[k]) as f32).to_bits()));
+        let on: Vec<[u32; 4]> = (h["on"].as_array().into_iter().flatten())
+            .filter_map(|b| {
+                let thick = |v: &serde_json::Value| (number(v) as f32).to_bits();
+                Some([node(&b[0])?, node(&b[1])?, thick(&b[2]), thick(&b[3])])
+            })
+            .collect();
+        out.push(on.len() as u32);
+        out.extend(on.into_iter().flatten());
+    }
+    out
+}
+
 /// The visibility tracks of an animation ([`VISIBILITY_EXTENSION`]): one
 /// STEP channel of 0 or 1 per entry.
 fn read_visibility(
@@ -1807,6 +1838,10 @@ fn cook_with(
             .collect();
         if wear.iter().any(|&w| w != 0) {
             w.raw("wear", wear, 1);
+        }
+        let hang = hanging(meshes, json.as_ref().expect("its meshes"), new_index);
+        if !hang.is_empty() {
+            w.raw("hang", bytemuck::cast_slice::<u32, u8>(&hang).to_vec(), 4);
         }
     }
     Ok((w.finish(), notes))

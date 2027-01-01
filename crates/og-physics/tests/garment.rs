@@ -52,6 +52,7 @@ fn pose(rest: &[Vec3], tick: u64, at: Vec3) -> GarmentPose {
     );
     GarmentPose {
         targets: rest.iter().map(|p| *p + at + sway).collect(),
+        start: vec![],
         normals: vec![Vec3::NEG_Z; rest.len()],
         scale: 1.0,
         capsules: vec![Capsule {
@@ -98,6 +99,7 @@ fn moving_capsule_crosses_a_free_vertex_between_ticks() {
             e,
             GarmentPose {
                 targets: rest.clone(),
+                start: vec![],
                 normals: vec![Vec3::Z; 3],
                 scale: 1.,
                 capsules: vec![Capsule {
@@ -151,6 +153,7 @@ fn garment_contact_separates_panels_without_moving_pins() {
                 e,
                 GarmentPose {
                     targets: part.to_vec(),
+                    start: vec![],
                     normals: vec![Vec3::Z; part.len()],
                     scale: 1.,
                     capsules: vec![],
@@ -278,6 +281,7 @@ fn a_garment_drives_a_body_no_faster_than_it_falls() {
     for tick in 1..=60 {
         let pose = GarmentPose {
             targets: targets.clone(),
+            start: vec![],
             normals: vec![Vec3::Y; targets.len()],
             scale: 1.0,
             capsules: vec![],
@@ -322,6 +326,7 @@ fn free_cloth_hangs_no_longer_than_it_is_however_few_the_passes() {
             e,
             GarmentPose {
                 targets: rest.iter().map(|p| *p + by).collect(),
+                start: vec![],
                 normals: vec![Vec3::NEG_Z; rest.len()],
                 scale: 1.0,
                 capsules: vec![],

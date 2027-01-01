@@ -104,6 +104,33 @@ pub(crate) fn spawn_lights(eng: &Engine, index: usize, root: Entity) -> Result<(
     Ok(())
 }
 
+/// The og.Garment of an instance of glTF asset `index`: what its import's
+/// `wear` put on and hangs from the hips moves as cloth.
+pub(crate) fn hanging_garment(eng: &Engine, index: usize) -> Result<Option<Value>, String> {
+    let assets = eng.assets.borrow();
+    let Some(entry) = assets.entries.get(index) else {
+        return Ok(None);
+    };
+    let Payload::Gltf { garment, .. } = &entry.payload else {
+        return Ok(None);
+    };
+    if let Some(known) = garment.get() {
+        return Ok(known.clone());
+    }
+    let id = og_bundle::runtime::anim_id(&entry.path);
+    let made = if assets.bundle_from(&id, entry.bundle).is_err() {
+        None
+    } else {
+        let (bytes, bundle) = assets.blob_from(&id, entry.bundle)?;
+        let blob = bundle
+            .blob::<og_bundle::format::Animation>(&id, bytes.bytes())
+            .map_err(|e| e.to_string())?;
+        let hangs = og_anim::cooked::Hang::read(&blob).map_err(|e| e.to_string())?;
+        hangs.first().map(crate::bind::garment::hanging)
+    };
+    Ok(garment.get_or_init(|| made).clone())
+}
+
 /// `og.load.gltf`: the model's meshes, materials and textures join the
 /// renderer once per asset id; the answer is the asset index.
 pub(crate) fn load_gltf(eng: &Engine, path: &str) -> Result<usize, String> {
@@ -795,6 +822,7 @@ pub(crate) fn insert_model(
         variants: model.variants.clone(),
         lights: model_lights(&model),
         shape: model.shape.map(Box::new),
+        garment: Default::default(),
     };
     let index = match into {
         Some(i) => {

@@ -105,6 +105,9 @@ pub(crate) enum Payload {
         lights: Vec<ModelLight>,
         /// The cook's shape facts (og.load.gltfInfo's `shape`).
         shape: Option<Box<og_bundle::format::ShapeRow>>,
+        /// The og.Garment each instance gets, read at the first
+        /// ([`models::hanging_garment`]).
+        garment: std::cell::OnceCell<Option<Value>>,
     },
     /// An uncooked load not yet in place (crate::world::uncooked).
     Uncooked,

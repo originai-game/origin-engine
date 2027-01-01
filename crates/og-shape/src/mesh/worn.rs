@@ -14,11 +14,13 @@
 //! sleeve's far side by what lies behind it.
 
 mod cholesky;
+mod hang;
 mod under;
 
 use super::{Solid, Weights, tree};
 use crate::math::DVec3;
 use cholesky::{Cholesky, Row};
+pub use hang::{Hang, Leg, flesh, hangs};
 use std::collections::{BTreeMap, BTreeSet};
 pub use under::{Under, drawn_in};
 

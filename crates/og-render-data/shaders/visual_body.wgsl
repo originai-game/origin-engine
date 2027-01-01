@@ -78,6 +78,7 @@ const OWNER: u32 = 76u;
 const ITERATIONS: u32 = 77u;
 const LAMBDAS: u32 = 78u;
 const STEP_RATIO: u32 = 79u;
+const DRAWN: u32 = 80u;   // garment: how far from its skin to the cloth it is drawn
 
 // Kinds.
 const CLOTH: u32 = 0u;
@@ -95,6 +96,8 @@ fn at_delta(i: u32) -> u32 { return 4u * body[N] + i; }
 // Garment: the targets' skin normals (the frame before, this frame).
 fn at_old_normal(i: u32) -> u32 { return 5u * body[N] + i; }
 fn at_new_normal(i: u32) -> u32 { return 6u * body[N] + i; }
+// Where the body starts, and where a garment is drawn when faded out.
+fn at_start(i: u32) -> u32 { return 7u * body[N] + i; }
 
 fn word(i: u32) -> f32 { return bitcast<f32>(body[i]); }
 fn vec(i: u32) -> vec3<f32> { return vec3<f32>(word(i), word(i + 1u), word(i + 2u)); }
@@ -731,10 +734,10 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
     }
     if body[RESET] != 0u {
         for (var i = lid; i < n; i += WG) {
-            let p = state[at_new(i)];
+            let p = state[at_start(i)];
             state[at_pos(i)] = p;
             state[at_prev(i)] = p;
-            state[at_old(i)] = p;
+            state[at_old(i)] = state[at_new(i)];
             if kind == GARMENT { state[at_old_normal(i)] = state[at_new_normal(i)]; }
         }
         sync();
@@ -808,13 +811,18 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
     // Garments retain model-space displacements so an interpolated frame
     // can reuse this tick's solve without dragging anchors off the skin.
     for (var i = lid; i < n; i += WG) {
-        var p = state[at_pos(i)].xyz;
-        if kind == GARMENT {
-            let p4 = vec4<f32>(p - state[at_new(i)].xyz, 0.0);
-            p = vec3<f32>(dot(row(MODEL), p4), dot(row(MODEL + 4u), p4), dot(row(MODEL + 8u), p4));
-        }
-        emit(i, p);
+        let p = state[at_pos(i)].xyz;
+        emit(i, select(p, drawn_offset(i, p), kind == GARMENT));
     }
+}
+
+// From a garment point's target to where it is drawn, in model space.
+fn drawn_offset(i: u32, p: vec3<f32>) -> vec3<f32> {
+    let share = word(DRAWN);
+    var at = p;
+    if share < 1.0 { at = mix(state[at_start(i)].xyz, p, share); }
+    let d = vec4<f32>(at - state[at_new(i)].xyz, 0.0);
+    return vec3<f32>(dot(row(MODEL), d), dot(row(MODEL + 4u), d), dot(row(MODEL + 8u), d));
 }
 
 fn row(at: u32) -> vec4<f32> { return vec4<f32>(word(at), word(at + 1u), word(at + 2u), word(at + 3u)); }
@@ -872,6 +880,5 @@ fn separate(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let next = state[at_pos(i)].xyz + offset;
     state[at_pos(i)] = vec4<f32>(next,0);
-    let d = vec4<f32>(next-state[at_new(i)].xyz,0);
-    emit(i,vec3<f32>(dot(row(MODEL),d),dot(row(MODEL+4u),d),dot(row(MODEL+8u),d)));
+    emit(i, drawn_offset(i, next));
 }

@@ -29,6 +29,7 @@ pub struct GarmentTopology {
 /// A frame's garment presentation, including procedural motion's palette.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GarmentDeformation {
+    /// How far from its skin to its cloth a visual garment is drawn.
     pub blend: f32,
     pub key: (u64, usize),
     pub topology: Arc<GarmentTopology>,
@@ -40,8 +41,8 @@ pub struct GarmentDeformation {
     /// Converts a saved frame to the current instance's space for CPU fallback.
     pub output_transform: Mat4,
     /// Simulated on the GPU (og.Garment's SIMULATION_VISUAL): `points` are
-    /// then the skinned targets and the renderer moves the points from
-    /// there, for looks only; reach and pins are per welded point.
+    /// then where the skeleton alone has them, and the renderer moves them
+    /// from there, for looks only; reach and pins are per welded point.
     pub visual: Option<Arc<crate::VisualBody>>,
 }
 
@@ -74,7 +75,7 @@ impl GarmentDeformation {
                 } else {
                     delta(i)
                 };
-                let d = inverse.transform_vector3(offset) * self.blend;
+                let d = inverse.transform_vector3(offset);
                 if let Some(directions) = outward {
                     let n = directions[i];
                     *r + n * d.dot(m.transform_vector3(n)).max(0.)

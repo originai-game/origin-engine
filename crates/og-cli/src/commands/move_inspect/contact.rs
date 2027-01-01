@@ -358,6 +358,7 @@ mod tests {
             primitive: 0,
             mesh: 0,
             wear: Wear::Painted,
+            hang: None,
             // Out-of-range joints clamp to the last joint (the hand), and
             // non-unit weight sums must not shrink the body or free the grip.
             joints: vec![[0, 7, 0, 0]; 7],

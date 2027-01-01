@@ -921,7 +921,7 @@ export default file.model({kind:'geometry',desc:{items:[
     assert!(og_engine_frame(engine, 0.).ok);
     let mut draw = drawn.borrow_mut().take().unwrap();
     let cloth = draw.evaluate();
-    draw.blend = 0.;
+    draw.points = draw.targets.clone();
     let skin = draw.evaluate();
     let mut offsets = vec![None; draw.topology.rest.len()];
     for (i, &(point, _)) in draw.topology.vertices.iter().enumerate() {
@@ -1020,6 +1020,79 @@ fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
         }
         assert_eq!(og_physics_garment_points(engine, e).unwrap().len(), 3);
     }
+    assert!(og_engine_destroy(engine));
+}
+
+/// What an import's `wear` found hanging is cloth once placed: the hem
+/// follows the hips, lies on the leg as thick as it is, and stays on the
+/// skeleton where the game takes the og.Garment off.
+#[test]
+fn hanging_cloth_an_import_put_on_moves_without_the_game_asking() {
+    use og_core::glam::Vec3;
+    let root = super::temp::TempDir::new("garment-hanging");
+    turning_triangle(&root);
+    let file = root.join("assets/body.gltf");
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    doc["nodes"] = json!([{"name":"leftUpperLeg"}, {"mesh":0,"skin":0}, {"name":"hips","translation":[0,2,0],"children":[0]}]);
+    doc["skins"][0]["joints"] = json!([0, 2]);
+    doc["scenes"][0]["nodes"] = json!([2, 1]);
+    doc["meshes"][0]["extras"]["ogHang"] =
+        json!({"pinTop":0.5,"pinFade":0,"hem":0,"on":[["hips","leftUpperLeg",0.25,0.125]]});
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let report = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    set_hooks(Rc::new(Fetched::default()));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed":5}))));
+    let engine = og_engine_create(game, &encode(json!({"root":&*root}))).unwrap();
+    let drawn = Rc::new(RefCell::new(None));
+    set_render_backend(engine, Some(Box::new(GarmentDraw(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let anim = og_load_animation(engine, "base/body".into()).unwrap();
+    let e = og_world_instantiate(engine, model as f64, None).unwrap() as f64;
+    let skeleton = encode(json!({"asset":anim.skeleton}));
+    og_world_insert(engine, e, "og.Skeleton".into(), Some(&skeleton)).unwrap();
+    assert!(og_engine_advance(engine, 1).ok);
+    assert!(og_engine_frame(engine, 0.).ok);
+    let draw = drawn.borrow_mut().take().expect("it is cloth");
+    let top = (draw.topology.rest.iter()).fold(f32::MIN, |m, p| m.max(p.y));
+    for (p, (joints, weights)) in draw.topology.rest.iter().zip(&draw.topology.skin) {
+        let hips: f32 = (0..4).filter(|&k| joints[k] == 1).map(|k| weights[k]).sum();
+        assert_eq!(hips, if p.y < top - 0.5 { 1. } else { 0. }, "{p}");
+    }
+    let body = draw.visual.as_ref().expect("for looks only");
+    let capsules = &body.garment.as_ref().unwrap().capsules;
+    assert_eq!(capsules.len(), 1);
+    let thick = [capsules[0].radius_a, capsules[0].radius_b];
+    assert!((0.25..0.26).contains(&thick[0]) && (0.125..0.13).contains(&thick[1]));
+    // A leg already in stride: the cloth begins about it, on the skeleton,
+    // and is drawn there where nothing simulates it.
+    let turn = encode(json!({"clip":anim.clips[0].clip,"time":0.5,"speed":0}));
+    og_world_insert(engine, e, "og.AnimationPlayer".into(), Some(&turn)).unwrap();
+    assert!(og_engine_advance(engine, 1).ok);
+    assert!(og_engine_frame(engine, 0.).ok);
+    let draw = drawn.borrow_mut().take().expect("it is cloth");
+    let k = (draw.topology.rest.iter().position(|p| p.x > 0.5)).expect("the corner that swings");
+    let (begun, follows) = (draw.points[k], draw.targets[k]);
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    assert!(
+        begun.abs_diff_eq(Vec3::new(half, 2., -half), 1e-3),
+        "{begun}"
+    );
+    assert!(
+        follows.abs_diff_eq(Vec3::new(1., 2., 0.), 1e-3),
+        "{follows}"
+    );
+    let shown = draw.evaluate().positions;
+    assert!(
+        shown.iter().any(|p| p.abs_diff_eq(begun, 1e-3)),
+        "{shown:?}"
+    );
+    og_world_remove(engine, e, "og.Garment".into()).unwrap();
+    assert!(og_engine_advance(engine, 1).ok);
+    assert!(og_engine_frame(engine, 0.).ok);
+    assert!(drawn.borrow().is_none());
     assert!(og_engine_destroy(engine));
 }
 

@@ -214,10 +214,10 @@ impl Pipelines {
                 g.points.len() as f32,
                 if solver.is_some() {
                     1.
-                } else if g.visual.is_some() {
-                    -1.
-                } else {
+                } else if placed(g) {
                     0.
+                } else {
+                    -1.
                 },
                 f32::from(g.topology.proxy.is_some()),
                 g.blend,
@@ -372,7 +372,7 @@ impl Pipelines {
 
 /// Prepares a visual garment's solve this frame into `mesh.points`; None
 /// for a garment the tick simulates, or one without its collider list or
-/// shapes this frame (it then draws its skinned pose).
+/// shapes this frame (it then draws its points as given).
 fn simulate(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -422,6 +422,8 @@ fn simulate(
         sim,
         body,
         &g.targets,
+        &g.points,
+        g.blend,
         &shapes.normals,
         scene.frame.tick,
         dt,
@@ -479,12 +481,17 @@ fn input_head(
     ]
 }
 
+/// Whether its points are elsewhere than its targets before any solve.
+fn placed(g: &GarmentDeformation) -> bool {
+    !Arc::ptr_eq(&g.points, &g.targets)
+}
+
 fn tail_rows(g: &GarmentDeformation) -> usize {
     g.palette.len() * 4
-        + if g.visual.is_some() {
-            0
-        } else {
+        + if placed(g) {
             g.points.len() + g.targets.len()
+        } else {
+            0
         }
 }
 
@@ -493,7 +500,7 @@ fn input_tail(g: &GarmentDeformation) -> Vec<[f32; 4]> {
     for m in g.palette.iter() {
         rows.extend(m.to_cols_array_2d());
     }
-    if g.visual.is_none() {
+    if placed(g) {
         rows.extend(g.points.iter().map(|p| p.extend(0.).to_array()));
         rows.extend(g.targets.iter().map(|p| p.extend(0.).to_array()));
     }

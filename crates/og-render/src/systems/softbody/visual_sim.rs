@@ -416,7 +416,8 @@ mod h {
     pub const ITERATIONS: usize = 77;
     pub const LAMBDAS: usize = 78;
     pub const STEP_RATIO: usize = 79;
-    pub const LEN: usize = 80;
+    pub const DRAWN: usize = 80;
+    pub const LEN: usize = 81;
 }
 
 /// A body's topology as the GPU reads it, and what decides when to build
@@ -870,7 +871,7 @@ impl VisualPipelines {
             device,
             &wgpu::BufferDescriptor {
                 label: Some("visual body state"),
-                size: n * 7 * 16,
+                size: n * 8 * 16,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
@@ -907,7 +908,8 @@ impl VisualPipelines {
     /// Plans `mesh`'s frame at `tick` and writes its header and targets
     /// (the rest shape where the entity is now: `targets`, with the skin's
     /// `normals` for a garment, empty for a surface), binding it to
-    /// `output`.
+    /// `output`. A reset begins at `start`, and a garment is drawn `drawn`
+    /// of the way from there to its cloth.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &self,
@@ -916,6 +918,8 @@ impl VisualPipelines {
         mesh: &mut VisualMesh,
         body: &VisualBody,
         targets: &[Vec3],
+        start: &[Vec3],
+        drawn: f32,
         normals: &[Vec3],
         tick: u64,
         dt: f32,
@@ -977,12 +981,22 @@ impl VisualPipelines {
             crate::traffic::write_buffer(queue, &mesh.state, offset, bytemuck::cast_slice(rows));
             rows.drain(..values.len());
         }
+        if p.reset || drawn < 1.0 {
+            let rows: Vec<_> = start.iter().map(|v| v.extend(0.0).to_array()).collect();
+            crate::traffic::write_buffer(
+                queue,
+                &mesh.state,
+                7 * stride,
+                bytemuck::cast_slice(&rows),
+            );
+        }
         let tail_at = mesh.topology.words.len();
         let header = &mut mesh.topology.words[..h::LEN];
         let tail = &mut mesh.tail;
         tail.clear();
         frame_header(header, body, p, dt, list, world);
         header[h::OWNER] = mesh.owner;
+        header[h::DRAWN] = drawn.to_bits();
         for k in 0..3 {
             header[h::SHIFT + k] = shift[k].to_bits();
         }

@@ -16,6 +16,44 @@ pub enum Wear {
     Bottom = 3,
 }
 
+/// How a garment an import put on a person hangs from the hips.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hang {
+    pub mesh: u32,
+    /// How far below its top it is held, and the way down from there over
+    /// which it comes free (m).
+    pub pin_top: f32,
+    pub pin_fade: f32,
+    /// The bones it lies on: the nodes at their ends, and how thick the body
+    /// is there (m).
+    pub on: Vec<([u32; 2], [f32; 2])>,
+}
+
+impl Hang {
+    /// Those an animation blob tells of, lowest hem first.
+    pub fn read(blob: &Blob<'_>) -> Result<Vec<Hang>, LoadError> {
+        let bytes = blob.raw_opt("hang").unwrap_or_default();
+        let mut words = (bytes.as_chunks::<4>().0.iter()).map(|b| u32::from_le_bytes(*b));
+        let mut out = Vec::new();
+        while let Some(mesh) = words.next() {
+            let mut next = || words.next().ok_or_else(|| invalid(blob, "hang: cut short"));
+            let (pin_top, pin_fade) = (f32::from_bits(next()?), f32::from_bits(next()?));
+            let mut on = Vec::new();
+            for _ in 0..next()? {
+                let ends = [next()?, next()?];
+                on.push((ends, [f32::from_bits(next()?), f32::from_bits(next()?)]));
+            }
+            out.push(Hang {
+                mesh,
+                pin_top,
+                pin_fade,
+                on,
+            });
+        }
+        Ok(out)
+    }
+}
+
 /// The joints and weights of one skinned model primitive, per cooked vertex.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SkinStream {
@@ -23,6 +61,7 @@ pub struct SkinStream {
     pub primitive: usize,
     pub mesh: usize,
     pub wear: Wear,
+    pub hang: Option<std::sync::Arc<Hang>>,
     /// Indices into the skin's joints.
     pub joints: Vec<[u16; 4]>,
     /// Summing to 1 (cooked as unorm16 summing to 65535).
@@ -206,6 +245,14 @@ impl CookedAnimation {
                 .ok_or_else(|| bad("stream out of range".into()))
         };
         let wear = blob.raw_opt("wear").unwrap_or_default();
+        let hangs: Vec<_> = (Hang::read(blob)?.into_iter())
+            .map(std::sync::Arc::new)
+            .collect();
+        if (hangs.iter().flat_map(|h| &h.on))
+            .any(|(n, _)| n.iter().any(|&n| n as usize >= nodes.len()))
+        {
+            return Err(bad("a garment hangs on a node out of range".into()));
+        }
         let mut skin_streams = Vec::with_capacity(streams.len());
         for st in &streams {
             let n = st.vertex_count as usize;
@@ -242,6 +289,7 @@ impl CookedAnimation {
                     3 => Wear::Bottom,
                     _ => return Err(bad("unknown garment fit".into())),
                 },
+                hang: hangs.iter().find(|h| h.mesh == st.mesh).cloned(),
                 joints: joints_out,
                 weights: weights_out,
             });

@@ -35,6 +35,18 @@ const CHAINS: [&[&str]; 5] = [
     &["leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes"],
     &["rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"],
 ];
+/// The bones cloth hanging from the hips lies on.
+const UNDER: [[&str; 2]; 9] = [
+    ["hips", "spine"],
+    ["hips", "leftUpperLeg"],
+    ["hips", "rightUpperLeg"],
+    ["leftUpperLeg", "leftLowerLeg"],
+    ["rightUpperLeg", "rightLowerLeg"],
+    ["leftLowerLeg", "leftFoot"],
+    ["rightLowerLeg", "rightFoot"],
+    ["leftFoot", "leftToes"],
+    ["rightFoot", "rightToes"],
+];
 /// Joints this near each other (m) need no laying along.
 const SAME: f64 = 0.005;
 
@@ -419,6 +431,37 @@ pub(super) fn dress(
         }
 
         let own = weld(&all, by);
+        let arms: Vec<u32> = (slots.iter())
+            .filter(|(n, _)| ["Arm", "Hand", "Shoulder"].iter().any(|p| n.contains(p)))
+            .map(|(_, slot)| *slot)
+            .collect();
+        let sleeve = |w: &Weights| w.pairs().any(|(j, w)| w > 0.25 && arms.contains(&j));
+        let may: Vec<bool> = (own.first.iter())
+            .map(|&(n, v)| !sleeve(&rows[n][v]))
+            .collect();
+        let hang = ["left", "right"]
+            .map(|side| {
+                (["UpperLeg", "LowerLeg", "Foot"].iter())
+                    .map(|n| Some(stand.get(&format!("{side}{n}"))?.1))
+                    .collect::<Option<worn::Leg>>()
+            })
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .and_then(|legs| <[worn::Leg; 2]>::try_from(legs).ok())
+            .and_then(|legs| worn::hangs(&body.solid, &own.solid, &may, &legs))
+            .map(|hang| {
+                let high = (own.solid.positions.iter()).fold(f64::MIN, |m, p| m.max(p.y));
+                let on: Vec<Value> = (UNDER.iter())
+                    .filter_map(|ends| {
+                        let bone = *slots.get(ends[0])?;
+                        let at = [stand.get(ends[0])?.1, stand.get(ends[1])?.1];
+                        let thick = worn::flesh(&body.solid, &weights, bone, at, &own.solid, &hang);
+                        Some(json!([ends[0], ends[1], thick[0], thick[1]]))
+                    })
+                    .collect();
+                json!({"pinTop": high - hang.top, "pinFade": hang.free, "hem": hang.hem, "on": on})
+            });
+
         let from = cloth.positions.len() as u32;
         cloth.positions.extend(own.solid.positions);
         cloth
@@ -455,6 +498,12 @@ pub(super) fn dress(
                     mesh[key] = v.clone();
                 }
             }
+            if let Some(hang) = &hang {
+                if !mesh["extras"].is_object() {
+                    mesh["extras"] = json!({});
+                }
+                mesh["extras"]["ogHang"] = hang.clone();
+            }
             let list = out.list("meshes");
             list.push(mesh);
             let at = list.len() - 1;
@@ -465,9 +514,13 @@ pub(super) fn dress(
                 .as_array_mut()
                 .ok_or("wear: the body has no scene")?
                 .push(json!(node));
-            notes.push(format!(
-                "wear: {name} is mesh {at} (og.Garment `mesh: {at}` makes it cloth)"
-            ));
+            notes.push(match &hang {
+                Some(h) => format!(
+                    "wear: {name} is mesh {at}; it hangs from {:.2} m below its top, and world.instantiate makes that cloth (og.Garment on the entity has its settings; remove it to leave the skeleton's)",
+                    h["pinTop"].as_f64().unwrap_or_default()
+                ),
+                None => format!("wear: {name} is mesh {at} (og.Garment `mesh: {at}` makes it cloth)"),
+            });
         }
     }
     if !keep_body {

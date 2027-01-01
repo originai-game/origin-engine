@@ -611,6 +611,8 @@ impl Renderer {
                 visual.as_mut().expect("a visual body"),
                 body,
                 &rest,
+                &rest,
+                1.0,
                 &[],
                 scene.frame.tick,
                 dt,

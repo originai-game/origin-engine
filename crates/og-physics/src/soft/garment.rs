@@ -21,6 +21,9 @@ pub struct GarmentRig {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GarmentPose {
     pub targets: Vec<Vec3>,
+    /// Where the cloth starts, and starts again after a jump (empty: at its
+    /// targets).
+    pub start: Vec<Vec3>,
     pub normals: Vec<Vec3>,
     pub scale: f32,
     pub capsules: Vec<Capsule>,
@@ -65,6 +68,15 @@ pub(crate) struct GarmentState {
     age: u64,
     #[serde(skip)]
     scratch: xpbd::ScratchCell<GarmentScratch>,
+}
+impl GarmentPose {
+    fn start(&self) -> &Vec<Vec3> {
+        if self.start.len() == self.targets.len() {
+            &self.start
+        } else {
+            &self.targets
+        }
+    }
 }
 impl GarmentRig {
     pub fn check(&self) -> Result<()> {
@@ -112,7 +124,7 @@ impl GarmentState {
             .collect();
         Self {
             key: (key, garment.pin_top.to_bits()),
-            points: pose.targets.clone(),
+            points: pose.start().clone(),
             velocities: vec![Vec3::ZERO; rig.rest.len()],
             inv_mass: og_core::math::inverse_vertex_areas(&rig.rest, &rig.triangles),
             targets: pose.targets.clone(),
@@ -154,7 +166,7 @@ impl GarmentState {
     }
     pub fn hold(&mut self, pose: &GarmentPose) {
         self.scratch.0.w.clear();
-        self.points.clone_from(&pose.targets);
+        self.points.clone_from(pose.start());
         self.velocities.fill(Vec3::ZERO);
         self.targets.clone_from(&pose.targets);
         self.capsules.clone_from(&pose.capsules);

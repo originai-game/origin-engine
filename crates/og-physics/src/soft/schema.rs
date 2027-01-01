@@ -143,6 +143,9 @@ pub struct Garment {
     /// Points within this height of the garment's top at rest stay on the skin.
     #[reflect(name = "pinTop", min = 0, unit = "m", default = 0.04, tunable)]
     pub pin_top: f32,
+    /// The way down from there over which imported cloth comes free.
+    #[reflect(name = "pinFade", min = 0, unit = "m")]
+    pub pin_fade: f32,
     /// Offset behind the skinned target of an enabled spherical backstop.
     #[reflect(min = 0, unit = "m", tunable)]
     pub backstop: f32,
@@ -208,6 +211,7 @@ impl Default for Garment {
             sleep_distance: 0.0,
             max_distance: 0.2,
             pin_top: 0.04,
+            pin_fade: 0.0,
             backstop: 0.0,
             backstop_radius: 0.0,
             body_radius: 0.0,

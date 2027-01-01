@@ -27,7 +27,7 @@ pub(super) fn instantiable(
 }
 
 /// What follows an instance's root: the scene's entities under it, or the
-/// glTF's og.Model on it and its lights. Refused, the root goes with what
+/// glTF's og.Model on it, its hanging clothes' og.Garment and its lights. Refused, the root goes with what
 /// spawned.
 pub(super) fn fill_instance(
     eng: &Engine,
@@ -48,6 +48,11 @@ pub(super) fn fill_instance(
             let bytes = layout.encode(None, Some(&fields))?;
             before_structural(eng);
             eng.world()?.insert_bytes(root, id, &bytes).map_err(err)?;
+            if let Some(garment) = assets::hanging_garment(eng, index)? {
+                let (layout, id) = component(eng, "og.Garment")?;
+                let bytes = layout.encode(None, Some(&garment))?;
+                eng.world()?.insert_bytes(root, id, &bytes).map_err(err)?;
+            }
             assets::spawn_lights(eng, index, root)
         }
     })();

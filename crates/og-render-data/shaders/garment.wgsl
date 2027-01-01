@@ -52,7 +52,7 @@ fn pose(@builtin(global_invocation_id) id: vec3<u32>) {
         position=rest(i);
         delta=n*max(0.0,dot(delta,skin(i,vec4<f32>(n,0)).xyz));
     }
-    points[u32(input[10].x)+i]=vec4<f32>(position+delta*input[10].w,1);
+    points[u32(input[10].x)+i]=vec4<f32>(position+delta,1);
 }
 
 @compute @workgroup_size(64)

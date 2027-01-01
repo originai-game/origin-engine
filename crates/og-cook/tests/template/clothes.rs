@@ -200,3 +200,30 @@ fn a_shape_swells_no_further_than_the_cloth_over_it() {
     }
     assert!(held > 20);
 }
+
+/// A skirt hangs from where it leaves the hips; trousers, however wide, go
+/// round each leg, and a jacket ends at the hips.
+#[test]
+fn what_hangs_from_the_hips_is_told_from_trousers_and_a_jacket() {
+    let body = person(HAND).rigged(json!({})).unwrap();
+    let hang = |cloth: Posts| {
+        let doc = unpack(&put_on(&body, &cloth.glb()).unwrap()).0;
+        doc["meshes"][1]["extras"]["ogHang"].clone()
+    };
+    let skirt = Posts::default().post("skirt", [0., 1.0, 0.], [0., 0.3, 0.], [0.16, 0.36]);
+    let skirt = hang(skirt);
+    let held = 1.0 - skirt["pinTop"].as_f64().expect("a skirt hangs");
+    assert!((0.7..0.97).contains(&held), "held above {held}");
+    // As thick as the leg, which the capsule down it stands in for.
+    let thigh = (skirt["on"].as_array().unwrap().iter())
+        .find(|on| on[0] == "leftUpperLeg")
+        .unwrap();
+    let thick = thigh[2].as_f64().unwrap();
+    assert!((0.06..0.1).contains(&thick), "{thick}");
+
+    let legs = [[0.1, 0.9, 0.], [0.17, 0.1, 0.]];
+    let wide = Posts::default().pair(["left", "right"], legs[0], legs[1], [0.13, 0.13]);
+    assert!(hang(wide).is_null());
+    let jacket = Posts::default().post("jacket", [0., 1.4, 0.], [0., 0.82, 0.], [0.16, 0.2]);
+    assert!(hang(jacket).is_null());
+}
