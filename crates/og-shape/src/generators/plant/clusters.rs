@@ -480,7 +480,10 @@ fn templates(cs: &[Cluster], k: usize) -> Vec<usize> {
 }
 
 /// A baked template's tile: its texel rectangle in the atlas (u0, v0, u1,
-/// v1 as shares of it) and the colour its mean leaf is stored as.
+/// v1 as shares of it) and the colour its mean leaf is stored as. Without
+/// flowers the picture holds each leaf's share of the mean and the card's own
+/// colour says the hue, so that one in autumn colours takes none of the green
+/// it had.
 struct Tile {
     uv: [f64; 4],
     /// The stored colour of the template's mean leaf: a card tinted by its
@@ -571,7 +574,22 @@ fn bake(
     } else {
         mean
     };
-    let gain_all = (0.5 / ref_color.iter().copied().fold(1e-6, f64::max)).clamp(1.0, 8.0);
+    let gain: [f64; 3] = if c.flowers.is_empty() {
+        ref_color.map(|v| 1.0 / v.max(1e-4))
+    } else {
+        [(0.5 / ref_color.iter().copied().fold(1e-6, f64::max)).clamp(1.0, 8.0); 3]
+    };
+    // What is brighter than the picture can hold is made up by its card.
+    let mut held = [0.0f64; 3];
+    for (c, a) in color.iter().zip(&cover) {
+        for k in 0..3 {
+            held[k] += (c[k] * gain[k]).min(1.0) * a;
+        }
+    }
+    let lost: [f64; 3] = std::array::from_fn(|k| {
+        let whole = mean[k] * gain[k] * weight;
+        if whole > 0.0 { held[k] / whole } else { 1.0 }
+    });
     dilate(&mut color, &cover, tile, ref_color);
     let mut kept = 0usize;
     // Most of a tile is the one colour behind its leaves.
@@ -583,7 +601,7 @@ fn bake(
             let i = ty * tile + tx;
             let at = ((row * tile + ty) * side + col * tile + tx) * 4;
             if color[i] != last.0 {
-                let stored = color[i].map(|v| unorm(srgb((v * gain_all).min(1.0))));
+                let stored = std::array::from_fn(|k| unorm(srgb((color[i][k] * gain[k]).min(1.0))));
                 last = (color[i], stored);
             }
             atlas[at..at + 3].copy_from_slice(&last.1);
@@ -597,7 +615,7 @@ fn bake(
     let (u0, v0) = ((col * tile) as f64 + off[0], (row * tile) as f64 + off[1]);
     Tile {
         uv: [u0 / t, v0 / t, (u0 + uw) / t, (v0 + uh) / t],
-        gain: ref_color.map(|m| (m * gain_all).max(1e-6)),
+        gain: std::array::from_fn(|k| (ref_color[k] * gain[k] * lost[k]).max(1e-6)),
         fill: kept as f64 / (uw * uh),
     }
 }

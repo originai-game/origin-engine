@@ -152,17 +152,31 @@ fn scatter_year() -> LeafYear {
 // `crown_cell_leaf`). Of a plant that flowers before its leaves, whose card is
 // baked in flower, a flower, and once it has dropped a leaf (`instead`), which
 // the card draws in its place.
+// `share`: how much of what the card shows there is a leaf, none on its wood.
 struct CardLeaf {
   own: MeshletLeaf,
   instead: bool,
+  share: f32,
 };
 
-fn card_leaf(p: vec3<f32>, world_root: vec3<f32>) -> CardLeaf {
-  let leaf = crown_cell_leaf(scatter.card_leaves[0], p, world_root, scatter_year());
-  if (scatter.card_flowers[0].y >= 0.0) { return CardLeaf(leaf, false); }
-  let flower = crown_cell_leaf(scatter.card_flowers[0], p, world_root, scatter_year());
-  if (flower.leaf.kept >= leaf.leaf.kept) { return CardLeaf(flower, false); }
-  return CardLeaf(leaf, true);
+// `translucency` is the card's there. Its leaves were baked at their own and
+// its wood at none, which the texture's compression moves a little off 0.
+fn card_leaf(p: vec3<f32>, world_root: vec3<f32>, translucency: f32) -> CardLeaf {
+  let flowers = scatter.card_flowers[0].y < 0.0;
+  let whole = select(scatter.card_leaves[3].w, scatter.card_flowers[1].w, flowers);
+  let share = select(0.0, smoothstep(0.25, 0.75, translucency / max(whole, 1e-4)), whole > 0.0);
+  if (share <= 0.0 && !flowers) { return CardLeaf(MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0), false, 0.0); }
+  var leaf = crown_cell_leaf(scatter.card_leaves[0], p, world_root, scatter_year());
+  var instead = false;
+  if (flowers) {
+    let flower = crown_cell_leaf(scatter.card_flowers[0], p, world_root, scatter_year());
+    instead = flower.leaf.kept <= leaf.leaf.kept;
+    if (!instead) { leaf = flower; }
+  }
+  leaf.leaf.kept = mix(1.0, leaf.leaf.kept, share);
+  // A flower outshines the twig it shares a texel with: a little of one is
+  // most of the colour there.
+  return CardLeaf(leaf, instead, select(share, smoothstep(0.05, 0.35, translucency / max(whole, 1e-4)), instead));
 }
 
 // A foliage vertex of the copy `model` in its year (foliage_season.wgsl

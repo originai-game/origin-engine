@@ -91,11 +91,9 @@ fn fs_impostor_shadow(in: ImpostorShadowOut) -> @builtin(frag_depth) f32 {
       + textureSampleLevel(roughness_tex, material_sampler, cover.a1, imp_level).g * cover.wa.y
       + textureSampleLevel(roughness_tex, material_sampler, cover.a2, imp_level).g * cover.wa.z
     ) / total;
-    if (translucency > 0.0) {
-      let p = in.local_pos + in.local_toward * step;
-      let leaf = card_leaf(p, in.root_pos + scatter_origin());
-      leaf_cut = dither_cut(1.0 - leaf.own.leaf.kept, in.clip.xy, shadow_dither_turn());
-    }
+    let p = in.local_pos + in.local_toward * step;
+    let leaf = card_leaf(p, in.root_pos + scatter_origin(), translucency);
+    leaf_cut = dither_cut(1.0 - leaf.own.leaf.kept, in.clip.xy, shadow_dither_turn());
   }
   let cut = shadow_alpha_cut(cover.alpha, BAKED_CUTOFF) || dither_cut(in.fade_extent.x, in.clip.xy, shadow_dither_turn()) || leaf_cut;
   let depth = shadow_card_depth(mul_point(shadow_pass.view_proj, vec4<f32>(surface, 1.0)));

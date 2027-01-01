@@ -87,6 +87,7 @@ struct ImpSurface {
   // The point lit: the card's moved along the eye by the blended depth.
   world: vec3<f32>,
   coverage: ImpCoverage,
+  passes: f32,  // its translucency over the one baked
 };
 
 // One frame's normal (its basis turned into the model's space) and depth.
@@ -159,6 +160,7 @@ fn imp_surface_of(in: ImpostorOut, c: ImpCoverage, world: vec3<f32>) -> ImpSurfa
   s.normal = normalize(m3 * nd.xyz + vec3<f32>(0.0, 1e-6, 0.0));
   s.agree = clamp(length(nd.xyz) / total, 0.0, 1.0);
   s.world = world;
+  s.passes = 1.0;
   return s;
 }
 
@@ -168,26 +170,31 @@ fn imp_surface_of(in: ImpostorOut, c: ImpCoverage, world: vec3<f32>) -> ImpSurfa
 // their part's season and autumn colours); whole elsewhere. The caller cuts what has fallen by
 // the dither and turns the colour (`imp_leaf_surface`).
 fn imp_leaf(in: ImpostorOut, s: ImpSurface) -> CardLeaf {
-  let whole = CardLeaf(MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0), false);
-  if (scatter.card_leaves[0].y <= 0.0 || scatter.leaf_year.fall.w < 0.5 || imp_material(s.coverage).y <= 0.0) { return whole; }
+  let whole = CardLeaf(MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0), false, 0.0);
+  if (scatter.card_leaves[0].y <= 0.0 || scatter.leaf_year.fall.w < 0.5) { return whole; }
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
   let p = transpose(m3) * (s.world - (in.world - in.rest) - in.centre);
-  return card_leaf(p, in.root_extent.xyz + scatter_origin());
+  return card_leaf(p, in.root_extent.xyz + scatter_origin(), imp_material(s.coverage).y);
 }
 
 // `s` with its leaf `l`'s autumn colour in place of its own where the
 // mesh puts it (pbr.wgsl season_base: the own colour turned, then the
 // texture): the baked albedo over the leaves' own colour (card_leaves[3])
 // is the texture's share, which the turned colour is multiplied by, so
-// a tree keeps its hue as it hands off between mesh and card. A leaf drawn
-// in a flower's place takes the flower's own colour out.
+// a tree keeps its hue as it hands off between mesh and card. As it turns
+// only that share's lightness counts: a leaf has next to no blue, and the
+// atlas's rounding of it dyed the crown pink. A leaf drawn in a flower's
+// place takes the flower's own colour out, and passes as much light as a leaf.
 fn imp_leaf_surface(s: ImpSurface, l: CardLeaf) -> ImpSurface {
   let season = meshlet_leaf_color(scatter.card_leaves[1], scatter.card_leaves[2], l.own);
   if (season.a <= 0.0 && !l.instead) { return s; }
   let own = max(scatter.card_leaves[3].rgb, vec3<f32>(1e-3));
   let baked = select(own, max(scatter.card_flowers[1].rgb, vec3<f32>(1e-3)), l.instead);
+  let light = vec3<f32>(luma(s.albedo) / luma(baked));
+  let share = mix(s.albedo / baked, light, select(season.a, 1.0, l.instead));
   var o = s;
-  o.albedo = season_mix(vec4<f32>(own, 1.0), season).rgb * (s.albedo / baked);
+  o.albedo = mix(s.albedo, season_mix(vec4<f32>(own, 1.0), season).rgb * share, l.share);
+  if (l.instead) { o.passes = scatter.card_leaves[3].w / max(scatter.card_flowers[1].w, 1e-4); }
   return o;
 }
 
@@ -428,7 +435,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   s.albedo = surface.albedo;
   s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
   // Lit from behind, foliage lets the sun through, as its mesh does.
-  s.translucency = mat.y;
+  s.translucency = mat.y * surface.passes;
   let v = toward_eye(surface.world);
   var n = surface.normal;
   if (dot(n, v) < 0.0) { n = normalize(n - v * dot(n, v) * 1.01); }

@@ -320,6 +320,29 @@ mod tests {
         }
     }
 
+    /// A season takes the place of a leaf's own colour and its texture stays:
+    /// what hue the texture holds, the autumn colour is dyed with.
+    #[test]
+    fn a_trees_hue_is_its_leaves_own_and_not_their_pictures() {
+        for kind in [Kind::Oak, Kind::Birch, Kind::Willow, Kind::Cherry] {
+            let (p, _) = kind.plant();
+            let grown = plant(&p, 1.).unwrap();
+            let mean = |m: &PlantMesh| {
+                let colors = &m.leaves.colors;
+                let sum = colors
+                    .iter()
+                    .fold(Vec3::ZERO, |a, c| a + Vec3::from_slice(c));
+                sum / colors.len() as f32
+            };
+            let hue = |c: Vec3| c / c.max_element();
+            let own = hue(mean(&grown.full));
+            for level in &grown.levels {
+                let seen = hue(mean(level));
+                assert!(seen.abs_diff_eq(own, 0.06), "{kind:?}: {seen} of {own}");
+            }
+        }
+    }
+
     #[test]
     fn ground_cover_keeps_its_blossoms_and_independent_wind_joints_at_distance() {
         for kind in [Kind::Daisy, Kind::Tulip, Kind::Fern] {

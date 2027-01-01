@@ -570,11 +570,12 @@ struct ScatterGpu {
     /// The year the impostor card's leaf texels follow ([`card_leaves_gpu`]):
     /// rows 1 to 3 of the header of the plant's part with seasonal leaves,
     /// which is rarely the part that draws the card (a tree's wood), then
-    /// that part's own colour before its texture; zero for a card as baked.
+    /// that part's own colour before its texture and, in w, the translucency
+    /// its leaves are baked with; zero for a card as baked.
     card_leaves: [[f32; 4]; 4],
     /// Of a plant that flowers before its leaves, the flowers' header's row 1
-    /// and their own colour: its card is baked in flower, and takes the
-    /// leaves' colour once they hang; zero without.
+    /// and their own colour and translucency: its card is baked in flower, and
+    /// takes the leaves' colour once they hang; zero without.
     card_flowers: [[f32; 4]; 2],
     /// The crown the impostor card's leaf texels stand in
     /// ([`card_crown_gpu`]): of the header of the plant's first part with
@@ -632,11 +633,10 @@ fn card_leaves_gpu<'a>(
         let mean = gpu_mesh(mesh.index())
             .and_then(|m| m.foliage.as_ref())
             .map_or_else(mean, |g| *g.card_mean.get_or_init(mean));
-        let own = scene
+        let (color, through) = scene
             .standard_material(material)
-            .map_or(Vec3::ONE, |m| m.color)
-            * mean;
-        let own = own.extend(1.0).to_array();
+            .map_or((Vec3::ONE, 0.0), |m| (m.color, m.foliage));
+        let own = (color * mean).extend(through).to_array();
         match flower {
             true => flowers = Some([rows[1], own]),
             false => leaves = Some([rows[1], rows[2], rows[3], own]),
