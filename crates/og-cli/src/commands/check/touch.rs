@@ -10,7 +10,7 @@ use oxc_ast::{AstKind, ast::*};
 use oxc_parser::Parser;
 use oxc_semantic::{Semantic, SemanticBuilder, SymbolId};
 use oxc_span::SourceType;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn on_a_phone(create: &Creation) -> bool {
     !matches!(create.platform, Some(Platform::Desktop) | None)
@@ -94,10 +94,10 @@ fn parameter<'a>(
     })
 }
 
-/// Whether a phone's player needs a control for the action `call` declares:
-/// not for one a touch does, nor for an extra of the gamepad's, which a
-/// keyboard has no key for either.
-fn needs_a_thumb<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
+/// The controls the action `call` declares is bound to, each with the side of
+/// its binding it stands on (`control`, `up`, `negative`); None when they are
+/// not written out.
+fn bound<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> Option<Vec<(&'a str, &'a str)>> {
     let bindings = call
         .arguments
         .iter()
@@ -108,7 +108,7 @@ fn needs_a_thumb<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
             _ => None,
         });
     let Some(Expression::ArrayExpression(list)) = bindings else {
-        return true;
+        return None;
     };
     let read: Option<Vec<_>> = list
         .elements
@@ -118,19 +118,69 @@ fn needs_a_thumb<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
             _ => None,
         })
         .collect();
-    let Some(read) = read else {
-        return true;
+    Some(
+        read?
+            .iter()
+            .flat_map(|o| &o.properties)
+            .filter_map(|p| match p {
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    let side = match &p.key {
+                        PropertyKey::StaticIdentifier(k) => k.name.as_str(),
+                        PropertyKey::StringLiteral(k) => k.value.as_str()?,
+                        _ => return None,
+                    };
+                    Some((side, literal(resolve(&p.value, sem)?)?.1))
+                }
+                ObjectPropertyKind::SpreadProperty(_) => None,
+            })
+            .collect(),
+    )
+}
+
+/// What of a `Hud` left to itself gives an action to a phone's player.
+#[derive(Clone, Copy, PartialEq)]
+enum Reach {
+    /// A button under the thumb, or a pair of them.
+    Button,
+    /// Its stick, which the first such action has.
+    Stick,
+    /// The camera's drag, which the first such action has.
+    Drag,
+    Nothing,
+}
+
+/// How the action `call` declares is reached: None when a phone's player
+/// needs no control for it, as for one a touch does, or an extra of the
+/// gamepad's, which a keyboard has no key for either.
+fn reach<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> Option<Reach> {
+    let kind = kind_of(call, sem);
+    let Some(controls) = bound(call, sem) else {
+        return Some(if kind == "axis2" {
+            Reach::Stick
+        } else {
+            Reach::Button
+        });
     };
-    let controls: Vec<_> = read
-        .iter()
-        .flat_map(|o| &o.properties)
-        .filter_map(|p| match p {
-            ObjectPropertyKind::ObjectProperty(p) => Some(literal(resolve(&p.value, sem)?)?.1),
-            ObjectPropertyKind::SpreadProperty(_) => None,
-        })
-        .collect();
-    !controls.contains(&"touch")
-        && (controls.is_empty() || controls.iter().any(|c| !c.starts_with("pad.")))
+    if controls.iter().any(|&(_, c)| c == "touch")
+        || (!controls.is_empty() && controls.iter().all(|(_, c)| c.starts_with("pad.")))
+    {
+        return None;
+    }
+    let keyed = |side: &str, c: &str| {
+        side != "scale"
+            && !c.starts_with("pad.")
+            && !["mouse.x", "mouse.y", "wheel."]
+                .iter()
+                .any(|motion| c.starts_with(motion))
+    };
+    let across = |side: &str| matches!(side, "up" | "down" | "left" | "right");
+    Some(match kind {
+        "axis2" if controls.contains(&("control", "mouse.xy")) => Reach::Drag,
+        "axis2" if controls.iter().any(|&(s, c)| across(s) && keyed(s, c)) => Reach::Stick,
+        "axis2" => Reach::Nothing,
+        "axis" if !controls.iter().any(|&(s, c)| keyed(s, c)) => Reach::Nothing,
+        _ => Reach::Button,
+    })
 }
 
 /// A game's sources as they parsed, by their paths.
@@ -139,9 +189,9 @@ type Sources<'a> = [(&'a Path, Semantic<'a>)];
 /// The actions the game declares, itself or through functions of its own.
 #[derive(Default)]
 struct Declared {
-    names: BTreeSet<String>,
-    /// The axes among them, which no button drives.
-    axes: BTreeSet<String>,
+    names: BTreeMap<String, Reach>,
+    /// The first of them a stick drives, and the camera's drag.
+    first: [Option<String>; 2],
     makers: Vec<Maker>,
 }
 
@@ -228,11 +278,12 @@ impl Declared {
             }
             (Some(e), None) => {
                 if let Some((_, name)) = literal(e)
-                    && needs_a_thumb(call, sem)
+                    && let Some(reach) = reach(call, sem)
                 {
-                    self.names.insert(name.to_owned());
-                    if an_axis(call, sem) {
-                        self.axes.insert(name.to_owned());
+                    self.names.insert(name.to_owned(), reach);
+                    if let Reach::Stick | Reach::Drag = reach {
+                        self.first[usize::from(reach == Reach::Drag)]
+                            .get_or_insert_with(|| name.to_owned());
                     }
                 }
             }
@@ -241,21 +292,22 @@ impl Declared {
     }
 }
 
-/// Whether `call` declares an axis, by a `kind` it says itself or passes on.
-fn an_axis<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
-    let axis = |e: &'a Expression<'a>| {
+/// The kind of the action `call` declares, which it says itself or passes on.
+fn kind_of<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> &'a str {
+    let kind = |e: &'a Expression<'a>| {
         resolve(e, sem)
             .and_then(literal)
-            .is_some_and(|(_, kind)| matches!(kind, "axis" | "axis2"))
+            .map(|(_, kind)| kind)
+            .filter(|kind| matches!(*kind, "axis" | "axis2"))
     };
     call.arguments
         .iter()
         .filter_map(Argument::as_expression)
-        .any(|a| match resolve(a, sem) {
-            Some(Expression::ObjectExpression(o)) => property(o, "kind").is_some_and(axis),
-            Some(_) => axis(a),
-            None => false,
+        .find_map(|a| match resolve(a, sem)? {
+            Expression::ObjectExpression(o) => property(o, "kind").and_then(kind),
+            _ => kind(a),
         })
+        .unwrap_or("button")
 }
 
 #[derive(Default)]
@@ -263,13 +315,18 @@ struct Driven {
     names: BTreeSet<String>,
     /// A touch control's action is made at run time, so none can be called missing.
     open: bool,
-    /// A `Hud` left to itself puts the buttons under the thumb.
-    buttons: bool,
+    /// What a `Hud` is left to do itself: the buttons, the stick and the
+    /// camera's drag.
+    left: [bool; 3],
 }
 
 impl Driven {
     fn drive<'a>(&mut self, e: &'a Expression<'a>, sem: &Semantic<'a>) {
-        match resolve(e, sem).and_then(literal) {
+        let e = resolve(e, sem);
+        if let Some(Expression::BooleanLiteral(_)) = e {
+            return;
+        }
+        match e.and_then(literal) {
             Some((_, name)) => {
                 self.names.insert(name.to_owned());
             }
@@ -299,11 +356,14 @@ impl Driven {
                     if !module.starts_with("@origingame/engine/ui") || SHOWS.contains(&control) {
                         continue;
                     }
-                    // A spread may hold the `actions` as well as not.
-                    self.buttons |= control == "Hud"
-                        && !tag.attributes.iter().any(|a| {
-                            matches!(a, JSXAttributeItem::Attribute(a) if a.is_identifier("actions"))
-                        });
+                    // A spread may hold them as well as not.
+                    if control == "Hud" {
+                        for (left, given) in self.left.iter_mut().zip(["actions", "move", "look"]) {
+                            *left |= !tag.attributes.iter().any(|a| {
+                                matches!(a, JSXAttributeItem::Attribute(a) if a.is_identifier(given))
+                            });
+                        }
+                    }
                     for a in &tag.attributes {
                         let JSXAttributeItem::Attribute(a) = a else {
                             continue;
@@ -363,8 +423,19 @@ pub(super) fn unreached(files: &[(PathBuf, String)]) -> Option<serde_json::Value
     let declared = Declared::of(&sources);
     let missing: Vec<_> = declared
         .names
-        .difference(&driven.names)
-        .filter(|&name| !driven.buttons || declared.axes.contains(name))
+        .iter()
+        .filter(|&(name, reach)| {
+            let first = |k: usize| declared.first[k].as_ref() == Some(name);
+            let [buttons, stick, drag] = driven.left;
+            !driven.names.contains(name)
+                && !match reach {
+                    Reach::Button => buttons,
+                    Reach::Stick => stick && first(0),
+                    Reach::Drag => drag && first(1),
+                    Reach::Nothing => false,
+                }
+        })
+        .map(|(name, _)| name)
         .collect();
     if missing.is_empty() {
         return None;
@@ -379,6 +450,6 @@ pub(super) fn unreached(files: &[(PathBuf, String)]) -> Option<serde_json::Value
         "code": "touch-action",
         "actions": missing,
         "message": format!("no touch control drives {names}, and the game is made for phones"),
-        "fix": "a button: leave `actions` out of `Hud`, which then finds it, or add it there, or give it a `TouchButton`; an axis: `move` or `look` of `Hud`, or a `VirtualJoystick`",
+        "fix": "leave `actions`, `move` and `look` out of `Hud`, which then finds each button and one-axis action with a key, the first two-axis action with keys and the first on `mouse.xy`; or name it there, or give it a `TouchButton` or a `VirtualJoystick`",
     }))
 }

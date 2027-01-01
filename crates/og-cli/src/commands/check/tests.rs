@@ -358,6 +358,10 @@ fn a_phone_game_is_told_of_actions_its_own_functions_declare() {
                 def('jet', 'button', [{ control: 'Space' }, { control: 'pad.a' }]);
                 def('gas', 'axis', [{ negative: 'pad.leftTrigger', positive: 'pad.rightTrigger' }]);
                 def('rudder', 'axis', [{ negative: 'KeyA', positive: 'KeyD' }]);
+                def('walk', 'axis2', [{ up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' }]);
+                def('pan', 'axis2', [{ up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }]);
+                def('gaze', 'axis2', [{ control: 'mouse.xy' }, { up: 'KeyI', down: 'KeyK', left: 'KeyJ', right: 'KeyL' }]);
+                def('zoom', 'axis', [{ control: 'wheel.y' }]);
                 def('point', 'button', [{ control: 'mouse.left' }, { control: 'touch' }]);
                 export function button({ id, key }: { id: string; key: string }) { act({ name: id, bindings: [{ control: key }] }); }
                 function act(desc: object) { og.input.defineAction(world, { actionMap: 'play', ...desc }); }"
@@ -379,16 +383,21 @@ fn a_phone_game_is_told_of_actions_its_own_functions_declare() {
         "const hud = <Hud actions={[{ action: 'jet', label: 'j', icon: 'i', only: 'keys' }]} />;";
     assert_eq!(
         unreached(hud),
-        Some(serde_json::json!(["jet", "rudder", "winch"]))
+        Some(serde_json::json!(["jet", "pan", "rudder", "winch", "zoom"]))
     );
-    // A HUD left to itself finds the buttons, and no axis is one.
+    // A HUD left to itself finds the buttons, the first stick and the first
+    // drag; a wheel is no button.
     assert_eq!(
         unreached("const hud = <Hud />;"),
-        Some(serde_json::json!(["rudder"]))
+        Some(serde_json::json!(["pan", "zoom"]))
+    );
+    assert_eq!(
+        unreached("const hud = <Hud move=\"pan\" look={false} />;"),
+        Some(serde_json::json!(["gaze", "walk", "zoom"]))
     );
     assert_eq!(
         unreached(
-            "const hud = <><Hud actions={[{ action: 'jet', label: 'j', icon: 'i' }]} /><TouchButton action=\"winch\" label=\"w\" /><Hud move=\"rudder\" /></>;"
+            "const hud = <><Hud actions={[{ action: 'jet', label: 'j', icon: 'i' }]} /><TouchButton action=\"winch\" label=\"w\" /><TouchButton action=\"rudder\" label=\"r\" /><TouchButton action=\"zoom\" label=\"z\" /><Hud actions={[]} move=\"pan\" /><Hud actions={[]} /></>;"
         ),
         None
     );

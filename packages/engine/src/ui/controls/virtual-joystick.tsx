@@ -39,6 +39,8 @@ export interface VirtualJoystickProps {
   kind?: VirtualJoystickKind | undefined;
   /** Optional two-axis aim action driven when dragging from `kind="button"`. */
   aim?: string | undefined;
+  /** For a `kind="button"` on a one-axis action: what it gives while held, 1 (the default) or -1 for the other way. Two of them steer. */
+  value?: number | undefined;
   /** Dead-zone ratio `0..0.95` before deflection registers (default `0.15`). */
   deadZone?: number | undefined;
   /** Centers a `stick` zone where the finger lands rather than at rest center. */
@@ -77,6 +79,7 @@ export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
       kind={kind()}
       action={props.action}
       aim={props.aim}
+      value={props.value}
       deadZone={props.deadZone}
       floating={props.floating}
       disabled={props.disabled}
@@ -116,11 +119,14 @@ function useCompactTouch() {
   return () => viewport().width < 600 || viewport().height < 480;
 }
 
+/** @internal A touch button's agent id; an axis's two say which way they go. */
+export const touchId = (action: string, value?: number) => `touch-${action}${value === undefined ? "" : value < 0 ? "-less" : "-more"}`;
+
 /** An input action held by a thumb. `Hud` lays out the play screen's own from its `actions`; use this for one that belongs to a panel. */
-export function TouchButton(props: Pick<VirtualJoystickProps, "action" | "label" | "children" | "class" | "aim" | "part">): UiChild {
+export function TouchButton(props: Pick<VirtualJoystickProps, "action" | "label" | "children" | "class" | "aim" | "part" | "value">): UiChild {
   const small = useCompactTouch();
   return (
-    <VirtualJoystick id={`touch-${props.action}`} kind="button" action={props.action} label={props.label} aim={props.aim} part={props.part}
+    <VirtualJoystick id={touchId(props.action, props.value)} kind="button" action={props.action} label={props.label} aim={props.aim} value={props.value} part={props.part}
       class={`${small() ? "size-14" : "size-20"} ${props.class ?? ""}`}>
       {props.children}
     </VirtualJoystick>

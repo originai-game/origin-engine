@@ -269,7 +269,7 @@ fn sample_one(
         }
     };
     let value = match z.kind {
-        UiZoneKind::Button => Vec2::new(1.0, 0.0),
+        UiZoneKind::Button => Vec2::new(z.value, 0.0),
         UiZoneKind::Cancel => Vec2::ZERO,
         UiZoneKind::Look => {
             if pointer.is_none() {
@@ -413,6 +413,7 @@ mod tests {
             rect,
             dead_zone: 0.0,
             reach: 0.0,
+            value: 1.0,
             floating: false,
             synthetic_input: None,
         }
@@ -467,6 +468,48 @@ mod tests {
         ]);
         assert!((rig.state("move").vector - Vec2::new(0.6, 0.8)).length() < 1e-3);
         assert_eq!(rig.state("look").vector, Vec2::new(13.0, 7.0));
+    }
+
+    #[test]
+    fn two_buttons_drive_an_axis_both_ways_and_a_small_one_takes_the_finger_beside_it() {
+        let mut less = zone(
+            1,
+            "steer",
+            UiZoneKind::Button,
+            Rect::new(100.0, 100.0, 30.0, 30.0),
+        );
+        less.value = -1.0;
+        let more = zone(
+            2,
+            "steer",
+            UiZoneKind::Button,
+            Rect::new(136.0, 100.0, 30.0, 30.0),
+        );
+        let look = zone(
+            3,
+            "look",
+            UiZoneKind::Look,
+            Rect::new(0.0, 0.0, 400.0, 400.0),
+        );
+        let defs = [
+            action("steer", ActionKind::Axis),
+            action("look", ActionKind::Axis2),
+        ];
+        let mut rig = ZoneRig::new(&defs, vec![look, less, more]);
+        // In each, in the gap nearer the first, nearer the second, and past
+        // what 44 px reach.
+        for (x, y, steer) in [
+            (115.0, 115.0, -1.0),
+            (151.0, 115.0, 1.0),
+            (132.0, 115.0, -1.0),
+            (134.0, 115.0, 1.0),
+            (115.0, 94.0, -1.0),
+            (115.0, 92.0, 0.0),
+        ] {
+            rig.tick(&[pointer(1, PointerAction::Down, x, y)]);
+            assert_eq!(rig.state("steer").value, steer, "at {x}, {y}");
+            rig.tick(&[pointer(1, PointerAction::Up, x, y)]);
+        }
     }
 
     #[test]

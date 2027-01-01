@@ -140,6 +140,8 @@ pub struct UiTouchZone {
     /// How far a drag reaches in surface CSS pixels (`0.0` falls back to
     /// [`Self::radius`]).
     pub reach: f32,
+    /// What a button held gives a one-axis action: 1, or -1 for the other way.
+    pub value: f32,
     /// When `true`, a stick's centre moves to where the finger landed.
     pub floating: bool,
     /// Synthetic normalized input injected by automation/probes (`UiControlOp`).

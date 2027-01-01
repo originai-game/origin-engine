@@ -448,6 +448,10 @@ impl Tree {
                         "touchAim" => {
                             self.input.per[e as usize].aim = value.trim().into();
                         }
+                        "touchValue" => {
+                            self.input.per[e as usize].zone_value =
+                                value.trim().parse::<f32>().unwrap_or(0.0).clamp(-1.0, 1.0);
+                        }
                         "deadZone" => {
                             self.input.per[e as usize].dead_zone =
                                 value.trim().parse::<f32>().unwrap_or(0.0).clamp(0.0, 0.95);
