@@ -576,7 +576,9 @@ fn surface(
     }
     scene.mesh(handle).filter(|d| !d.indices.is_empty())?;
     let source = Source::Mesh(handle.index(), scene.mesh_revision(handle.index()), 0);
-    let plain = m.color * (1.0 - m.metalness.clamp(0.0, 1.0)) * tint;
+    // A map's blue is most of a material's metalness: 1 beside one that is none.
+    let metal = m.metalness * mean(gi, m.metalnessMap).z;
+    let plain = m.color * (1.0 - metal.clamp(0.0, 1.0)) * tint;
     let albedo = plain * mean(gi, m.map);
     let uv = m.uv_transforms()[crate::UvTransform::MAP];
     // A card's texels past its cut-out are no colour of it.
@@ -999,6 +1001,23 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     }
     drawn(&mut scene, &[(near, bark, 1.)]);
     assert_eq!(traced(&scene, &mut gi), tree);
+
+    // A stone whose metalness is 1 times a map that says it has none.
+    let none = scene.add_texture(crate::TextureData {
+        width: 1,
+        height: 1,
+        rgba: vec![255, 200, 0, 255],
+        color_space: crate::ColorSpace::Linear,
+        mips: crate::Mips::None,
+    });
+    let stone = scene.add_standard_material(crate::StandardMaterial {
+        color: Vec3::splat(0.5),
+        metalness: 1.0,
+        metalnessMap: none.slot(),
+        ..Default::default()
+    });
+    drawn(&mut scene, &[(mesh, stone, 1.)]);
+    assert_eq!(traced(&scene, &mut gi)[0].albedo, Vec3::splat(0.5));
 }
 
 /// Where the scene puts what [`standing`] collects, and of what: all it
