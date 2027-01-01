@@ -262,6 +262,8 @@ pub struct Tree {
     /// The elements with `shrinkTo`, in no order (a dead or cleared one
     /// leaves at the next [`Tree::measure`]).
     shrinkers: Vec<u32>,
+    /// What a `style` has just placed, and since when ([`placed`]).
+    resting: Vec<(u32, f64)>,
     /// Each text leaf's layout and glyph quads ([`crate::text`]).
     texts: crate::text::Texts,
     /// The collection's revision texts were last measured at: when it
@@ -430,6 +432,7 @@ mod input;
 mod ops;
 mod paint;
 mod para;
+mod placed;
 mod shrink;
 mod stacking;
 mod thumb;
@@ -621,6 +624,7 @@ impl Tree {
             names: Vec::new(),
             spotlights: Vec::new(),
             shrinkers: Vec::new(),
+            resting: Vec::new(),
             texts: Default::default(),
             faces: None,
             plots: Vec::new(),
@@ -1038,6 +1042,7 @@ impl Tree {
         // Purely decorative effects stop requesting frames while reduced.
         self.paint |= self.effects.reduced != reduced_motion;
         self.effects.reduced = reduced_motion;
+        self.rest();
     }
 
     /// Resolve dirty layout without painting or advancing motion. A host can

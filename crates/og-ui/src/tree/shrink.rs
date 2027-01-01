@@ -75,7 +75,7 @@ impl Tree {
         for i in 0..self.shrinkers.len() {
             let e = self.shrinkers[i];
             let p = &self.input.per[e as usize];
-            let least = p.shrink_to;
+            let (least, placed) = (p.shrink_to, p.shrink_placed);
             let size = |step: i32| (1.0 - STEP * step as f32).max(least);
             let last = ((1.0 - least) / STEP - 1e-3).ceil() as i32;
             let had = (((1.0 - p.shrunk) / STEP).round() as i32).min(last);
@@ -84,7 +84,11 @@ impl Tree {
             let (mut at, mut spills) = (had, [false; 2]);
             loop {
                 self.shrink(fonts, e, size(at));
-                let runs = self.runs_over(e);
+                let runs = if placed {
+                    self.placed_over(e)
+                } else {
+                    self.runs_over(e)
+                };
                 if runs == [false; 2] {
                     fits = at;
                 } else {
@@ -100,7 +104,13 @@ impl Tree {
                 };
             }
             self.shrink(fonts, e, size(fits.min(last)));
-            self.spill(e, if fits > last { spills } else { [false; 2] });
+            // A layer over the world never scrolls: it would take the world's presses.
+            let spills = if fits > last && !placed {
+                spills
+            } else {
+                [false; 2]
+            };
+            self.spill(e, spills);
         }
     }
 

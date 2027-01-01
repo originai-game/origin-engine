@@ -71,7 +71,7 @@ export const HOST_PROPS: ReadonlySet<string> = new Set([
   "anchorMatchWidth", "anchorConstrainSize", "anchorSafeArea",
   "flyTo", "flyTime", "flyDelay", "flyArc",
   "lift", "occlusion", "worldSize", "worldNormal", "declutter", "priority",
-  "shrinkTo", "clamp", "clampMargin", "edgeRotate", "scaleAt", "scaleMin", "scaleMax", "maxDistance", "lod",
+  "shrinkTo", "shrinkPlaced", "clamp", "clampMargin", "edgeRotate", "scaleAt", "scaleMin", "scaleMax", "maxDistance", "lod",
   // Accessibility (`a11y.rs`)
   "role", "label", "description", "valueText", "checked", "pressed", "selected",
   "expanded", "busy", "invalid", "required", "hidden", "current", "level", "live",

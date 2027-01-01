@@ -212,6 +212,14 @@ pub(super) struct Per {
     pub shrink_to: f32,
     pub shrunk: f32,
     pub spills: [bool; 2],
+    /// `shrinkPlaced`: what it holds is placed by hand, and words and controls
+    /// past its edge are what does not fit ([`super::placed`]).
+    pub shrink_placed: bool,
+    /// When it was last put elsewhere (such a layer: when it came), how often in
+    /// quick succession, and whether its `style` is what places it.
+    pub moved_at: f64,
+    pub moves: u8,
+    pub styled: bool,
     /// `draggable`: its data (non-empty: a drag source), `dropTarget`:
     /// its id (non-empty: a drop target), `dropAccept`: accepted drag patterns.
     pub drag: Box<str>,
