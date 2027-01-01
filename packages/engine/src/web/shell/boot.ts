@@ -62,6 +62,8 @@ export interface Booted {
   readonly rpc: RpcRings | undefined;
   readonly dpr: number;
   readonly displayKey: string;
+  /** Stops telling the Worker of the page's dynamic range. */
+  readonly unfollowRange: () => void;
 }
 
 /** Starts the engine in `options.worker` on `options.canvas`; resolves once it is ready, rejects (the Worker stopped) when it cannot start. */
@@ -150,13 +152,17 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
   const displayKey = options.displayKey ?? `og.display:${globalThis.location?.pathname ?? "/"}`;
   const lowPower = options.lowPower ?? storedLowPower(displayKey);
   const network = fetchState();
+  // Chrome says `high` of an HDR display only some 0.1 s after the page began, and the window may move to another.
+  const range = globalThis.matchMedia?.("(dynamic-range: high)");
+  const ranged = () => worker.postMessage({ type: "dynamic-range", high: range.matches });
+  const unfollowRange = () => range?.removeEventListener?.("change", ranged);
   worker.postMessage(
     {
       type: "start",
       lowPower,
       ...(network ? { network } : {}),
       ...(options.renderTier ? { renderTier: options.renderTier } : {}),
-      ...(globalThis.matchMedia ? { highDynamicRange: globalThis.matchMedia("(dynamic-range: high)").matches } : {}),
+      ...(range ? { highDynamicRange: range.matches } : {}),
       glue: options.glue,
       wasm: options.wasm,
       ...("threads" in choice ? { lanes: { ...options.lanes!, threads: choice.threads } } : { lanesWhy: choice.why }),
@@ -187,11 +193,15 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
     },
     [offscreen],
   );
+  range?.addEventListener?.("change", ranged);
   let answered: Ready;
   try {
     answered = await ready;
+  } catch (e) {
+    unfollowRange();
+    throw e;
   } finally {
     worker.removeEventListener("message", early);
   }
-  return { ready: answered, platformCalls, canvasLost, ring, rpc, dpr, displayKey };
+  return { ready: answered, platformCalls, canvasLost, ring, rpc, dpr, displayKey, unfollowRange };
 }

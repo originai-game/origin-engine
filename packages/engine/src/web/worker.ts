@@ -118,6 +118,7 @@ export function startWorker(game: GameToken): void {
     // Also closes a partially booted or crashed run. Headless replays await
     // it before destroying Dawn; no timer may start another compile meanwhile.
     if (data.type === "stop") return run.destroy();
+    if (data.type === "dynamic-range") run.highDynamicRange = data.high;
     const engine = run.engine;
     if (!engine || run.crashed) {
       // A request is answered even now, so that nothing on the page waits for an answer that never comes.
@@ -142,6 +143,7 @@ export function startWorker(game: GameToken): void {
       glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));
       if (!run.playing) gate.present();
     }
+    if (data.type === "dynamic-range") glue?.og_web_set_dynamic_range?.(engine.id, data.high);
     if (data.type === "fullscreen") engine.presentFullscreen(data.on);
     if (data.type === "refresh") engine.presentRefresh(data.hz);
     if (data.type === "vsync") loop.vsync(data.time - performance.timeOrigin);

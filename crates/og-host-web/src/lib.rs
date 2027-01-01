@@ -102,6 +102,8 @@ thread_local! {
     static ORPHANED: RefCell<BTreeMap<String, Vec<String>>> = const { RefCell::new(BTreeMap::new()) };
     /// Render-target sizes the shell asked for, by engine, applied before the next frame.
     static RESIZES: RefCell<IdMap<u32, (u32, u32)>> = const { RefCell::new(IdMap::new()) };
+    /// The page's dynamic range where it changed, by engine, applied before the next frame.
+    static RANGES: RefCell<IdMap<u32, bool>> = const { RefCell::new(IdMap::new()) };
     /// The Worker's `fetch(path)` for files nobody fetched yet.
     static FETCHER: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
     /// The Worker's `transcode(key, ktx2, target)`, the only way a Basis
@@ -165,12 +167,27 @@ fn take_resize(engine: u32) -> Option<(u32, u32)> {
     RESIZES.with(|r| r.borrow_mut().remove(&engine))
 }
 
+/// The page's `(dynamic-range: high)` changed: a display that reported it
+/// late, turned it on or off, or a window moved to another. The canvas follows
+/// with its next frame ([`og_render::Renderer::set_high_dynamic_range`]).
+#[wasm_bindgen]
+pub fn og_web_set_dynamic_range(engine: u32, high: bool) {
+    RANGES.with(|r| r.borrow_mut().insert(engine, high));
+}
+
+/// The range `og_web_set_dynamic_range` told since the last frame, taken once.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn take_range(engine: u32) -> Option<bool> {
+    RANGES.with(|r| r.borrow_mut().remove(&engine))
+}
+
 /// The engine is destroyed: what its attached renderer recorded, and a
 /// resize or a canvas it never drew, are dropped.
 pub(crate) fn forget_engine(engine: u32) {
     FORMATS.with(|f| f.borrow_mut().remove(&engine));
     GPUS.with(|g| g.borrow_mut().remove(&engine));
     RESIZES.with(|r| r.borrow_mut().remove(&engine));
+    RANGES.with(|r| r.borrow_mut().remove(&engine));
     #[cfg(target_arch = "wasm32")]
     canvas::forget_canvas(engine);
 }

@@ -406,6 +406,13 @@ impl RenderBackend for CanvasBackend {
         } else {
             RenderTarget::Surface
         };
+        // A canvas configured anew is blank until it is drawn on: this frame
+        // does, before the browser shows it.
+        if matches!(target, RenderTarget::Surface)
+            && let Some(high) = super::take_range(self.engine)
+        {
+            self.renderer.set_high_dynamic_range(high);
+        }
         let previous = self.renderer.history().0;
         match self.renderer.render(scene, &target) {
             Ok(s) => {

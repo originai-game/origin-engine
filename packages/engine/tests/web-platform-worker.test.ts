@@ -417,3 +417,46 @@ test("bootWorker keeps startup platform calls in order and requires ready.rate",
 
   await expect(runBoot({ type: "ready", tier: "standard" })).rejects.toThrow(/tick rate/);
 });
+
+// Chrome reports an HDR display only some 0.1 s after the page began: a fast start asked before that.
+test("a display's range reported after the start reaches the Worker, until the shell stops", async () => {
+  const heard = new Set<() => void>();
+  const range = {
+    matches: false,
+    addEventListener: (_: string, fn: () => void) => heard.add(fn),
+    removeEventListener: (_: string, fn: () => void) => heard.delete(fn),
+  };
+  const turn = (high: boolean) => {
+    range.matches = high;
+    for (const fn of heard) fn();
+  };
+  const own = globalThis.matchMedia;
+  globalThis.matchMedia = ((query: string) => (query === "(dynamic-range: high)" ? range : { matches: false })) as unknown as typeof matchMedia;
+  try {
+    const sent: Array<Record<string, unknown>> = [];
+    let answer: (e: MessageEvent) => void = () => {};
+    const worker = {
+      addEventListener: (type: string, fn: (e: MessageEvent) => void) => {
+        if (type === "message") answer = fn;
+      },
+      removeEventListener() {},
+      postMessage: (m: Record<string, unknown>) => sent.push(m),
+      terminate() {},
+    } as unknown as Worker;
+    const canvas = { clientWidth: 100, clientHeight: 100, width: 100, height: 100, transferControlToOffscreen: () => ({}) } as unknown as HTMLCanvasElement;
+    const booting = bootWorker({ canvas, worker, glue: "g.js", wasm: "g.wasm" });
+    expect(sent[0]?.highDynamicRange).toBe(false);
+    turn(true);
+    answer({ data: { type: "ready", rate: 60 } } as MessageEvent);
+    const { unfollowRange } = await booting;
+    turn(false);
+    unfollowRange();
+    turn(true);
+    expect(sent.slice(1)).toEqual([
+      { type: "dynamic-range", high: true },
+      { type: "dynamic-range", high: false },
+    ]);
+  } finally {
+    globalThis.matchMedia = own;
+  }
+});
