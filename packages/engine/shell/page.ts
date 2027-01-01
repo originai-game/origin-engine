@@ -645,8 +645,14 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
 
   // ── layout ───────────────────────────────────────────────────────────
   const place = () => {
+    // What a pinch magnified shows only a part of the page: times its scale, it is the whole page again
+    // (less an on-screen keyboard), to a hundredth of a px, as the browser's own rounding moves it.
     const vv = globalThis.visualViewport;
-    const viewport = { width: vv?.width ?? innerWidth, height: vv?.height ?? innerHeight };
+    const scale = vv?.scale ?? 1;
+    const whole = (px: number) => Math.round(px * scale * 100) / 100;
+    const viewport = { width: whole(vv?.width ?? innerWidth), height: whole(vv?.height ?? innerHeight) };
+    // Magnified, two fingers on the game are the page's: the player's way back out.
+    document.documentElement.style.setProperty("--og-touch", scale > 1 ? "pinch-zoom" : "none");
     const box = layoutCanvas(viewport, safeAreaInsets(), config.fit, config.aspect, { min: config.aspectMin, max: config.aspectMax });
     canvas.style.position = "absolute";
     canvas.style.left = `${box.left}px`;

@@ -91,6 +91,14 @@ function measureViewport(w: string, h: string): [number, number] | undefined {
   return [r.width, r.height];
 }
 
+/**
+ * Whether an event is a trackpad's pinch (the browser sends a wheel with Ctrl)
+ * on a page already magnified: the browser's, as the player's way back out.
+ */
+export function pinchesPage(e: Event): boolean {
+  return e.type === "wheel" && (e as WheelEvent).ctrlKey && (globalThis.visualViewport?.scale ?? 1) > 1;
+}
+
 /** The page's preferences the UI follows, each with the viewport field it sets. */
 export const PAGE_PREFERENCES = [
   ["reducedMotion", "(prefers-reduced-motion: reduce)"],

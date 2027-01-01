@@ -44,6 +44,7 @@
 // screen reader's click (no pointer, `detail` 0) is.
 
 import type { InjectedInput } from "./input.ts";
+import { pinchesPage } from "./shell/viewport.ts";
 
 /** One node as the Worker sends it (og-ui `a11y::web`). */
 export interface A11yWireNode extends Omit<A11yNode, "parent"> {
@@ -173,7 +174,7 @@ export class A11yMirror {
     // there directly).
     for (const type of FORWARDED) {
       on(type, (e: PointerEvent | WheelEvent) => {
-        if (pathOf(e.target) === null) return;
+        if (pathOf(e.target) === null || pinchesPage(e)) return;
         e.preventDefault();
         e.stopPropagation();
         if (e.type === "pointerdown") this.#held++;
@@ -346,7 +347,7 @@ export class A11yMirror {
       const control = CONTROLS.has(node.role);
       Object.assign(el.style, {
         pointerEvents: control ? "auto" : "none",
-        touchAction: control ? "none" : "",
+        touchAction: control ? "var(--og-touch, none)" : "",
         left: `${node.x - px}px`,
         top: `${node.y - py}px`,
         width: `${Math.max(1, node.width)}px`,

@@ -418,9 +418,29 @@ try {
       const install = await page.until<Hint>(`${HINT}.then((h) => h.hidden !== h.prompted && h)`, 30_000).catch(() => page.eval<Hint>(HINT));
       check(install.prompted ? !install.hidden && install.text === install.offer && install.button === "Install" : install.hidden, `phone: ${install.prompted ? "Chrome prompted: the install hint names the game and offers Install" : "Chrome made no install prompt: no hint"}`, install);
       const gate = save("match3-phone-gate.png", await page.screenshot());
+      // Two fingers on the gate magnify the page: the canvas stays the whole page's, and once the
+      // game plays two fingers on it bring the page back (Safari's WebDriver has no touch).
+      const pinch = async (from: number, to: number) => {
+        const view = await page.eval<{ w: number; h: number }>("({ w: visualViewport.width, h: visualViewport.height })");
+        const fingers = (apart: number) => [-1, 1].map((side, id) => ({ x: view.w / 2, y: view.h / 2 + (side * apart * view.h) / 2, id }));
+        await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(from) });
+        for (let i = 1; i <= 10; i++) await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(from + ((to - from) * i) / 10) });
+        await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        // The page lays out on the frame after the viewport's resize.
+        await page.eval("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+        return page.eval<{ scale: number; canvas: number[] }>("(() => { const r = document.getElementById('og-canvas').getBoundingClientRect(); return { scale: visualViewport.scale, canvas: [r.left, r.top, r.width, r.height].map(Math.round) }; })()");
+      };
+      if (!safari) {
+        const zoomed = await pinch(0.2, 0.7);
+        check(zoomed.scale > 1.5 && zoomed.canvas.join() === "0,0,390,844", "phone: a pinch magnifies the page and the canvas keeps its size", zoomed);
+      }
       const before = await page.eval<number>("__runtime_probe__.tick()");
       await page.tap(195, 422);
       await page.until(`__runtime_probe__.tick().then((t) => t > ${before + 30})`, 30_000);
+      if (!safari) {
+        const back = await pinch(0.8, 0.1);
+        check(back.scale === 1 && back.canvas.join() === "0,0,390,844", "phone: a pinch on the game brings a magnified page back", back);
+      }
       const play = save("match3-phone-play.png", await page.screenshot());
       results["match3 phone"] = { ...size, gate, play };
     } catch (e) {

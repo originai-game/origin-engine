@@ -9,7 +9,7 @@ import type { InjectedInput } from "../input.ts";
 import { LayoutLearner, readLayoutMap, withPlatformKeys, type KeyLabel } from "../keyboard-layout.ts";
 import { TextEntry } from "../text-input.ts";
 import type { Presentation } from "./presentation.ts";
-import { PAGE_PREFERENCES, pagePreferences, watchPixelRatio } from "./viewport.ts";
+import { PAGE_PREFERENCES, pagePreferences, pinchesPage, watchPixelRatio } from "./viewport.ts";
 
 /** The modifier keys' codes: held through other keys, released on their own keyup. */
 const MODIFIER_KEYS = new Set(["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight", "CapsLock"]);
@@ -276,6 +276,7 @@ export function wireInput(canvas: HTMLCanvasElement, sink: InputSink): { text: T
     canvas,
     "wheel",
     (e) => {
+      if (pinchesPage(e)) return;
       e.preventDefault();
       const p = at(e);
       sink.send({ kind: "wheel", x: p.x, y: p.y, deltaX: e.deltaX, deltaY: e.deltaY });
