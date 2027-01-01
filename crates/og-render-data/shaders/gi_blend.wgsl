@@ -312,8 +312,8 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   let inside = cache[0].y > 0.5;
   // Lit from nothing within one frame, each bounce stands for those before it,
   // averaged with them: what comes in at a small window is few of its rays.
-  let jump = gi_params[gi_slice].slice.w != 0u;
-  let anew = restart || jump || cache[0].x >= 0.75 * f32(TEXELS);
+  let jump = bitcast<f32>(gi_params[gi_slice].slice.w);
+  let anew = restart || jump > 0.0 || cache[0].x >= 0.75 * f32(TEXELS);
   // One that comes out learns from the next update, which casts all its rays,
   // and shows until then what little it sees, if that is news, or what it knew.
   let blind = inside || (asleep && !restart);
@@ -323,7 +323,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
     if (t == 0u) { estimator[word + 2u].w = known * (1.0 - bitcast<f32>(gi_params[gi_slice].slice.z)); }
   } else if (t < TEXELS) {
     if (anew) {
-      if (jump && !restart) { y = mix(s.mean, y, 0.5); }
+      if (jump > 0.0 && !restart) { y = mix(s.mean, y, jump); }
       s.mean = y;
       s.short_mean = y;
       s.variance = vec3<f32>(0.0);
