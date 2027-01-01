@@ -28,6 +28,8 @@ pub(crate) fn source() -> String {
         "line_geometry.wgsl",
         "gi_common.wgsl",
         "gi_sample.wgsl",
+        "sky_sh.wgsl",
+        "gi_seen.wgsl",
         "probe_light.wgsl"
     )
     .to_string()

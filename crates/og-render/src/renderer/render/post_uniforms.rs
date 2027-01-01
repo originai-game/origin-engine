@@ -146,8 +146,9 @@ impl Renderer {
                     Some(AoResolution::Half) => 2.0,
                     _ => 1.0,
                 };
-                ao.map_or([0.0, 0.0, divisor, 0.0], |a| {
-                    [a.radius, a.intensity, divisor, 0.0]
+                let sky = scene.lighting.environment.intensity;
+                ao.map_or([0.0, 0.0, divisor, sky], |a| {
+                    [a.radius, a.intensity, divisor, sky]
                 })
             },
             // x: radius per metre of depth (0: fixed), y: 1 for the screen

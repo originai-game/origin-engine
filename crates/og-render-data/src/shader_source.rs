@@ -44,6 +44,7 @@ pub const FRAME_WGSL: &str = concat!(
     wgsl!("sky_look.wgsl"),
     wgsl!("gi_common.wgsl"),
     wgsl!("gi_sample.wgsl"),
+    wgsl!("gi_seen.wgsl"),
     wgsl!("gi_probes.wgsl"),
     wgsl!("sky_sh.wgsl"),
     wgsl!("brdf_table.wgsl"),

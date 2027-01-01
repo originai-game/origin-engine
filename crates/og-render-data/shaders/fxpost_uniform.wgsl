@@ -7,7 +7,7 @@ struct FxPost {
   view: mat4x4<f32>,          // world -> view (normals)
   screen: vec4<f32>,          // full-resolution w, h, 1/w, 1/h
   cam: vec4<f32>,             // x: far, y: 1 orthographic, z: near, w: the AO debug views (1: fract(depth), DebugView::AoDepth; 2: AO unblurred, DebugView::AoRaw)
-  ao: vec4<f32>,              // x: radius (world), y: intensity, z: the AO targets' divisor (1, or 2 at half resolution)
+  ao: vec4<f32>,              // x: radius (world), y: intensity, z: the AO targets' divisor (1, or 2 at half resolution), w: the environment's intensity
   ao2: vec4<f32>,             // x: radius per metre of depth (0: fixed), y: 1 screen method, z: the scale GTAO's raw term is stored over (fs_gtao)
   outline_color: vec4<f32>,   // the scene's outline (linear rgb, coverage)
   outline: vec4<f32>,         // x: scene width (0: none), y: depth threshold, z: normal threshold

@@ -64,6 +64,8 @@ const FXPOST_WGSL: &str = concat!(
     wgsl!("gi_common.wgsl"),
     wgsl!("gi_sample.wgsl"),
     wgsl!("light_leap.wgsl"),
+    wgsl!("sky_sh.wgsl"),
+    wgsl!("gi_seen.wgsl"),
     wgsl!("ssgi.wgsl")
 );
 /// The full-resolution AO blur by gathers (`fs_ao_blur_gather`), appended
@@ -214,6 +216,7 @@ pub(crate) struct FxPostUniform {
     pub view: [[f32; 4]; 4],
     pub screen: [f32; 4],
     pub cam: [f32; 4],
+    /// w: the environment's intensity.
     pub ao: [f32; 4],
     /// x: the AO radius per metre of depth (0: fixed), y: 1 for the screen method.
     pub ao2: [f32; 4],

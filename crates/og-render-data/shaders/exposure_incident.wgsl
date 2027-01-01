@@ -11,7 +11,7 @@ fn vs_incident(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 fn white_radiance(p: vec3<f32>, n: vec3<f32>, frag: vec2<f32>) -> f32 {
   let l = normalize(frame.light_dir.xyz);
   let cosine = max(dot(n, l), 0.0);
-  var c = ambient_light_from(n, gi_gather(p, n, n, 0.0, true));
+  var c = ambient_light_from(n, gi_gather_seen(p, n, n, 0.0, toward_eye(p), gi_open(p), frame.params.x));
   c += sun_radiance_at(p) * (cosine / PI * light_visibility(SUN_LIGHT, p, n, INTEGRATED));
   let lights = frame_lights(frag, p);
   for (var k = 0u; k < lights.y; k++) {

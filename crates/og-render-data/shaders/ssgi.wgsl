@@ -413,7 +413,8 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
     // carries the difference: exact for L1 light, where an even share
     // (`ao` alone) takes too little from a bright wall beside a dark sky
     // and counts its light twice.
-    let g = gi_gather(wp, wn, towards_eye, select(p_len, d, ortho_cam), true);
+    let far = select(p_len, d, ortho_cam);
+    let g = gi_gather_seen(wp, wn, towards_eye, far, towards_eye, far, fxp.ao.w);
     if (g.w > 0.0) {
       let s = to_world * towards;
       let all = gi_eval(g, wn);

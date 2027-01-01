@@ -25,7 +25,7 @@
 // a gather of its own (`cs_water_light`), into one layer of the same tiles:
 //   r, g / b, (the weight, 0, the view depth, its reach)
 // Prepended by fxpost_uniform.wgsl, line_geometry.wgsl,
-// gi_common.wgsl and gi_sample.wgsl.
+// gi_common.wgsl, gi_sample.wgsl, sky_sh.wgsl and gi_seen.wgsl.
 
 @group(0) @binding(0) var<uniform> fxp: FxPost;
 @group(0) @binding(1) var tex_depth: texture_2d<f32>;
@@ -126,8 +126,8 @@ fn cs_probe_light(@builtin(global_invocation_id) id: vec3<u32>) {
   let packed = textureLoad(tex_gbuffer, px, 0).xy;
   let n = oct_decode(packed);
   let at = seen_at(px, d);
-  let front = gi_gather(at.p, n, at.v, at.open, true);
-  let back = gi_gather(at.p, -n, -at.v, 0.0, true);
+  let front = gi_gather_seen(at.p, n, at.v, at.open, at.v, at.open, fxp.ao.w);
+  let back = gi_gather_seen(at.p, -n, -at.v, 0.0, at.v, at.open, fxp.ao.w);
   let reach = light_reach(at, n, d);
   textureStore(out_front, q, held(front.r));
   textureStore(out_front, q + right, held(front.g));
@@ -171,7 +171,7 @@ fn cs_water_light(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let at = seen_at(px, d);
   let up = vec3<f32>(0.0, 1.0, 0.0);
-  let light = gi_gather(at.p, up, at.v, at.open, true);
+  let light = gi_gather_seen(at.p, up, at.v, at.open, at.v, at.open, fxp.ao.w);
   textureStore(out_front, q, held(light.r));
   textureStore(out_front, q + right, held(light.g));
   textureStore(out_front, q + down, held(light.b));
