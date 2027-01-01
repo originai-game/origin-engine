@@ -105,6 +105,9 @@ pub(super) struct SimWave {
 #[derive(Default)]
 pub(super) struct FrameGpuPlan {
     pub(super) waves: Vec<SimWave>,
+    pub(super) min_sub_counters: u32,
+    pub(super) compact_particle_slots: u32,
+    pub(super) compact_trail_slots: u32,
     pub(super) compact_tiles: u32,
     pub(super) compact_indirect: u32,
 }

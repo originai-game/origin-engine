@@ -181,7 +181,7 @@ impl ParticleRenderer {
 
     /// Advances every system of the scene and the renderer's own
     /// (`internal`), plans batched GPU simulation waves, alive compaction +
-    /// indirect draw args, and writes the lean draw uniforms.
+    /// indirect draw args for upload after the scene's instance records.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -829,6 +829,9 @@ impl ParticleRenderer {
         let (waves, min_sub_counters) = assemble_waves(pool, &work);
         out.gpu_plan = FrameGpuPlan {
             waves,
+            min_sub_counters,
+            compact_particle_slots: work.compact_particle_slots,
+            compact_trail_slots: work.compact_trail_slots,
             compact_tiles: pool.compact_tiles_cpu.len() as u32,
             compact_indirect: pool.indirect_init_cpu.len() as u32,
         };
@@ -893,25 +896,37 @@ impl ParticleRenderer {
             }
         }
 
-        // Grow persistent Mega-Pool buffers and upload simulation/compaction work.
-        self.pool.ensure_persistent(device, min_sub_counters)?;
-        self.pool.upload_points(device, queue)?;
-        self.pool.upload_sim_work(device, queue)?;
-        self.pool.upload_compact_work(
-            device,
-            queue,
-            work.compact_particle_slots,
-            work.compact_trail_slots,
-        )?;
-
         // Record deferred commits so `simulate` confirms them if the frame runs.
         {
             let mut cache = self.pool.cache.lock().expect("particle sim cache");
             cache.committed = false;
             cache.pending_commits = work.commits;
         }
+        self.draw_entries = draw_entries;
+        Ok(out)
+    }
+
+    /// Allocate after the geometry, so the initial burst of transient effects
+    /// does not determine the layout of the long-lived instance buffers.
+    pub fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &ParticleFrame,
+    ) -> Result<(), RenderError> {
+        let plan = &frame.gpu_plan;
+        self.pool.ensure_persistent(device, plan.min_sub_counters)?;
+        self.pool.upload_points(device, queue)?;
+        self.pool.upload_sim_work(device, queue)?;
+        self.pool.upload_compact_work(
+            device,
+            queue,
+            plan.compact_particle_slots,
+            plan.compact_trail_slots,
+        )?;
 
         // Upload lean draw-only emitter uniforms.
+        let draw_entries = &self.draw_entries;
         if !draw_entries.is_empty() {
             let size = EMITTER_DRAW_STRIDE * draw_entries.len() as u64;
             if size > self.emitter_draw_buffer.size() {
@@ -951,8 +966,7 @@ impl ParticleRenderer {
                 std::mem::swap(&mut self.cpu_bytes, &mut self.cpu_written);
             }
         }
-        self.draw_entries = draw_entries;
-        Ok(out)
+        Ok(())
     }
 
     /// Writes the parameters of [`ParticleRenderer::expand_sprites`]'

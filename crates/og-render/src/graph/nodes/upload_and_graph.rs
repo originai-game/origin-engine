@@ -65,6 +65,9 @@ impl Renderer {
         self.rw.instances.origins_scratch = std::mem::take(&mut cw.frame_cull.origins);
         stages.end("instance records");
 
+        self.particles
+            .gpu
+            .upload(&self.device, &self.queue, &fx.particle_frame)?;
         let moved = ListsMoved {
             gpu_cull: cw.cull.gpu_cull,
             sorted: cw.sorted,
