@@ -188,6 +188,8 @@ pub struct SimInputDelta {
     pub surface: InputSurface,
     pub events: Vec<InjectedInput>,
     pub virtual_actions: Vec<NormalizedVirtualAction>,
+    /// What the player used, the presses kept from the world included.
+    pub device: Option<crate::Device>,
     pub capture_mask: InputCaptureMask,
 }
 

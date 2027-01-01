@@ -125,6 +125,7 @@ impl HostInputRouter {
             surface: self.surface,
             events: Vec::new(),
             virtual_actions,
+            device: og_input::actions::device_used(&self.ui_input, &self.ui_pointers, self.surface),
             capture_mask: self.capture_mask,
         }
     }
