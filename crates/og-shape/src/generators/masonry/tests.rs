@@ -22,6 +22,7 @@ fn masonry() -> Masonry {
         tone: 0.2,
         hue: 0.03,
         turn: 2.0,
+        form: Form::LIFE,
     }
 }
 

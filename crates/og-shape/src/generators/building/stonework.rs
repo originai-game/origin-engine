@@ -231,7 +231,10 @@ pub(super) fn lay(
     rises: &[f64],
     site: &Site,
 ) -> Result<(), String> {
-    let m = &st.laid;
+    let m = &Masonry {
+        form: acc.form,
+        ..st.laid
+    };
     let front = round(&laid[0].outer);
     if let Some(r) = &st.ruin {
         r.check(front)?;

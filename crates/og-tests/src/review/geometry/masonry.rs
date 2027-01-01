@@ -6,6 +6,7 @@ use crate::registry::{GfxScene, Variant};
 use crate::stage::{ground, kit, light};
 use glam::{DVec2, Mat4, Vec2, Vec3};
 use og_api::wire;
+use og_core::form::Form;
 use og_core::math::double;
 use og_render::{
     Camera, ColorSpace, Material, MaterialHandle, MeshData, Mips, Projection, RenderScene,
@@ -104,6 +105,7 @@ fn tower(radius: f64, gate: f64, broken: &[(f64, f64)]) -> Result<(Laid, Mesh), 
         tone: 0.34,
         hue: 0.04,
         turn: 2.0,
+        form: Form::LIFE,
     };
     let sides = 32;
     let ring: Vec<DVec2> = (0..sides)

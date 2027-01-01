@@ -75,6 +75,7 @@ fn building(footprint: Vec<DVec2>, stone: bool, rooms: &[f64], stairs: Option<St
                 tone: 0.0,
                 hue: 0.0,
                 turn: 0.0,
+                form: og_core::form::Form::LIFE,
             },
             ring: 0.4,
             ruin: None,

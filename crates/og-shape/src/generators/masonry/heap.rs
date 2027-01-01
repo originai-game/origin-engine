@@ -108,6 +108,7 @@ pub fn heap(
     if !(0.0..=1.0).contains(&left) {
         return Err(format!("masonry: a heap's left is 0 to 1, not {left}"));
     }
+    let shown = m.drawn(thickness);
     let mut out = Laid::default();
     let (f, starts) = joined(walls)?;
     let lost: Vec<Lost> = (walls.iter().zip(starts))
@@ -471,8 +472,15 @@ pub fn heap(
             seed: l.seed,
         };
         stone::prism(&mut out.collision, &block.outline, block.d, &[], &place);
-        stone::stone(&mut out.stones, &mut out.breaks, &block, m, &[], &place);
-        tint(&mut out, l.seed, m);
+        stone::stone(
+            &mut out.stones,
+            &mut out.breaks,
+            &block,
+            &shown,
+            &[],
+            &place,
+        );
+        tint(&mut out, l.seed, &shown);
     }
     Ok(out)
 }

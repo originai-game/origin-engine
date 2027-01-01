@@ -2,6 +2,7 @@
 //! panels' would be, and what a break took is gone with all that lay on it.
 
 use glam::{DVec2, Vec2, Vec3};
+use og_core::form::Form;
 use og_core::math::double;
 use og_shape::generators::Mesh;
 use og_shape::generators::building::{
@@ -31,7 +32,7 @@ fn tower(sides: u32, radius: f64, ruin: Option<Ruin>) -> Building {
         faces: Vec::new(),
         joined: Vec::new(),
         seed: 4,
-        form: og_core::form::Form::LIFE,
+        form: Form::LIFE,
         ground: None,
         foundation: Foundation {
             level: Level::Fixed,
@@ -67,6 +68,7 @@ fn tower(sides: u32, radius: f64, ruin: Option<Ruin>) -> Building {
                 tone: 0.2,
                 hue: 0.03,
                 turn: 2.0,
+                form: Form::LIFE,
             },
             ring: 0.42,
             ruin,

@@ -1,4 +1,5 @@
 use og_api::wire;
+use og_core::form::Form;
 use og_core::glam::DVec3;
 
 fn role_of(r: wire::BuildingRole) -> og_shape::generators::building::Role {
@@ -42,6 +43,7 @@ pub(crate) fn masonry(m: &wire::MasonryDesc) -> og_shape::generators::masonry::M
         tone: m.tone,
         hue: m.hue,
         turn: m.turn,
+        form: Form::LIFE,
     }
 }
 

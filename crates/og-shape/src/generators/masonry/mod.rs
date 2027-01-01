@@ -33,6 +33,7 @@ pub use heap::{Lost, heap};
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DVec2, DVec3};
+use og_core::form::Form;
 use og_core::hash::{mix64, splitmix64};
 use og_core::math::double;
 
@@ -80,6 +81,10 @@ pub struct Masonry {
     /// The most a stone's texture, its bedding, leans off level either way,
     /// in degrees.
     pub turn: f64,
+    /// The style's shape language, for what is drawn: a stone rounder and
+    /// plainer than these numbers say. Where stones lie, and what is solid,
+    /// stays as they say.
+    pub form: Form,
 }
 
 impl Masonry {
@@ -129,6 +134,33 @@ impl Masonry {
             }
         }
         Ok(())
+    }
+
+    /// These stones as their form draws them in a wall of `thickness`.
+    fn drawn(&self, thickness: f64) -> Masonry {
+        let Form { roundness, .. } = self.form;
+        if self.form.is_life() {
+            return *self;
+        }
+        let small = self.course.min(self.length).min(self.bed);
+        let ease = self.ease.max(0.38 * small * roundness);
+        Masonry {
+            ease,
+            // The mortar lies under the round of their edges.
+            recess: self.recess.max((0.8 * ease).min(0.2 * thickness)),
+            // One stands out past the next.
+            rough: self.form.push(self.rough, 0.25 * small),
+            // Flat faces: all the detail a stone has, and most of its
+            // triangles.
+            relief: if self.form.simplicity > 0.0 {
+                0.0
+            } else {
+                self.relief
+            },
+            chip: self.chip * (1.0 - self.form.simplicity),
+            tone: self.tone.max(0.5 * self.form.simplicity),
+            ..*self
+        }
     }
 }
 
@@ -848,6 +880,7 @@ pub fn lay(
     if levels.len() < 2 {
         return Err("masonry: a wall has a course or more".into());
     }
+    let drawn = m.drawn(thickness);
     let plain = Path::new(f, [None, None])?.squared(&f.cuts, thickness)?;
     let mitred = Path::new(f, f.corners)?;
     let length = plain.length();
@@ -1276,11 +1309,11 @@ pub fn lay(
             &mut out.stones,
             &mut out.breaks,
             b,
-            m,
+            &drawn,
             &plain.bends(lo, hi),
             &place,
         );
-        tint(&mut out, b.seed, m);
+        tint(&mut out, b.seed, &drawn);
     }
 
     // The heads: wedges on radial joints, or a lintel, each the wall's
@@ -1294,6 +1327,13 @@ pub fn lay(
     for (k, h) in holes.iter().enumerate().filter(|(_, h)| !h.open) {
         let hs = mix64(seed ^ (k as u64 + 1).wrapping_mul(0xa076_1d64_78bd_642f));
         let wedges = head(h, m);
+        // A style's wedges still bear on each other: worn as much as the
+        // wall's larger stones, they would swim in its mortar.
+        let wedged = Masonry {
+            ease: m.ease.max(0.4 * drawn.ease),
+            rough: m.rough,
+            ..drawn
+        };
         let lost = |i: usize| ruin.down.contains(&[HEAD, k, 0, i]);
         for (i, wedge) in wedges.iter().enumerate().filter(|(i, _)| !lost(*i)) {
             let torn = lost(i + 1) || i.checked_sub(1).is_some_and(lost);
@@ -1309,12 +1349,12 @@ pub fn lay(
             );
             // Its joints' mortar stands back from its underside; behind
             // its back lies the courses'.
-            let core = inset(wedge, m.recess, true);
+            let core = inset(wedge, drawn.recess, true);
             if core.len() >= 3 {
                 stone::prism(
                     &mut out.core,
                     &core,
-                    [m.recess - thickness, -m.recess],
+                    [drawn.recess - thickness, -drawn.recess],
                     &bends,
                     &solid_place,
                 );
@@ -1329,11 +1369,18 @@ pub fn lay(
                 seed: mix64(hs ^ i as u64),
             };
             if b.outline.len() >= 3 {
-                stone::stone(&mut out.stones, &mut out.breaks, &b, m, &bends, &|p, d| {
-                    let q = plain.at(p.x, d);
-                    DVec3::new(q.x, p.y, -q.y)
-                });
-                tint(&mut out, b.seed, m);
+                stone::stone(
+                    &mut out.stones,
+                    &mut out.breaks,
+                    &b,
+                    &wedged,
+                    &bends,
+                    &|p, d| {
+                        let q = plain.at(p.x, d);
+                        DVec3::new(q.x, p.y, -q.y)
+                    },
+                );
+                tint(&mut out, b.seed, &drawn);
             }
         }
     }
@@ -1369,7 +1416,7 @@ pub fn lay(
         .collect();
     // Mortar stands behind both faces of the wall, and whole between two
     // halves of it.
-    let core_depth = |d: [f64; 2]| [d[0].max(m.recess - thickness), d[1].min(-m.recess)];
+    let core_depth = |d: [f64; 2]| [d[0].max(drawn.recess - thickness), d[1].min(-drawn.recess)];
     for (row, spans) in standing.iter().enumerate() {
         for s in spans {
             if row > 0 && standing[row - 1].iter().any(|b| same(b, s)) {
@@ -1405,14 +1452,14 @@ pub fn lay(
                 .iter()
                 .any(|h| !h.open && h.spring >= y[1] - 1e-6 && h.cut.s[0] < b && h.cut.s[1] > a);
             let back = |e: End| match e {
-                End::Side | End::Free => m.recess,
+                End::Side | End::Free => drawn.recess,
                 _ => 0.0,
             };
             let core = outline(
                 y,
                 s.lo,
                 s.hi,
-                [0.0, if over { 0.0 } else { m.recess }],
+                [0.0, if over { 0.0 } else { drawn.recess }],
                 s.ends.map(back),
                 tips,
             );
@@ -1421,13 +1468,24 @@ pub fn lay(
             }
         }
     }
+    if !m.form.is_life() {
+        // Mortar of the stones' own colour would leave them one pale sheet.
+        out.core.colors = vec![MORTAR; out.core.positions.len()];
+    }
     Ok(out)
 }
 
-/// Colours what the stone `seed` added to `l`.
+/// A style's mortar beside its stones' lightest.
+const MORTAR: [f32; 4] = [0.5, 0.46, 0.46, 1.0];
+
+/// Colours what the stone `seed` added to `l`: a style has three tones.
 fn tint(l: &mut Laid, seed: u64, m: &Masonry) {
     let draw = |k: u64| unit(mix64(seed ^ k));
-    let light = 1.0 - m.tone * draw(0x71);
+    let dark = match draw(0x71) {
+        share if m.form.simplicity > 0.0 => (3.0 * share).floor() / 2.0,
+        share => share,
+    };
+    let light = 1.0 - m.tone * dark;
     let warm = m.hue * (draw(0x72) - 0.5);
     let c = [light * (1.0 + warm), light, light * (1.0 - warm), 1.0].map(|v| v.min(1.0) as f32);
     for mesh in [&mut l.stones, &mut l.breaks] {

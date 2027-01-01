@@ -246,7 +246,8 @@ pub(super) fn stone(
     // No worn edge or chip meets another across the stone.
     let small = (hi - lo).min_element().min(b.d[1] - b.d[0]);
     // One stone is worn more than the next.
-    let ease = (m.ease * (0.5 + 1.4 * draw(0x21) * draw(0x21))).min(0.12 * small);
+    let ease = (m.ease * (0.5 + 1.4 * draw(0x21) * draw(0x21)))
+        .min((0.12 + 0.1 * m.form.roundness) * small);
 
     // Its planes: the sides', then each end's, a shown one dressed a little
     // out of true.
@@ -371,17 +372,21 @@ pub(super) fn stone(
             }
         }
         // The edges into the wall, where its sides are seen: at an opening,
-        // a corner, a break, and all round a stone that goes through.
+        // a corner, a break, and all round a stone that goes through, or
+        // that a style makes round.
         for i in 0..n {
             let j = (i + n - 1) % n;
-            let seen = b.shown == [true; 2]
+            let seen = m.form.roundness > 0.0
+                || b.shown == [true; 2]
                 || !matches!(b.ends[usize::from(q[i].x > middle.x)], End::Joint);
             // A break's edges are fresh.
             if !seen || snapped(i) || snapped(j) {
                 continue;
             }
             let e = (planes[i].n + planes[j].n).normalize();
-            let by = worn(0x3000 + i as u64) * (1.0 - planes[i].n.dot(planes[j].n)).min(1.0);
+            let by = (1.0 + 0.5 * m.form.roundness)
+                * worn(0x3000 + i as u64)
+                * (1.0 - planes[i].n.dot(planes[j].n)).min(1.0);
             let plane = Plane {
                 p: q[i].extend(0.0) - e * 0.7 * by,
                 n: e,

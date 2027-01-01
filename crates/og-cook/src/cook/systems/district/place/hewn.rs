@@ -53,6 +53,7 @@ const BLOCKS: Masonry = Masonry {
     tone: 0.42,
     hue: 0.16,
     turn: 6.0,
+    form: Form::LIFE,
 };
 
 impl Chamber {

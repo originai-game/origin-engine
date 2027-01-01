@@ -20,6 +20,8 @@ pub(super) fn covers(pattern: P) -> bool {
             | P::Cloth
             | P::Leather
             | P::Stone
+            | P::Sandstone
+            | P::Granite
     )
 }
 
