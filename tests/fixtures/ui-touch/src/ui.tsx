@@ -1,0 +1,66 @@
+import { og, type World } from "@origingame/engine";
+import { For, Show, Text, View, mount, useStore, useWorld } from "@origingame/engine/ui";
+import { AbilitySlot, Button, ChoiceList, Hud, KeyHints, MenuEntry, MenuList, Screen, TouchButton, defineScreenStack } from "@origingame/engine/ui/controls";
+
+export const screens = defineScreenStack({
+  id: "ui", state: "session", initial: "playing",
+  screens: {
+    playing: { world: "run", above: "hold", maps: ["session", "gameplay"], hud: true },
+    paused: { hud: false, maps: ["menu"] },
+    title: { world: "run", hud: false, maps: ["menu"] },
+  },
+  pause: { from: "playing", open: "paused" },
+});
+
+/** Which HUD is up: `own` lays out the thumb itself, `bare` has no screen stack, `chosen` and `none` are given their actions. */
+export const mode = (world: World) => og.ui.scope(world, "ui-touch", { session: true }).writable("mode", "own");
+
+const Guard = () => <AbilitySlot id="guard" icon="base/ui/shield" name="Guard" action="guard" cooldown={3} cooldownMax={6} />;
+
+function Play() {
+  const now = useStore(mode(useWorld()));
+  return (
+    <>
+      <Show when={now() === "own"}>
+        <Hud stack={screens} move="rig.move" bottomEnd={() => <Guard />} bottomStart={() => <KeyHints hints={[{ action: "strike", label: "Swing" }, { action: "tap", label: "Look closer" }]} />}>
+          <TouchButton action="horn" label="Horn" class="absolute start-4 top-4" />
+          <View class="absolute start-1/3 top-1/3 w-48">
+            <ChoiceList choices={[{ index: 0, text: "Who goes there?" }]} actions={["ask"]} onChoose={() => {}} />
+            <Button id="lamp" label="Lamp" action="lamp" onPress={() => {}} class="pointer-events-auto">Lamp</Button>
+          </View>
+        </Hud>
+      </Show>
+      <Show when={now() === "bare"}><Hud bottomEnd={() => <Text>Distance</Text>} /></Show>
+      <Show when={now() === "chosen"}><Hud stack={screens} pause={false} bottomEnd={() => <Guard />} actions={[{ action: "horn", label: "Horn", icon: "base/ui/shield" }]} /></Show>
+      <Show when={now() === "none"}><Hud stack={screens} pause="Halt" actions={[]} /></Show>
+    </>
+  );
+}
+
+/** A title with a name 168 px high over its menu, and a pause menu beside a card of all the player can do: a monitor's sizes. */
+function Menus() {
+  return (
+    <>
+      <Screen stack={screens} name="title" class="justify-center items-start ps-[7%]">
+        <Text class="text-[168px] leading-[168px]">Ember</Text>
+        <Text class="mt-7">The fire is still lit.</Text>
+        <MenuList label="Title" class="mt-12 gap-1">
+          <For each={["start", "settings", "credits"]}>{(id) => <MenuEntry id={id()} label={id()} class="h-[52px]" autofocus={id() === "start"} />}</For>
+        </MenuList>
+      </Screen>
+      <Screen stack={screens} name="paused" class="flex-row items-center justify-center gap-14">
+        <MenuList label="Paused" class="w-[340px] gap-1">
+          <For each={["resume", "again", "options", "leave"]}>{(id) => <MenuEntry id={id()} label={id()} class="h-[52px]" autofocus={id() === "resume"} />}</For>
+        </MenuList>
+        <View class="w-[720px] px-9 py-8 gap-1.5">
+          <For each={["Move", "Look", "Strike", "Guard", "Roll", "Run", "Drink", "Lock on", "Cast", "Call", "Map", "Pack"]}>{(what) => <Text class="h-7">{what()}</Text>}</For>
+        </View>
+      </Screen>
+    </>
+  );
+}
+
+export function mountUi(world: World): void {
+  mount(world, Play, {});
+  mount(world, Menus, {}, { layer: "menu" });
+}
