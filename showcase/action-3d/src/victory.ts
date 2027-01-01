@@ -1,7 +1,7 @@
 // The scene beyond the Ash Gate streams in behind the duel and is let go when
 // the knight falls (og.scene). After the revenant falls, the duel's time goes
 // to the leaderboard and the warden's achievements unlock (og.platform), and
-// the gate waits on its scene behind a loading stage (og.loading). Once it is
+// the gate waits on its scene (og.scene.progress). Once it is
 // in and the finisher's slow motion is over, the knight raises his sword
 // (og.anim), the gate's glow swells (og.tween), and walking into the gate's
 // threshold (a physics sensor) puts that scene in place.
@@ -87,10 +87,8 @@ export const VictoryLap = defineSystem(
     if (v.stage === 1) {
       const p = must(og.scene.progress(world, "gate"));
       v.gateLoaded = p.fraction;
-      must(og.loading.stage(world, { id: "gate", fraction: p.fraction, label: "The Ash Gate" }));
       // The gate opens once it is loaded and the finisher's slow motion is over.
       if (p.ready && must(world.resource(Shots)).finisherTicks === 0) {
-        must(og.loading.done(world));
         v.stage = 2;
         must(world.set(world.find("gate-threshold")!, og.Collider, { enabled: true }));
         const blocker = world.find("gate-portcullis-blocker");

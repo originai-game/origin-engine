@@ -1,6 +1,5 @@
 // The street is built a step at a time behind the loading screen
-// (src/loading-ui.tsx), a frame between two steps, so the screen is up from
-// the first frame and its bar moves.
+// (src/loading-ui.tsx): the engine shows a frame between two steps.
 import { defineResource, defineSystem, og, u32, type AnyComponent, type AnyResource, type World } from "@origingame/engine";
 import { beyond } from "./beyond.ts";
 import { Takeoff } from "./body.ts";
@@ -33,11 +32,8 @@ const STEPS: readonly (readonly [stage: "dark" | "street" | "people" | "light", 
   ["light", (world) => { keepView(world); og.render.compile(world); }],
 ];
 export function startLoading(world: World): void {
-  must(og.loading.stage(world, { id: STEPS[0]![0] }));
+  must(og.loading.stage(world, { fraction: 0 }));
 }
-
-/** One frame catches up at most four ticks (GameDesc.maxCatchUpTicks), so each step has a frame of its own. */
-const EVERY = 4;
 
 const BUILT: readonly (AnyComponent | AnyResource)[] = [
   Swing, og.Mesh, og.Collider, og.RigidBody, og.Transform, og.Parent, og.PointLight, og.RectLight, og.SpotLight, og.Volume, og.FogVolume, og.ReflectionProbe, og.IrradianceRegion,
@@ -47,20 +43,13 @@ const BUILT: readonly (AnyComponent | AnyResource)[] = [
 
 export const Build = defineSystem("Build", { writes: [Loading, ...BUILT] }, (_q, _time, world) => {
   const loading = must(world.resource(Loading));
-  // The first frame is the screen alone.
-  if (loading.step > STEPS.length || !world.tick || world.tick % EVERY) return;
-  const at = loading.step++;
-  if (at < STEPS.length) {
-    const next = STEPS[at + 1]?.[0] ?? "light";
-    STEPS[at]![1](world);
-    must(og.loading.stage(world, { id: next, fraction: (at + 1) / STEPS.length }));
-  } else keepStart(world);
+  if (loading.step === STEPS.length) return;
+  STEPS[loading.step++]![1](world);
+  const next = STEPS[loading.step]?.[0] ?? "light";
+  must(og.loading.stage(world, { fraction: loading.step / STEPS.length, label: og.i18n.t(world, `load.${next}`) }));
+  // Last, so that what a new game rewinds to is built, and says so.
+  if (loading.step === STEPS.length) keepStart(world);
 });
 
 /** Whether the street stands: at the same tick on every host. */
-export const built = (world: World): boolean => must(world.resource(Loading)).step > STEPS.length;
-
-/** The cover comes off once a frame draws the whole street. Only the screen waits for it: the world is the same on every host. */
-export const LoadingDone = defineSystem("LoadingDone", { reads: [Loading] }, (_q, _time, world) => {
-  if (built(world) && !og.loading.status(world).done && og.loading.idle(world)) must(og.loading.done(world));
-});
+export const built = (world: World): boolean => must(world.resource(Loading)).step === STEPS.length;
