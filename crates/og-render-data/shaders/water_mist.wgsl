@@ -9,6 +9,10 @@
 // The wind takes each cloud along in a plume (fall/drift.rs): MIST_PUFFS clouds down its way, by the age of the
 // droplets in them, each wider and thinner the further it has gone and less of it left; in still air they are one.
 //
+// Under a toon style each instance is a round lump of froth or a drop thrown up where the water strikes
+// (fall/mist.rs `lumps`): out and up at its own speed and down again by the clock, swelling as it leaves and gone as it
+// lands, lit in two tones with a clean edge.
+//
 // It is lit as droplets of some tens of microns light: single scattering of the sun (Mie's forward lobe, a
 // Henyey–Greenstein of g 0.8 with a quarter even, the shadows' and clouds' included) and of the light around it
 // (the sky's, from every side), turning even as its optical depth grows (the light scattered more than once). The
@@ -85,6 +89,19 @@ fn mist_erf(x: f32) -> f32 {
   return sign(x) * sqrt(1.0 - exp(-x2 * (1.2732395 + a * x2) / (1.0 + a * x2)));
 }
 
+// A thrown lump at the clock: xyz its middle (world), w its radius. Each throw goes another way than the last.
+fn mist_lump(in: MistIn) -> vec4<f32> {
+  let throws = water.body.clock.x / in.look.x + in.look.z * 17.0;
+  let t = fract(throws);
+  let own = fract(floor(throws) * 0.61803399 + in.look.z);
+  let turn = 1.4 * (own - 0.5);
+  let way = vec2<f32>(in.along.x * cos(turn) - in.along.z * sin(turn), in.along.x * sin(turn) + in.along.z * cos(turn));
+  let age = t * in.look.x;
+  let at = in.centre.xyz + vec3<f32>(way.x, in.look.y * (1.0 - t), way.y) * age;
+  let size = smoothstep(-0.15, 0.3, t) * (1.0 - smoothstep(0.55, 1.0, t)) * (0.75 + 0.5 * own);
+  return vec4<f32>((water.body.model * vec4<f32>(at, 1.0)).xyz, in.centre.w * size);
+}
+
 @vertex
 fn vs_mist(@builtin(vertex_index) vi: u32, in: MistIn) -> MistOut {
   let corner = vec2<f32>(
@@ -93,6 +110,19 @@ fn vs_mist(@builtin(vertex_index) vi: u32, in: MistIn) -> MistOut {
   );
   let centre = (water.body.model * vec4<f32>(in.centre.xyz, 1.0)).xyz;
   let pool = (water.body.model * vec4<f32>(in.centre.x, in.look.w, in.centre.z, 1.0)).y;
+  if (style_toon()) {
+    let lump = mist_lump(in);
+    let right = select(frame.view_right.xyz, normalize(cross(lump.xyz - frame.view_pos.xyz, frame.view_up.xyz)), frame.view_pos.w < 0.5);
+    let up = select(frame.view_up.xyz, normalize(cross(right, lump.xyz - frame.view_pos.xyz)), frame.view_pos.w < 0.5);
+    var o: MistOut;
+    o.world = lump.xyz + (right * corner.x + up * corner.y) * lump.w * 1.1;
+    o.clip = frame.view_proj * vec4<f32>(o.world, 1.0);
+    o.centre = lump;
+    o.look = vec4<f32>(in.look.xyz, pool);
+    o.along = in.along;
+    o.bend = in.bend;
+    return o;
+  }
   var reach = MIST_REACH * in.centre.w;
   var middle = centre;
   let carried = !mist_still(in.along.xyz, in.bend.xyz);
@@ -186,8 +216,32 @@ fn mist_billow(p: vec3<f32>, centre: vec4<f32>, look: vec4<f32>, way: vec2<f32>)
   return clamp(1.0 + 1.1 * (0.65 * a + 0.35 * b), 0.0, 2.2);
 }
 
+fn mist_lump_shade(in: MistOut) -> vec4<f32> {
+  let p = in.world;
+  let c = in.centre.xyz;
+  let v = toward_eye(c);
+  let q = (p - c) / max(in.centre.w, 1e-4);
+  let r = length(q);
+  let aa = clamp(fwidth(r), 1e-3, 0.5);
+  // It runs out into the froth it stands in.
+  let cover = (1.0 - smoothstep(1.0 - aa, 1.0, r)) * smoothstep(0.0, 0.35 * in.centre.w + 0.01, p.y - in.look.w);
+  if (cover < 0.01) { discard; }
+  let n = normalize(q + v * sqrt(max(1.0 - r * r, 0.0)));
+  let l = normalize(frame.light_dir.xyz);
+  let up = vec3<f32>(0.0, 1.0, 0.0);
+  var sun = 1.0;
+  if (frame.light_dir.w > 0.5) { sun = light_visibility(SUN_LIGHT, c, l, OFF_SURFACE); }
+  let sky_e = surface_irradiance(ShadeAt(c, up, up, v, in.clip.xy, false, false, false), up, gi_sample_at(c, up));
+  // In the light of the froth on the pool (water_surface.wgsl water_drawn), its under side a tone down from it.
+  let lit = smoothstep(-aa, aa, dot(n, l) + 0.35 * n.y - 0.2);
+  let key = frame.light_color.rgb * (max(l.y, 0.0) / PI * mix(style_bands(0.0, 0.0), 1.0, style_cast(sun, 0.0)));
+  let color = water.body.foam_color.rgb * (key * mix(0.65, 1.0, lit) + sky_e * mix(0.88, 1.0, lit));
+  return vec4<f32>(apply_fog_over(color, c) * cover, cover);
+}
+
 @fragment
 fn fs_mist(in: MistOut) -> @location(0) vec4<f32> {
+  if (style_toon()) { return mist_lump_shade(in); }
   let ortho = frame.view_pos.w > 0.5;
   let o = select(frame.view_pos.xyz, in.world, ortho);
   let r = select(normalize(in.world - frame.view_pos.xyz), frame.view_forward.xyz, ortho);

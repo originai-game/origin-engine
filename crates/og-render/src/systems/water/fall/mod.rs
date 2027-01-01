@@ -17,6 +17,7 @@
 //!   takes a fluid's place comes down behind it, each breaking up
 //!   among the fluid's water;
 //! - its **mist** ([`mist`], `water_mist.wgsl`): soft clouds of droplets
+//!   (round lumps of froth and drops under a toon style, which draws no spray)
 //!   over its pool, on every quality, that the wind takes along
 //!   ([`drift`]) and drives at a lens in it ([`FallsFrame::driven`]);
 //! - its **drops and spray** ([`spray`]): emitters of the engine's particle
@@ -175,6 +176,8 @@ struct Course {
     mist: f32,
     spray: f32,
     left: Vec<usize>,
+    /// Made for a toon style: lumps of froth in place of mist and spray.
+    drawn: bool,
     curtain: Option<Curtains>,
     /// Its mist in the body's frame, each cloud with its fall's
     /// [`og_env::river::Fall::point`], and the buffer the frame's sorted
@@ -192,20 +195,27 @@ struct Course {
 }
 
 impl Course {
-    fn fits(&self, course: &Arc<River>, mist: f32, spray: f32, left: &[usize]) -> bool {
+    fn fits(
+        &self,
+        course: &Arc<River>,
+        (mist, spray): (f32, f32),
+        left: &[usize],
+        drawn: bool,
+    ) -> bool {
         self.course.same_course(course)
             && self.mist == mist
             && self.spray == spray
             && self.left == left
+            && self.drawn == drawn
     }
 
     fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         course: &Arc<River>,
-        mist: f32,
-        spray: f32,
+        (mist, spray): (f32, f32),
         left: &[usize],
+        drawn: bool,
         before: Option<&Course>,
     ) -> Course {
         let mut jets: Vec<Jet> = course.falls().into_iter().map(Jet::new).collect();
@@ -249,9 +259,11 @@ impl Course {
             .iter()
             .flat_map(|j| {
                 let of = j.fall.point;
-                mist::blobs(j, mist, false)
-                    .into_iter()
-                    .map(move |b| (of, b))
+                let made = match drawn {
+                    true => mist::lumps(j, mist),
+                    false => mist::blobs(j, mist, false),
+                };
+                made.into_iter().map(move |b| (of, b))
             })
             .collect();
         let capacity = blobs.len() + left.len() * mist::IMPACTS;
@@ -287,7 +299,7 @@ impl Course {
                 (j.fall, impact)
             })
             .collect();
-        let share = spray * mist;
+        let share = if drawn { 0.0 } else { spray * mist };
         let sprays = jets
             .iter()
             .flat_map(|j| {
@@ -300,6 +312,7 @@ impl Course {
             mist,
             spray,
             left: left.to_vec(),
+            drawn,
             curtain,
             fixed: blobs.len(),
             blobs,
@@ -329,8 +342,9 @@ impl Falls {
     /// their emitters at `quality`'s spray share, the mist sorted for `eye`
     /// (the frame's coordinates). What the host drew as a fluid
     /// ([`FallFluids`]) is left to it where the device simulates them
-    /// (`fluids`). Courses no body draws any more are let go. `now`: the
-    /// time drawn (s), which the wind has carried their mist until.
+    /// (`fluids`). `drawn`: under a toon style. Courses no body draws any more
+    /// are let go. `now`: the time drawn (s), which the wind has carried their
+    /// mist until.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -338,7 +352,7 @@ impl Falls {
         bodies: &[WaterBody],
         quality: &WaterQuality,
         (eye, focal, now): (Vec3, f32, f64),
-        fluids: bool,
+        (fluids, drawn): (bool, bool),
     ) -> FallsFrame {
         for c in &mut self.courses {
             c.used = false;
@@ -374,11 +388,19 @@ impl Falls {
             let found = self
                 .courses
                 .iter()
-                .position(|c| !c.used && c.fits(&river.course, mist, spray, &left));
+                .position(|c| !c.used && c.fits(&river.course, (mist, spray), &left, drawn));
             let slot = found.unwrap_or_else(|| {
                 let mut same = self.courses.iter();
                 let before = same.find(|c| c.course.same_course(&river.course));
-                let made = Course::new(device, queue, &river.course, mist, spray, &left, before);
+                let made = Course::new(
+                    device,
+                    queue,
+                    &river.course,
+                    (mist, spray),
+                    &left,
+                    drawn,
+                    before,
+                );
                 self.courses.push(made);
                 self.courses.len() - 1
             });
@@ -415,7 +437,7 @@ impl Falls {
                 }
                 plumes.insert(air.key, drift);
                 carried.push((point, plume));
-                if wind != Vec3::ZERO && mesh.is_some() {
+                if wind != Vec3::ZERO && mesh.is_some() && !drawn {
                     let clouds = clouds.unwrap_or_else(|| mist::blobs(&jet, mist, false));
                     let water = mist::water(&clouds, &plume, eye);
                     driven += wind * (water * mist::strikes(wind.length()));
@@ -504,7 +526,11 @@ impl Falls {
                     let of = carried.iter().find(|(p, _)| *p == point);
                     of.map_or_else(Default::default, |(_, plume)| *plume)
                 };
-                let sorted = mist::sorted(&c.blobs, plume, eye);
+                let pool = |point| c.curtain.as_ref().and_then(|made| made.pool(point));
+                let sorted = match c.drawn {
+                    true => mist::afloat(&c.blobs, pool, eye),
+                    false => mist::sorted(&c.blobs, plume, eye),
+                };
                 crate::traffic::write_buffer(queue, buffer, 0, bytemuck::cast_slice(&sorted));
             }
             if !curtains.is_empty() || !c.blobs.is_empty() {

@@ -283,7 +283,7 @@ impl WaterRenderer {
             &scene.world.water,
             &quality,
             (eye, focal, now),
-            fluid,
+            (fluid, scene.look.stylise.material.toon),
         );
         self.waves
             .spray(scene, eye, quality.spray, &mut self.falls_frame.spray);

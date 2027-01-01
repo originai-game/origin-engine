@@ -16,6 +16,9 @@
 //! tall one in a plume up its curtain, and the air the plunge drives out
 //! carries some downstream.
 //!
+//! Under a toon style none hangs: the water strikes up round lumps of froth
+//! and drops instead ([`lumps`]), which the shader throws by the clock.
+//!
 //! The wind takes each cloud along in a plume ([`super::drift`]): the
 //! droplets it holds at every age, spread wider the further they have gone.
 
@@ -224,6 +227,80 @@ pub(super) fn blobs(jet: &Jet, amount: f32, impact: bool) -> Vec<MistBlob> {
             0.3 * density,
         ));
     }
+    out
+}
+
+/// How hard what strikes the pool falls back on a lump and on a drop (m/s²):
+/// froth is light, and is drawn to hang.
+const LUMP_FALL: f32 = 3.5;
+const DROP_FALL: f32 = 7.0;
+/// The most lumps, and as many drops, along a landing.
+const LUMPS: usize = 28;
+
+/// What a fall strikes up under a toon style, `amount` its river's mist:
+/// lumps of froth along its landing and drops over them. Each is thrown
+/// again as it comes down: [`MistBlob::along`] is how fast it goes out (m/s),
+/// `rise` up, `density` how long it is out (s), `radius` its largest.
+pub(super) fn lumps(jet: &Jet, amount: f32) -> Vec<MistBlob> {
+    let strike = ((jet.impact() - 1.5) / 3.0).clamp(0.0, 1.0);
+    let drop = jet.drop().min(12.0);
+    let radius = (0.1 + 0.07 * drop) * strike;
+    if radius <= 0.03 || amount <= 0.0 {
+        return Vec::new();
+    }
+    let out = jet.toward();
+    let across = Vec3::Y.cross(out);
+    let landing = jet.landing();
+    let foot = jet.fall.foot.with_y(jet.pool());
+    let n = (amount * 5.0 * landing / radius).ceil().min(LUMPS as f32) as usize;
+    let mut seed = jet.seed;
+    let mut next = || {
+        seed = (seed * 7.31 + 0.137).fract();
+        seed
+    };
+    let mut thrown = Vec::with_capacity(2 * n);
+    for (kind, size, high, fall) in [
+        (0.0, radius, 0.3 * radius + 0.05 * drop, LUMP_FALL),
+        (1.0, 0.24 * radius, radius + 0.16 * drop, DROP_FALL),
+    ] {
+        for k in 0..n {
+            let x = 2.0 * (k as f32 + next()) / n as f32 - 1.0;
+            let rise = (2.0 * fall * high * (0.5 + 0.5 * next())).sqrt();
+            let life = 2.0 * rise / fall;
+            let away = out * (0.2 + next()) + across * (x + next() - 0.5);
+            let reach = (1.0 + kind) * radius * (0.8 + 0.8 * next());
+            thrown.push(MistBlob {
+                centre: (foot + across * (x * landing)).to_array(),
+                radius: size * (0.6 + 0.4 * next()),
+                density: life,
+                rise,
+                seed: next(),
+                floor: foot.y,
+                along: (away.normalize_or_zero() * (reach / life)).to_array(),
+                ..MistBlob::zeroed()
+            });
+        }
+    }
+    thrown
+}
+
+/// `lumps` for drawing from `eye`, the farthest first, each on its pool as it
+/// stands now (`pool`, by its fall's point).
+pub(super) fn afloat(
+    lumps: &[(usize, MistBlob)],
+    pool: impl Fn(usize) -> Option<f32>,
+    eye: Vec3,
+) -> Vec<MistBlob> {
+    let mut out: Vec<MistBlob> = (lumps.iter())
+        .map(|(point, b)| {
+            let mut b = *b;
+            b.floor = pool(*point).unwrap_or(b.floor);
+            b.centre[1] = b.floor;
+            b
+        })
+        .collect();
+    let far = |b: &MistBlob| Vec3::from(b.centre).distance_squared(eye);
+    out.sort_by(|a, b| far(b).total_cmp(&far(a)));
     out
 }
 
