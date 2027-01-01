@@ -265,6 +265,18 @@ impl Output {
         }
     }
 
+    /// Presents in `space` from now on, with `headroom`. The surface's format
+    /// stays, and both spaces are encoded (the web's): all but these two
+    /// uniforms is the same.
+    pub fn set_space(&mut self, queue: &wgpu::Queue, space: Space, headroom: f32) {
+        self.curve = curve(space, headroom);
+        (self.space, self.headroom) = (space, headroom);
+        self.last_peak.set(headroom);
+        let p3 = matches!(space, Space::DisplayP3 | Space::ExtendedDisplayP3);
+        let to = bytemuck::cast::<_, [u8; 8]>([headroom, f32::from(p3)]);
+        crate::traffic::write_buffer(queue, &self.uniform, 8, &to);
+    }
+
     /// The brightest the frame shows under `limit` (CSS
     /// `dynamic-range-limit`), as a multiple of SDR white: the transfer
     /// clamps there.

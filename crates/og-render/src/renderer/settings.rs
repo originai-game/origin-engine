@@ -135,6 +135,34 @@ impl Renderer {
         }
     }
 
+    /// The host's word on the display's dynamic range, changed since
+    /// [`RenderDesc::display_high_dynamic_range`]: the surface takes the range
+    /// it would have been made with. Nothing is compiled and no target made
+    /// again, as the frame composes alike for either range; a surface of plain
+    /// sRGB, which the game asked for or the display has alone, stays.
+    pub fn set_high_dynamic_range(&mut self, high: bool) {
+        self.desc.display_high_dynamic_range = Some(high);
+        let (Some((surface, config)), Some(output)) = (&mut self.surface, &mut self.display) else {
+            return;
+        };
+        let info = display::display_info(surface.display_hdr_info(&self.adapter), Some(high));
+        let headroom = display::display_headroom(&info);
+        let caps = surface.get_capabilities(&self.adapter);
+        let Some((format, space)) = display::choose(&caps, self.desc.output, headroom) else {
+            return;
+        };
+        if format != config.format || space == config.color_space {
+            return;
+        }
+        config.color_space = space;
+        surface.configure(&self.device, config);
+        self.surface_suboptimal = false;
+        let headroom = display::headroom(&self.desc, space, headroom);
+        output.set_space(&self.queue, space, headroom);
+        self.info.hdr = space.is_hdr();
+        self.info.wide_gamut = display::wide(space);
+    }
+
     /// Brings the shadow maps and the samples per pixel to the frame's
     /// quality ([`RenderScene::quality`]): another
     /// [`RenderQuality::shadow_map_scale`] makes the shadow maps again at

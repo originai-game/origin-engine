@@ -228,7 +228,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       const ua = data.canvas ? navigator.userAgent : "";
       const cpuPassTimingOnly = /AppleWebKit\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
       const attaching = data.canvas
-        ? glue.og_web_attach_canvas(engine.id, data.canvas, data.lowPower === true, data.highDynamicRange, cpuPassTimingOnly, data.renderTier)
+        ? glue.og_web_attach_canvas(engine.id, data.canvas, data.lowPower === true, run.highDynamicRange ?? data.highDynamicRange, cpuPassTimingOnly, data.renderTier)
         : glue.og_web_attach_offscreen(engine.id, data.offscreen!.width, data.offscreen!.height, data.renderTier);
       const attached = await attaching.then(
         (bytes) => {

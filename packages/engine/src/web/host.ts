@@ -233,6 +233,8 @@ export interface WebExtras {
   /** RGBA8 rows top to bottom. */
   og_web_put_image?(key: number, width: number, height: number, rgba: Uint8Array): void;
   og_web_fail_image?(key: number, reason: string): void;
+  /** The page's `(dynamic-range: high)` changed: the canvas follows it from its next frame. */
+  og_web_set_dynamic_range?(engine: number, high: boolean): void;
   /** `highDynamicRange`: the page's `(dynamic-range: high)`, which the Worker cannot ask (undefined: unknown). */
   og_web_attach_canvas(engine: number, canvas: OffscreenCanvas, lowPower: boolean, highDynamicRange?: boolean, cpuPassTimingOnly?: boolean, renderTier?: "compat"): Promise<Uint8Array>;
   /** The same WebGPU renderer without presentation (a Node/Dawn capture host). */

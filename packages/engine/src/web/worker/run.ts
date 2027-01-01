@@ -55,6 +55,8 @@ export class Run {
   canvas: OffscreenCanvas | undefined;
   /** Unconsumed images, or null when the browser presents the canvas directly. */
   bitmapPending: number | null = null;
+  /** The page's last word on its dynamic range since `start`, for a renderer not made yet. */
+  highDynamicRange: boolean | undefined;
   /** The canvas is one the page made after the browser lost the first (FrameLoop.canvasLost). */
   canvasReplaced = false;
   rendering = false;

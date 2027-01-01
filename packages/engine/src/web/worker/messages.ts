@@ -130,6 +130,8 @@ export type Message =
   | { type: "fullscreen"; on: boolean }
   /** The display's refresh as the page measured it (shell/display.ts), Hz: og_present_refresh. */
   | { type: "refresh"; hz: number }
+  /** The page's `(dynamic-range: high)` changed: as `Start.highDynamicRange`. */
+  | { type: "dynamic-range"; high: boolean }
   /** The page's display frame a Worker without requestAnimationFrame asked for (its `vsync`): its time on the shared timeline (performance.timeOrigin + the frame's timestamp). */
   | { type: "vsync"; time: number }
   | { type: "bitmap-consumed" }

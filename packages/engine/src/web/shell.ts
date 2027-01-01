@@ -337,7 +337,7 @@ export class Shell {
       worker.terminate();
       throw new Error("bitmap presentation requires a bitmaprenderer canvas");
     }
-    const { ready, platformCalls, canvasLost, ring, rpc, dpr, displayKey } = await bootWorker(options);
+    const { ready, platformCalls, canvasLost, ring, rpc, dpr, displayKey, unfollowRange } = await bootWorker(options);
     const shell = new Shell(worker, ready, rpc, canvas, displayKey);
     shell.#bitmap = bitmap;
     shell.#ring = ring;
@@ -377,6 +377,7 @@ export class Shell {
     });
     shell.#a11y = wired.mirror;
     shell.#text = wired.text;
+    shell.#listeners.push(unfollowRange);
     shell.#display = new DisplayClock((message) => shell.worker.postMessage(message), () => shell.#playing && shell.#error === null, shell.#listeners);
     return shell;
   }
