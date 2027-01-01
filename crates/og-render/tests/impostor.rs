@@ -557,7 +557,7 @@ fn parallel_rays_select_the_same_frame_but_depth_follows_the_copy_scale() {
             top: 0.0,
             reveal: 1.0,
             fade_out: false,
-            foliage: None,
+            foliage: [None; 2],
         });
     }
     // The bar at z=0.3 hides only the flattened copy (z=0.125).

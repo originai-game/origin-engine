@@ -458,6 +458,7 @@ impl MeshFoliage {
         let colours = s.autumn_color.iter().chain(&s.autumn_color2);
         if !(s.season.is_finite()
             && s.shift.is_finite()
+            && s.bloom.is_finite()
             && colours.into_iter().all(|x| x.is_finite()))
         {
             return Err(format!("its season must be finite: {s:?}"));
@@ -531,8 +532,8 @@ impl MeshFoliage {
             c.extend(self.top).to_array(),
             [
                 self.leaves as u32 as f32,
-                s.season.clamp(0.0, 1.0),
-                s.shift,
+                s.packed()[0],
+                s.packed()[1],
                 self.crown_reach.packed(),
             ],
             // Wood turns to no colour in autumn: its row holds its moss.

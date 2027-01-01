@@ -22,6 +22,8 @@ fn season_row(s: og_render_data::foliage::LeafSeason) -> MaterialRow {
         autumn2_g,
         autumn2_b,
         season_shift: s.shift,
+        bloom: s.bloom,
+        after_flowers: s.after_flowers.into(),
         litter: s.litter.amount,
         litter_length: s.litter.size[0],
         litter_width: s.litter.size[1],

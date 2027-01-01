@@ -347,6 +347,22 @@ impl LeafYear {
             }
         }
     }
+
+    /// What lies of the petals of a plant that stands in flower for `bloom`
+    /// days from `day` 0 of its leaves' bud, and how fast they fall, against
+    /// the day most do (0..1 each). They fall over the last of those days
+    /// (foliage_season.wgsl `season_flower`) and are gone some days later.
+    pub fn petals(&self, day: f32, bloom: f32) -> [f32; 2] {
+        let LeafYear::Seasonal { bud, .. } = *self else {
+            return [0.0; 2];
+        };
+        const DROP: f32 = 0.45;
+        const ROT: f32 = 14.0;
+        let x = wrap(day - bud);
+        let t = (x / bloom.max(1e-3) - DROP) / (1.0 - DROP);
+        let lies = smooth(0.0, 1.0, t) * (1.0 - smooth(0.0, ROT, x - bloom));
+        [lies, (4.0 * t * (1.0 - t)).max(0.0)]
+    }
 }
 
 /// A deciduous tree's leaves on `day` at `latitude` in climate `c`.
@@ -399,6 +415,34 @@ pub fn follow(day: f32, calendar: f32, advance: f32, change: f32, dt: f32) -> f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ways this could fail: petals lie before any fell, fall once the last
+    /// has dropped, lie all summer, or come and go overnight.
+    #[test]
+    fn petals_lie_from_the_bloom_to_some_days_past_it() {
+        let year = leaf_year(&Climate {
+            mean: 10.0,
+            range: 20.0,
+            day_range: 8.0,
+        });
+        let LeafYear::Seasonal { bud, .. } = year else {
+            panic!("{year:?}");
+        };
+        let on = |since: f32| year.petals(wrap(bud + since), 14.0);
+        assert_eq!(on(5.0), [0.0, 0.0]);
+        assert!(on(10.0)[1] > 0.9, "{:?}", on(10.0));
+        let [lie, fall] = on(14.5);
+        assert!(lie > 0.9 && fall == 0.0, "{lie} {fall}");
+        assert_eq!(on(30.0), [0.0, 0.0]);
+        assert_eq!(on(-3.0), [0.0, 0.0]);
+        for d in -10..40 {
+            assert!(
+                (on(d as f32 + 1.0)[0] - on(d as f32)[0]).abs() < 0.25,
+                "{d}"
+            );
+        }
+        assert_eq!(LeafYear::Bare.petals(100.0, 14.0), [0.0; 2]);
+    }
 
     /// Ways this could fail: leaves lie in summer or under a tree whose own
     /// still hang, come or go overnight, or one that never sheds has some.

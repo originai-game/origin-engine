@@ -101,7 +101,8 @@ fn num(v: &Value, k: &str, default: f32) -> f32 {
 /// A glTF material's `extras.ogFoliage` as a leaf's season, as the cook
 /// and an uncooked load both read it: `season` (0 evergreen to 1
 /// deciduous), `autumnColor` and `autumnColor2` (linear RGB) and
-/// `seasonShift` (days late, negative early), each [`LeafSeason`]'s
+/// `seasonShift` (days late, negative early), `bloom` (the days a flower
+/// stands) and `afterFlowers`, each [`LeafSeason`]'s
 /// default where absent and clamped to its range.
 ///
 /// [`LeafSeason`]: og_render_data::foliage::LeafSeason
@@ -121,6 +122,8 @@ pub fn leaf_season(og_foliage: &Value) -> og_render_data::foliage::LeafSeason {
         season: num(og_foliage, "season", 0.0).clamp(0.0, 1.0),
         autumn_color: color("autumnColor", d.autumn_color),
         autumn_color2: color("autumnColor2", d.autumn_color2),
+        bloom: num(og_foliage, "bloom", 0.0).clamp(0.0, LeafSeason::MAX_SHIFT),
+        after_flowers: og_foliage["afterFlowers"] == true,
         shift: if shift.is_finite() {
             shift.clamp(-LeafSeason::MAX_SHIFT, LeafSeason::MAX_SHIFT)
         } else {

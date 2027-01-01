@@ -131,7 +131,13 @@ pub struct PlantModel {
     pub levels: Vec<PlantMesh>,
     pub atlas: Option<Vec<u8>>,
     pub crown: Option<CrownStats>,
+    /// Its crown of flowers, where it has days of its own for them
+    /// ([`Flowers::bloom`]): drawn over the same wood, which is left out.
+    pub blossom: Option<Box<PlantModel>>,
 }
+
+/// How much light a petal lets through.
+pub const PETALS_PASS: f32 = 0.6;
 
 /// Grows `p`. `detail` (0..1, 1 as written) draws its wood with fewer
 /// sections and sides.
@@ -139,7 +145,30 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     p.check()?;
     let p = &p.styled();
     let topo = skeleton::check(p)?;
-    let sk = grow::grow(p, &topo)?;
+    let mut sk = grow::grow(p, &topo)?;
+    let blossom = p.blossom().map(|b| {
+        let crown = grow::Skeleton {
+            limbs: sk.limbs.clone(),
+            leaves: std::mem::take(&mut sk.flowers),
+            flowers: Vec::new(),
+            envelope: sk.envelope,
+            ground_area: sk.ground_area,
+            leaf_area: 0.0,
+        };
+        let mut model = drawn(&b, &crown, detail)?;
+        for m in std::iter::once(&mut model.full).chain(&mut model.levels) {
+            (m.wood, m.wood_wind, m.branches) = Default::default();
+        }
+        Ok::<_, String>(Box::new(model))
+    });
+    Ok(PlantModel {
+        blossom: blossom.transpose()?,
+        ..drawn(p, &sk, detail)?
+    })
+}
+
+/// `p` over its skeleton `sk`, as [`plant`] draws it.
+fn drawn(p: &Plant, sk: &grow::Skeleton, detail: f64) -> Result<PlantModel, String> {
     if p.botanical {
         if p.leaf_mesh.is_some()
             || p.flower_mesh.is_some()
@@ -164,7 +193,7 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     };
     let stride = (1.0 / detail).round().max(1.0) as usize;
     let mut grown = PlantMesh::default();
-    let spans = leaves::grow_leaves(&mut grown, p, &sk, leaves::Detail::Full);
+    let spans = leaves::grow_leaves(&mut grown, p, sk, leaves::Detail::Full);
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     // A style's crown is leaf-cluster cards however near; a palm's or a
     // flower's few leaves are its outline, and stay leaves.
@@ -172,15 +201,15 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         && p.canopy == Canopy::Leaves
         && p.growth != Growth::Rosette
         && sk.envelope.is_some())
-    .then(|| clusters::cards(&sk, &spans, &grown.leaves, p))
+    .then(|| clusters::cards(sk, &spans, &grown.leaves, p))
     .flatten();
     let mut full = match p.canopy {
         _ if drawn.is_some() => {
-            levels::wood_of(&sk, &p.bark, |l| l.level < deepest.max(1), 2, 0.75 * detail)
+            levels::wood_of(sk, &p.bark, |l| l.level < deepest.max(1), 2, 0.75 * detail)
         }
-        Canopy::Leaves => levels::wood_of(&sk, &p.bark, |_| true, stride, detail),
+        Canopy::Leaves => levels::wood_of(sk, &p.bark, |_| true, stride, detail),
         Canopy::Masses => levels::wood_of(
-            &sk,
+            sk,
             &p.bark,
             |l| l.level + 1 < deepest.max(2),
             stride,
@@ -195,10 +224,10 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         Canopy::Leaves => full.take_leaves(grown.clone()),
         Canopy::Masses => {
             let count = (sk.leaves.len() / 300).clamp(3, 20);
-            full.take_leaves(masses::masses(&sk, &spans.leaves, &grown.leaves, count, 40));
+            full.take_leaves(masses::masses(sk, &spans.leaves, &grown.leaves, count, 40));
         }
     }
-    let (mut levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans, drawn);
+    let (mut levels, atlas) = levels::chain(p, sk, &full, &grown.leaves, &spans, drawn);
     if let Some(tint) = wood::moss_tint(p) {
         for m in std::iter::once(&mut full).chain(&mut levels) {
             wood::moss(p, tint, &mut m.wood);
@@ -249,6 +278,7 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         levels,
         atlas,
         crown,
+        blossom: None,
     })
 }
 

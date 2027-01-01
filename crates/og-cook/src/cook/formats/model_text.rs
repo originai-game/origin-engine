@@ -41,6 +41,12 @@ fn foliage_extras(s: &og_render_data::foliage::LeafSeason) -> Option<serde_json:
     if s.shift != 0.0 {
         o.insert("seasonShift".into(), s.shift.into());
     }
+    if s.bloom > 0.0 {
+        o.insert("bloom".into(), s.bloom.into());
+    }
+    if s.after_flowers {
+        o.insert("afterFlowers".into(), true.into());
+    }
     if s.season > 0.0 {
         let (l, own) = (&s.litter, &d.litter);
         if l.amount != own.amount {

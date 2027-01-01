@@ -23,7 +23,7 @@
 use super::PlantMesh;
 use super::crown::{Envelope, Space, ground};
 use super::desc::{
-    CrownShape, Growth, LEVELS, LeafShape, Lean, Leaves, MAX_BRANCHES, MAX_LEAVES, Plant,
+    CrownShape, Flowers, Growth, LEVELS, LeafShape, Lean, Leaves, MAX_BRANCHES, MAX_LEAVES, Plant,
 };
 use super::leaves::{Detail, grow_leaves};
 use super::outline::{Outline, VARIANTS, hull};
@@ -34,6 +34,7 @@ use glam::{DQuat, DVec3};
 use og_core::math::double;
 use og_core::rng::Rng;
 
+#[derive(Clone)]
 pub(super) struct Section {
     pub origin: DVec3,
     pub q: DQuat,
@@ -47,6 +48,7 @@ pub(super) struct Sway {
     pub stiffness: f64,
 }
 
+#[derive(Clone)]
 pub(super) struct Limb {
     pub sections: Vec<Section>,
     pub segments: u32,
@@ -165,6 +167,32 @@ fn leaf_out(
         let size = lv.size * twig.scale * (1.0 + rng.range(-v, v));
         leaf(&s, leaving(s.q, round, lv.angle), at, size);
     }
+}
+
+/// The ways and sizes of the flowers that open from one place of `f`'s, whose
+/// own way is `q`: fanned round it, and hanging by the length of their stalks.
+fn umbel(f: &Flowers, q: DQuat, rng: &mut Rng) -> Vec<(DQuat, f64)> {
+    let across = if f.bloom > 0.0 { 2.0 * f.size } else { f.size };
+    if f.cluster <= 1 && f.stalk <= 0.0 {
+        return vec![(q, across)];
+    }
+    let offset = rng.next_f64();
+    (0..f.cluster)
+        .map(|i| {
+            let round = double::TAU
+                * (offset + (f64::from(i) + rng.range(-0.3, 0.3)) / f64::from(f.cluster));
+            let out = if f.cluster > 1 {
+                rng.range(28.0, 62.0)
+            } else {
+                0.0
+            };
+            let way = leaving(q, round, out) * DVec3::Y;
+            let hangs = (f.stalk / 0.05).min(1.0) * rng.range(0.25, 0.7);
+            let way = (way - DVec3::Y * hangs).normalize_or(DVec3::NEG_Y);
+            let turned = turn(DVec3::Y, double::TAU * rng.next_f64());
+            (arc(DVec3::Y, way) * turned, across * rng.range(0.85, 1.1))
+        })
+        .collect()
 }
 
 /// One side of a leaf of `p` one metre long (m²), as it is drawn: the mean
@@ -497,8 +525,14 @@ fn counts(p: &Plant, topo: &Topology) -> (u64, u64) {
     let per = p
         .leaves
         .map_or(0, |l| l.area_index.map_or(u64::from(l.count) + own, |_| 0))
-        + p.flowers
-            .map_or(0, |f| (u64::from(f.count) + 1) * (u64::from(f.petals) + 1));
+        + p.flowers.map_or(0, |f| {
+            let each = if f.bloom > 0.0 {
+                1
+            } else {
+                u64::from(f.petals) + 1
+            };
+            (u64::from(f.count) + 1) * u64::from(f.cluster) * each
+        });
     if !p.branches.is_empty() {
         let terminal = topo.children.iter().filter(|c| c.is_empty()).count() as u64;
         return (p.branches.len() as u64, terminal * per);
@@ -923,6 +957,30 @@ fn run(
         } else {
             (bud.length / l.length).clamp(0.08, 1.0)
         };
+        // What blooms before its leaves does so along the limbs its twigs grow
+        // from too, on spurs of their older wood.
+        if let Some(f) = (p.flowers.as_ref())
+            .filter(|f| f.bloom > 0.0 && bud.level + 1 == levels && bud.level > 0 && !bud.dead)
+        {
+            let twig = p.level[levels].length.max(0.05);
+            let count = (f64::from(f.count) * bud.length / twig).round().min(200.0) as u32;
+            for (at, s, round) in spread(sections, count, (0.25, 1.0), 0, &mut flowering) {
+                let q = leaving(s.q, round, 70.0);
+                flowers.extend(
+                    umbel(f, q, &mut flowering)
+                        .into_iter()
+                        .map(|(q, size)| Leaf {
+                            origin: s.origin,
+                            q,
+                            size,
+                            sway: bud.sway,
+                            limb: me,
+                            at,
+                            exposure: shade.exposure(s.origin),
+                        }),
+                );
+            }
+        }
         if last_level && bud.dead {
             // Bare.
         } else if last_level {
@@ -942,27 +1000,23 @@ fn run(
             }
             twigs.push(twig);
             if let Some(f) = &p.flowers {
-                if flowering.next_f64() < f.share {
-                    flowers.push(Leaf {
-                        origin: end.0,
-                        q: end.1,
-                        size: f.size,
-                        sway: bud.sway,
-                        limb: me,
-                        at: 1.0,
-                        exposure: shade.exposure(end.0),
-                    });
-                }
-                for (at, s, round) in spread(sections, f.count, (0.2, 1.0), 0, &mut flowering) {
-                    flowers.push(Leaf {
-                        origin: s.origin,
-                        q: leaving(s.q, round, 70.0),
-                        size: f.size,
+                let mut opens = |origin: DVec3, q: DQuat, at: f64, rng: &mut Rng| {
+                    flowers.extend(umbel(f, q, rng).into_iter().map(|(q, size)| Leaf {
+                        origin,
+                        q,
+                        size,
                         sway: bud.sway,
                         limb: me,
                         at,
-                        exposure: shade.exposure(s.origin),
-                    });
+                        exposure: shade.exposure(origin),
+                    }));
+                };
+                if flowering.next_f64() < f.share {
+                    opens(end.0, end.1, 1.0, &mut flowering);
+                }
+                for (at, s, round) in spread(sections, f.count, (0.2, 1.0), 0, &mut flowering) {
+                    let q = leaving(s.q, round, 70.0);
+                    opens(s.origin, q, at, &mut flowering);
                 }
             }
         } else if let Some(i) = bud.authored {

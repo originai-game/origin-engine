@@ -16,6 +16,7 @@ pub enum Kind {
     Oak,
     Birch,
     Willow,
+    Cherry,
     Pine,
     Fir,
     Spruce,
@@ -312,6 +313,65 @@ impl Kind {
                     passing(
                         0.55,
                         deciduous(-10.0, Some(([0.42, 0.36, 0.06], [0.3, 0.26, 0.05]))),
+                    ),
+                )
+            }
+            Kind::Cherry => {
+                let mut p = base(
+                    11,
+                    3,
+                    0.003,
+                    bark([0.13, 0.095, 0.08], BarkPattern::Peeling),
+                    [
+                        // A short stem that parts low into a wide, flat crown.
+                        lv(1.9, 0.19, 7, 16, 0.5, 0.12, -0.2, 7, 0.0, 0.0),
+                        lv(4.2, 0.6, 9, 8, 0.6, 0.15, 0.25, 9, 62.0, 0.55),
+                        lv(2.0, 0.5, 5, 4, 0.65, 0.16, 0.0, 18, 52.0, 0.3),
+                        lv(0.8, 0.5, 2, 3, 0.7, 0.12, 0.0, 0, 44.0, 0.05),
+                    ],
+                );
+                p.leaves = Some(Leaves {
+                    start: 0.04,
+                    angle: 55.0,
+                    facing: 0.6,
+                    outline: LeafOutline {
+                        teeth: 24,
+                        tooth_depth: 0.07,
+                        widest: 0.52,
+                        tip: 0.75,
+                        base: 0.35,
+                        ..LeafOutline::default()
+                    },
+                    area_index: Some(3.2),
+                    ..leaves(24, 0.1, 0.52, [0.034, 0.066, 0.009], [0.062, 0.095, 0.012])
+                });
+                p.crown.shape = Some(CrownShape::Umbrella);
+                p.crown.density = 0.75;
+                p.crown.competition = 0.5;
+                p.crown.fill = 0.5;
+                // A Yoshino cherry's: three to five on a stalk each from one
+                // bud, all before the leaves.
+                p.flowers = Some(Flowers {
+                    count: 9,
+                    cluster: 5,
+                    stalk: 0.028,
+                    petals: 5,
+                    size: 0.022,
+                    width: 0.96,
+                    cup: 18.0,
+                    notch: 0.35,
+                    bloom: 14.0,
+                    early: 12.0,
+                    color: [0.76, 0.43, 0.53],
+                    color2: [0.8, 0.62, 0.68],
+                    center_color: [0.5, 0.16, 0.2],
+                    ..Flowers::default()
+                });
+                (
+                    p,
+                    passing(
+                        0.5,
+                        deciduous(-4.0, Some(([0.42, 0.13, 0.02], [0.3, 0.05, 0.02]))),
                     ),
                 )
             }

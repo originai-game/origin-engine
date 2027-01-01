@@ -196,8 +196,10 @@ impl ScatterRenderer {
             let slot = first_slot + k;
             let mut gpu = base;
             gpu.impostor(imp, 0.0, light, self.samples > 1);
-            gpu.card_leaves = super::card_leaves_gpu(scene, mesh, *foliage);
-            gpu.card_crown = super::card_crown_gpu(scene, *foliage);
+            let leaves = foliage.iter().flatten().copied();
+            (gpu.card_leaves, gpu.card_flowers) =
+                super::card_leaves_gpu(scene, mesh, leaves.clone());
+            gpu.card_crown = super::card_crown_gpu(scene, leaves);
             if sway > 0.0 && lean_cap > 0.0 {
                 gpu.wind = [0.0, 0.0, sway, 0.0];
                 gpu.wind_shape[1] = top;
@@ -334,6 +336,7 @@ impl ScatterRenderer {
             foliage: [[0.0; 4]; 5],
             leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
             card_leaves: [[0.0; 4]; 4],
+            card_flowers: [[0.0; 4]; 2],
             card_crown: [[0.0; 4]; 2],
             terrain: [0.0; 4],
             moved: [0.0; 4],
@@ -461,6 +464,10 @@ impl ScatterRenderer {
             .map(|l| (l.position, l.range))
             .collect();
         for (si, d) in scene.world.scatters.iter().enumerate() {
+            // Flowers out of their days, or leaves before theirs.
+            if d.with.is_some() && scene.absent(d.mesh) {
+                continue;
+            }
             let Some((side, occluder)) = side_of(d.material.index()) else {
                 continue;
             };
@@ -941,6 +948,7 @@ impl ScatterRenderer {
             } else {
                 0.0
             };
+            let (card_leaves, card_flowers) = super::card_leaves_gpu(scene, &mesh, parts());
             let mut gpu = ScatterGpu {
                 camera: camera.extend(reach_m).to_array(),
                 fade: [reach_m * (1.0 - crate::cover_place::FADE), 0.0, 0.0, 0.0],
@@ -964,7 +972,8 @@ impl ScatterRenderer {
                 foliage: super::foliage_gpu(scene.mesh_foliage(d.mesh)),
                 leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
                 // Its card's leaves: of it and the further parts drawn with it.
-                card_leaves: super::card_leaves_gpu(scene, &mesh, parts()),
+                card_leaves,
+                card_flowers,
                 card_crown: super::card_crown_gpu(scene, parts()),
                 tint: [s.tint[0], s.tint[1], reach, strength],
             };

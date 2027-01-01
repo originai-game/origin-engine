@@ -163,29 +163,31 @@ fn imp_surface_of(in: ImpostorOut, c: ImpCoverage, world: vec3<f32>) -> ImpSurfa
 }
 
 // The leaf of its tree's crown in its year that the card's surface `s`
-// draws (foliage_season.wgsl `crown_cell_leaf`) where it is a leaf (the material
+// draws (scatter_common.wgsl `card_leaf`) where it is a leaf (the material
 // atlas's translucency) of a plant with seasonal leaves (scatter.card_leaves,
 // their part's season and autumn colours); whole elsewhere. The caller cuts what has fallen by
 // the dither and turns the colour (`imp_leaf_surface`).
-fn imp_leaf(in: ImpostorOut, s: ImpSurface) -> MeshletLeaf {
-  let whole = MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0);
+fn imp_leaf(in: ImpostorOut, s: ImpSurface) -> CardLeaf {
+  let whole = CardLeaf(MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0), false);
   if (scatter.card_leaves[0].y <= 0.0 || scatter.leaf_year.fall.w < 0.5 || imp_material(s.coverage).y <= 0.0) { return whole; }
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
   let p = transpose(m3) * (s.world - (in.world - in.rest) - in.centre);
-  return crown_cell_leaf(scatter.card_leaves[0], p, in.root_extent.xyz + scatter_origin(), scatter_year());
+  return card_leaf(p, in.root_extent.xyz + scatter_origin());
 }
 
 // `s` with its leaf `l`'s autumn colour in place of its own where the
 // mesh puts it (pbr.wgsl season_base: the own colour turned, then the
 // texture): the baked albedo over the leaves' own colour (card_leaves[3])
 // is the texture's share, which the turned colour is multiplied by, so
-// a tree keeps its hue as it hands off between mesh and card.
-fn imp_leaf_surface(s: ImpSurface, l: MeshletLeaf) -> ImpSurface {
-  let season = meshlet_leaf_color(scatter.card_leaves[1], scatter.card_leaves[2], l);
-  if (season.a <= 0.0) { return s; }
+// a tree keeps its hue as it hands off between mesh and card. A leaf drawn
+// in a flower's place takes the flower's own colour out.
+fn imp_leaf_surface(s: ImpSurface, l: CardLeaf) -> ImpSurface {
+  let season = meshlet_leaf_color(scatter.card_leaves[1], scatter.card_leaves[2], l.own);
+  if (season.a <= 0.0 && !l.instead) { return s; }
   let own = max(scatter.card_leaves[3].rgb, vec3<f32>(1e-3));
+  let baked = select(own, max(scatter.card_flowers[1].rgb, vec3<f32>(1e-3)), l.instead);
   var o = s;
-  o.albedo = season_mix(vec4<f32>(own, 1.0), season).rgb * (s.albedo / own);
+  o.albedo = season_mix(vec4<f32>(own, 1.0), season).rgb * (s.albedo / baked);
   return o;
 }
 
@@ -381,7 +383,7 @@ fn fs_impostor(in: ImpostorOut) -> ImpostorLit {
   var cut = mirror_unread(in.clip.xy);
   imp_set_level(in.uv01.xy);
   var surface: ImpSurface;
-  var leaf: MeshletLeaf;
+  var leaf: CardLeaf;
   // The blended coverage is the share of the pixel covered: under MSAA
   // alpha to coverage takes that share of its samples; without MSAA (the
   // pipeline then has none) the dither of imp_cut takes it of the pixels,
@@ -393,7 +395,7 @@ fn fs_impostor(in: ImpostorOut) -> ImpostorLit {
     let alpha = surface.coverage.alpha;
     coverage = clamp(alpha, 0.0, 1.0);
     leaf = imp_leaf(in, surface);
-    cut = select(imp_cut(alpha, in.clip.xy, frame.drawn.w), coverage <= 0.0, a2c) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned;
+    cut = select(imp_cut(alpha, in.clip.xy, frame.drawn.w), coverage <= 0.0, a2c) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.own.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned;
   }
   if (cut) { discard; }
   var o: ImpostorLit;
@@ -521,7 +523,7 @@ fn imp_prepass(in: ImpostorOut, behind: bool) -> ImpostorPrepass {
   if (!cut) {
     surface = imp_surface(in);
     let leaf = imp_leaf(in, surface);
-    cut = imp_cut(surface.coverage.alpha, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned;
+    cut = imp_cut(surface.coverage.alpha, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.own.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned;
   }
   if (cut) { discard; }
   let v = toward_eye(surface.world);

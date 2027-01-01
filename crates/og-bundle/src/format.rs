@@ -640,11 +640,14 @@ row!(
         /// How a leaf follows the year (og-render-data's `LeafSeason`, the
         /// glTF material's `extras.ogFoliage`): `season` 0 evergreen to 1
         /// deciduous, the two linear colours it turns to in autumn, and
-        /// the days its species runs late (negative: early).
+        /// the days its species runs late (negative: early); the days a flower
+        /// stands (0: a leaf), and 1 for leaves that come after flowers.
         season: f32,
         autumn_r: f32, autumn_g: f32, autumn_b: f32,
         autumn2_r: f32, autumn2_g: f32, autumn2_b: f32,
         season_shift: f32,
+        bloom: f32,
+        after_flowers: u32,
         /// What it sheds (`LeafLitter`): how much, a leaf's length and
         /// width (m), its outline and its colour (linear).
         litter: f32, litter_length: f32, litter_width: f32,

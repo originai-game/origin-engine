@@ -20,6 +20,9 @@ const CARD: f32 = 0.3;
 const CARDS: f32 = 64.0;
 /// What part of a card its leaves cover.
 const COVERED: f32 = 0.62;
+/// How many petals fall for a leaf that does, how heavy one is for its face
+/// against a leaf and how much light it lets through.
+const PETALS: [f32; 3] = [40.0, 0.2, 0.6];
 /// The brightest channel of a leaf that lies dry (linear): it pales as it
 /// loses its water, whatever its colour was.
 const DRY: f32 = 0.42;
@@ -44,6 +47,10 @@ fn dried(c: Vec3) -> Vec3 {
 /// How much of its leaves a species whose drawn leaves are of colour
 /// `drawn` has on the ground, and their colour.
 fn lies(s: &LeafSeason, drawn: Vec3, calendar: Option<LeafCalendar>) -> (f32, Vec3) {
+    if s.bloom > 0.0 {
+        // Petals lie as they fell. In steps, as leaves do.
+        return ((petals(s, calendar)[0] * 16.0).round() / 16.0, drawn);
+    }
     let Some(LeafCalendar { year, day }) = calendar else {
         // Without a calendar its leaves are what they are painted: those in
         // their autumn colours are falling.
@@ -61,9 +68,23 @@ fn lies(s: &LeafSeason, drawn: Vec3, calendar: Option<LeafCalendar>) -> (f32, Ve
     )
 }
 
+/// What lies of a flowering species' petals and how fast they fall
+/// ([`LeafYear::petals`]); without a calendar it stands in full flower, and
+/// some are down.
+fn petals(s: &LeafSeason, calendar: Option<LeafCalendar>) -> [f32; 2] {
+    calendar.map_or([0.5, 0.6], |c| {
+        c.year
+            .petals(og_env::season::wrap(c.day - s.shift), s.bloom)
+    })
+}
+
 /// What share of its leaves comes down today, against the day most do, and
 /// between which colours they are ([`lies`]'s arguments).
 fn falls(s: &LeafSeason, drawn: Vec3, calendar: Option<LeafCalendar>) -> (f32, [Vec3; 2]) {
+    if s.bloom > 0.0 {
+        let pale = drawn.lerp(Vec3::splat(drawn.max_element()), 0.5);
+        return (petals(s, calendar)[1], [drawn, pale]);
+    }
     let Some(LeafCalendar { year, day }) = calendar else {
         return (lies(s, drawn, None).0, [drawn, drawn.lerp(DEAD, 0.4)]);
     };
@@ -105,14 +126,15 @@ fn outline(s: &LeafSeason) -> LeafOutline {
 /// One leaf of a species a metre long ([`LeafFall::mesh`]): cupped about its
 /// midrib and drooping to its ends, as it dries, its midrib pale.
 fn leaf(s: &LeafSeason) -> MeshData {
-    const ROWS: usize = 24;
+    // A petal is a few pixels, and thousands are in the air.
+    let rows = if s.bloom > 0.0 { 5 } else { 24 };
     let [long, wide] = s.litter.size.map(f64::from);
-    let half = leaf_margin(&outline(s), wide / long.max(1e-3), ROWS);
+    let half = leaf_margin(&outline(s), wide / long.max(1e-3), rows);
     let mut m = MeshData::default();
     for side in [1.0f32, -1.0] {
         let first = m.vertices.len() as u32;
         for (j, half) in half.iter().enumerate() {
-            let along = j as f32 / ROWS as f32;
+            let along = j as f32 / rows as f32;
             let x = along - 0.5;
             for across in [-1.0f32, 0.0, 1.0] {
                 let z = across * (*half as f32).max(0.006);
@@ -128,7 +150,7 @@ fn leaf(s: &LeafSeason) -> MeshData {
                 });
             }
         }
-        for j in 0..ROWS as u32 {
+        for j in 0..rows as u32 {
             for i in 0..2 {
                 let [a, b] = [first + j * 3 + i, first + j * 3 + i + 1];
                 let (c, d) = (a + 3, b + 3);
@@ -178,10 +200,8 @@ fn cards(s: &LeafSeason) -> [Herbs; 2] {
 /// Strews over each of `terrains` what the trees that stand have shed.
 pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
     rs.scene.world.leaf_falls.clear();
-    // A stylised look draws no litter.
-    if rs.scene.look.stylise.is_active() {
-        return;
-    }
+    // A stylised look draws no litter, but lets petals fall.
+    let stylised = rs.scene.look.stylise.is_active();
     let calendar = rs.scene.atmosphere.leaves;
     let still = |mesh: MeshHandle| LeafFall {
         mesh,
@@ -190,6 +210,8 @@ pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
         colors: [Vec3::ZERO; 2],
         amount: 0.0,
         share: 0.0,
+        weight: 1.0,
+        translucency: 0.35,
     };
     let leaves = rs.terrain.litter.leaves.iter().copied();
     rs.scene.world.leaf_falls.extend(leaves.map(still));
@@ -198,6 +220,9 @@ pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
             continue;
         };
         let season = f.season;
+        if stylised && season.bloom <= 0.0 {
+            continue;
+        }
         let drawn = season.drawn(f.albedo);
         let (share, color) = lies(&season, drawn, calendar);
         let held = rs.scene.world.sheds.iter().position(|s| *s == species);
@@ -221,15 +246,21 @@ pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
             None => continue,
         };
         let (falling, colors) = falls(&season, drawn, calendar);
+        let [many, weight, translucency] = match season.bloom > 0.0 {
+            true => PETALS,
+            false => [1.0, 1.0, 0.35],
+        };
         rs.scene.world.leaf_falls[at] = LeafFall {
             length: season.litter.size[0],
             width: season.litter.size[1],
             colors,
-            amount: season.litter.amount,
+            amount: season.litter.amount * many,
             share: falling,
+            weight,
+            translucency,
             ..rs.scene.world.leaf_falls[at]
         };
-        if share <= 0.0 {
+        if share <= 0.0 || stylised {
             continue;
         }
         let grass = Grass {
@@ -305,5 +336,21 @@ mod tests {
         assert_eq!(lies(&oak, amber, on(190.0)).0, 0.0);
         let (share, color) = lies(&oak, green, on(330.0));
         assert!(share > 0.8 && color.x > color.y, "{share} {color}");
+
+        // A cherry's petals: in its spring, not with the leaves in autumn, and
+        // where no calendar tells the day, since it then stands in flower.
+        let cherry = LeafSeason {
+            season: 1.0,
+            bloom: 14.0,
+            shift: -16.0,
+            ..LeafSeason::EVERGREEN
+        };
+        let pink = Vec3::new(0.88, 0.7, 0.75);
+        let falling = |day| falls(&cherry, pink, day).0;
+        assert!(falling(on(93.0)) > 0.9 && falling(None) > 0.0);
+        assert_eq!([falling(on(80.0)), falling(on(300.0))], [0.0; 2]);
+        let (share, color) = lies(&cherry, pink, on(97.0));
+        assert!(share > 0.8 && color == pink, "{share} {color}");
+        assert_eq!(lies(&cherry, pink, on(300.0)).0, 0.0);
     }
 }

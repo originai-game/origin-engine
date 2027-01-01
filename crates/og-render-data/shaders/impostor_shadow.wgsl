@@ -93,8 +93,8 @@ fn fs_impostor_shadow(in: ImpostorShadowOut) -> @builtin(frag_depth) f32 {
     ) / total;
     if (translucency > 0.0) {
       let p = in.local_pos + in.local_toward * step;
-      let leaf = crown_cell_leaf(scatter.card_leaves[0], p, in.root_pos + scatter_origin(), scatter_year());
-      leaf_cut = dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, shadow_dither_turn());
+      let leaf = card_leaf(p, in.root_pos + scatter_origin());
+      leaf_cut = dither_cut(1.0 - leaf.own.leaf.kept, in.clip.xy, shadow_dither_turn());
     }
   }
   let cut = shadow_alpha_cut(cover.alpha, BAKED_CUTOFF) || dither_cut(in.fade_extent.x, in.clip.xy, shadow_dither_turn()) || leaf_cut;

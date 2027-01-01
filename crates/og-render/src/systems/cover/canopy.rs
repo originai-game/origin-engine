@@ -50,22 +50,24 @@ pub(crate) struct Shade {
     pub top: f32,
     /// The share of the sky it hides.
     pub opacity: f32,
-    /// Its species' place in the world's `sheds`, if it sheds.
-    pub sheds: Option<u32>,
+    /// The places in the world's `sheds` of what it sheds: its leaves, and
+    /// its flowers' petals.
+    pub sheds: [Option<u32>; 2],
 }
 
 impl Shade {
-    fn bits(&self) -> [u32; 7] {
+    fn bits(&self) -> [u32; 8] {
         let m = self.middle;
         let own = [m.x, m.y, m.z, self.radius, self.top, self.opacity].map(f32::to_bits);
-        let mut bits = [self.sheds.map_or(0, |s| s + 1); 7];
-        bits[..6].copy_from_slice(&own);
+        let [a, b] = self.sheds.map(|s| s.map_or(0, |s| s + 1));
+        let mut bits = [a, b, 0, 0, 0, 0, 0, 0];
+        bits[2..].copy_from_slice(&own);
         bits
     }
 }
 
 /// What a [`Stood`] is read from: its set, its kind and its crown's bits.
-type Source = (usize, u16, [u32; 7]);
+type Source = (usize, u16, [u32; 8]);
 
 /// The trees the scene's instance sets stand, read again when one of them
 /// changes: thousands of sets stand for minutes, and every frame asks.
@@ -119,19 +121,31 @@ impl Standing {
                     radius,
                     top: look.top,
                     opacity,
-                    sheds: species(f).and_then(|s| {
-                        let at = scene.world.sheds.iter().position(|o| *o == s)?;
-                        Some(at as u32)
-                    }),
+                    sheds: [
+                        species(f).and_then(|s| {
+                            let at = scene.world.sheds.iter().position(|o| *o == s)?;
+                            Some(at as u32)
+                        }),
+                        None,
+                    ],
                 })
             })
         };
-        // That of the first part of each plant with one.
+        // That of the first part of each plant with one, and what the next
+        // sheds.
         let mut leafy: Vec<Option<Shade>> = vec![None; all.len()];
         for (k, d) in all.iter().enumerate() {
             let i = ScatterDraw::placed_by(all, k);
-            if leafy[i].is_none() && all[i].instances.is_some() {
-                leafy[i] = crown_of(d.mesh);
+            if all[i].instances.is_none() {
+                continue;
+            }
+            match &mut leafy[i] {
+                None => leafy[i] = crown_of(d.mesh),
+                Some(first) if first.sheds[1].is_none() => {
+                    let next = crown_of(d.mesh).and_then(|s| s.sheds[0]);
+                    first.sheds[1] = next.filter(|s| first.sheds[0] != Some(*s));
+                }
+                Some(_) => {}
             }
         }
         // They stand in the order they did but for what came or went, so

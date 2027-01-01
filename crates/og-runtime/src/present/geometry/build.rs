@@ -248,7 +248,12 @@ fn foliage_of(
                 autumn_color: colour(&d.season.autumn_color),
                 autumn_color2: colour(&d.season.autumn_color2),
                 shift: d.season.season_shift,
-                litter: og_render::foliage::LeafLitter::PLAIN,
+                bloom: d.season.bloom,
+                after_flowers: d.season.after_flowers,
+                litter: match d.season.bloom > 0.0 {
+                    true => og_render::foliage::LeafLitter::PETAL,
+                    false => og_render::foliage::LeafLitter::PLAIN,
+                },
             }
         } else {
             og_render::foliage::LeafSeason::EVERGREEN

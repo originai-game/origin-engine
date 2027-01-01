@@ -734,6 +734,9 @@ pub struct ParticleEmitter {
     /// whose +y is its face, in the world, of a system of the renderer's own.
     #[serde(skip)]
     pub blade: f32,
+    /// How heavy it is for its face, against a leaf: a petal is a fifth.
+    #[serde(skip)]
+    pub blade_weight: f32,
 }
 
 impl Default for ParticleEmitter {
@@ -792,6 +795,7 @@ impl Default for ParticleEmitter {
             pivot: [0.0, 0.0],
             trail: None,
             blade: 0.0,
+            blade_weight: 1.0,
         }
     }
 }

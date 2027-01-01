@@ -30,7 +30,7 @@ struct EmitterSim {
   attract: array<vec4<f32>, 4>,
   attract_r: vec4<f32>,
   attract_swirl: vec4<f32>,      // tangential orbital acceleration per attractor
-  attract_axis: vec4<f32>,       // xyz: unit up axis for swirl, w: how far across a falling blade is (0: none)
+  attract_axis: vec4<f32>,       // xyz: unit up axis for swirl, w: how far across a falling blade is (0: none), x then its weight against a leaf's
   seek: vec4<f32>,               // xyz: where a particle goes, w: from this share of its life (1: never)
   field: vec4<f32>,              // x: 0 none, 1 curl, 2 grid; y strength; z freq/size; w scroll/cells
   field_origin: array<vec4<f32>, 2>,
@@ -539,7 +539,7 @@ fn blade_fall(ei: u32, p: Particle, v0: vec3<f32>, air: vec3<f32>, dt: f32) -> S
   }
   let g = -sim_entries[ei].forces.y;
   let b = 0.5 * sim_entries[ei].attract_axis.w;
-  let per = BLADE_AIR / mix(BLADE_MASS.x, BLADE_MASS.y, fract(p.misc.w * 91.17));
+  let per = BLADE_AIR / (sim_entries[ei].attract_axis.x * mix(BLADE_MASS.x, BLADE_MASS.y, fract(p.misc.w * 91.17)));
   let added = 0.84883 * b * per;
   let mass = 1.0 + added;
   let own = 0.25 * b * b;

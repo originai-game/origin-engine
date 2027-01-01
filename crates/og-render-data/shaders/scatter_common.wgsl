@@ -28,6 +28,9 @@ struct ScatterUniform {
   // then that part's own colour before its texture (rgb); zero for a
   // card as baked.
   card_leaves: array<vec4<f32>, 4>,
+  // Of a plant that flowers before its leaves: the flowers' header's row 1 and
+  // their own colour (rgb); the card is baked in flower. Zero without.
+  card_flowers: array<vec4<f32>, 2>,
   // The crown the card's texels stand in, of the plant's first part with
   // one (impostor.wgsl imp_crown): its centre and its reach (the foliage
   // header's row 0's xyz, row 1's w), its half-extents and extinction
@@ -143,6 +146,23 @@ fn scatter_origin() -> vec3<f32> {
 
 fn scatter_year() -> LeafYear {
   return LeafYear(scatter.leaf_year.year, scatter.leaf_year.fall);
+}
+
+// What hangs in the crown's cell about a card's point (foliage_season.wgsl
+// `crown_cell_leaf`). Of a plant that flowers before its leaves, whose card is
+// baked in flower, a flower, and once it has dropped a leaf (`instead`), which
+// the card draws in its place.
+struct CardLeaf {
+  own: MeshletLeaf,
+  instead: bool,
+};
+
+fn card_leaf(p: vec3<f32>, world_root: vec3<f32>) -> CardLeaf {
+  let leaf = crown_cell_leaf(scatter.card_leaves[0], p, world_root, scatter_year());
+  if (scatter.card_flowers[0].y >= 0.0) { return CardLeaf(leaf, false); }
+  let flower = crown_cell_leaf(scatter.card_flowers[0], p, world_root, scatter_year());
+  if (flower.leaf.kept >= leaf.leaf.kept) { return CardLeaf(flower, false); }
+  return CardLeaf(leaf, true);
 }
 
 // A foliage vertex of the copy `model` in its year (foliage_season.wgsl

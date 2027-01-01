@@ -584,11 +584,12 @@ pub(super) fn models(
                     let f = rs.scene.mesh_foliage(mesh)?;
                     Some(((mesh, material), f))
                 });
+                let flowers = leaves.clone().find(|(_, f)| f.season.bloom > 0.0);
                 let foliage = leaves
                     .clone()
-                    .find(|(_, f)| f.season.season > 0.0)
-                    .or_else(|| leaves.find(|(_, f)| f.leaves && f.extinction > 0.0))
-                    .map(|(part, _)| part);
+                    .find(|(_, f)| f.season.season > 0.0 && f.season.bloom <= 0.0)
+                    .or_else(|| leaves.find(|(_, f)| f.leaves && f.extinction > 0.0));
+                let foliage = [foliage, flowers].map(|f| f.map(|(part, _)| part));
                 rs.scene.objects.impostors.push(og_render::ImpostorDraw {
                     impostor,
                     transform: m,
@@ -680,7 +681,7 @@ pub(super) fn models(
                 _ => parts.len(),
             };
             for (k, &(mesh, material, local)) in parts[..bald].iter().enumerate() {
-                if shown.is_some_and(|s| !s[k]) {
+                if shown.is_some_and(|s| !s[k]) || rs.scene.absent(mesh) {
                     continue;
                 }
                 // The part's own level (`ModelLods::part_errors`), and

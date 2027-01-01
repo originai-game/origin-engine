@@ -152,10 +152,11 @@ pub struct ImpostorDraw {
     /// `dither_cut`), or fading in.
     pub reveal: f32,
     pub fade_out: bool,
-    /// The leaf part whose crown shades the card, including evergreens.
-    /// Its season and material also let seasonal leaves turn and drop as
+    /// The leaf part whose crown shades the card, including evergreens, then
+    /// the flowers of a plant that has days of its own for them.
+    /// Their season and material also let seasonal leaves turn and drop as
     /// they do nearer. `None` draws the card as baked.
-    pub foliage: Option<(MeshHandle, MaterialHandle)>,
+    pub foliage: [Option<(MeshHandle, MaterialHandle)>; 2],
 }
 
 /// The hemi-octahedral map of a unit direction to `[-1, 1]²`: +y at the

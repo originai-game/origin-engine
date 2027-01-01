@@ -62,6 +62,7 @@ fn kind(k: wire::PlantKind) -> Kind {
         wire::PlantKind::Oak => Kind::Oak,
         wire::PlantKind::Birch => Kind::Birch,
         wire::PlantKind::Willow => Kind::Willow,
+        wire::PlantKind::Cherry => Kind::Cherry,
         wire::PlantKind::Pine => Kind::Pine,
         wire::PlantKind::Fir => Kind::Fir,
         wire::PlantKind::Spruce => Kind::Spruce,
@@ -152,6 +153,8 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                     autumn_color: look.autumn_color.map_or(fallback.autumn_color, colour),
                     autumn_color2: look.autumn_color2.map_or(fallback.autumn_color2, colour),
                     season_shift: look.season_shift,
+                    after_flowers: p.flowers.is_some_and(|f| f.bloom > 0.0),
+                    ..fallback
                 },
             },
         ));
@@ -197,6 +200,8 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 autumn_color: l.autumn_color.clone(),
                 autumn_color2: l.autumn_color2.clone(),
                 season_shift: l.season_shift,
+                after_flowers: d.flowers.as_ref().is_some_and(|f| f.bloom > 0.0),
+                ..wire::LeafSeason::default()
             },
         },
     );
@@ -280,10 +285,15 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         flowers: d.flowers.map(|f| Flowers {
             share: f64::from(f.share),
             count: f.count,
+            cluster: f.cluster,
+            stalk: f64::from(f.stalk),
             petals: f.petals,
             size: f64::from(f.size),
             width: f64::from(f.width),
             cup: f64::from(f.cup),
+            notch: f64::from(f.notch),
+            bloom: f64::from(f.bloom),
+            early: f64::from(f.early),
             color: [f.color.r, f.color.g, f.color.b],
             color2: [f.color2.r, f.color2.g, f.color2.b],
             center_color: [f.center_color.r, f.center_color.g, f.center_color.b],
@@ -393,6 +403,31 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         cutout: pictures,
         ..image(side, rgba, Color)
     });
+    let blossom = spec.blossom().zip(grown.blossom).map(|(flowers, b)| {
+        let f = spec.flowers.expect("a blossom's flowers");
+        let (side, rgba, cutout) = match b.atlas {
+            Some(a) => (plant::ATLAS_TEXELS, a, plant::ATLAS_TILES),
+            None => {
+                let (side, rgba) = plant::leaf_texture(&flowers).expect("its flowers");
+                (side, rgba, 1)
+            }
+        };
+        wire::PlantBlossom {
+            flowers: flatten_plant_part(&b.full.leaves, &b.full.leaf_wind),
+            texture: wire::PlantImage {
+                cutout,
+                ..image(side, rgba, Color)
+            },
+            translucency: plant::PETALS_PASS,
+            season: wire::LeafSeason {
+                season: 1.0,
+                season_shift: look.season.season_shift - f.early as f32,
+                bloom: f.bloom as f32,
+                ..wire::LeafSeason::default()
+            },
+            levels: b.levels.iter().filter_map(leaves_of).collect(),
+        }
+    });
     let full = &grown.full;
     let crown = grown.crown.map(|stats| {
         use og_core::glam::Vec3;
@@ -446,6 +481,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         translucency: look.translucency,
         leaf_season: look.season,
         moss: plant::moss_tint(&spec).map(colour),
+        blossom,
         textures: wire::PlantTextures {
             leaf_normal,
             finish,

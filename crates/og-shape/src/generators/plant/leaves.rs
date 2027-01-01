@@ -5,6 +5,7 @@
 //! as scattered cards) and its colour darkened by the crown's shade.
 
 use super::crown::Envelope;
+use super::desc::Flowers;
 use super::desc::{LeafOutline, LeafShape, Plant};
 use super::grow::{Leaf, Skeleton, turn};
 use super::outline::{Hull, VARIANTS, hull};
@@ -195,6 +196,12 @@ pub(super) fn grow_leaves(
                         } else {
                             needles(out, &f, len, width, c, wind);
                         }
+                    }
+                    LeafShape::Flower => {
+                        let v = variant.next_u32() % (VARIANTS * VARIANTS);
+                        let f = Frame { q: leaf.q, ..f };
+                        let of = p.flowers.as_ref().expect("a blossom's flowers");
+                        flower(out, &f, len, of, v, c, wind);
                     }
                     LeafShape::Tuft => {
                         card(out, &f, len, width, c, wind);
@@ -544,6 +551,47 @@ fn custom_piece(
         }
     }
 }
+
+/// A flower of `of` `across` from petal to petal, facing along `f`'s y at the
+/// end of its stalk: a square that variant `v` of its texture cuts, cupped by
+/// a fold from one corner to the other. A tree opens tens of thousands.
+fn flower(
+    out: &mut PlantMesh,
+    f: &Frame,
+    across: f64,
+    of: &Flowers,
+    v: u32,
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let (sin, cos) = double::sin_cos(of.cup * double::PI / 180.0);
+    let (half, foot) = (0.5 * across * cos, DVec3::Y * of.stalk);
+    let lift = 0.5 * across * sin * core::f64::consts::SQRT_2;
+    let petals = [
+        (-1.0, -1.0, 0.0),
+        (1.0, -1.0, 1.0),
+        (1.0, 1.0, 0.0),
+        (-1.0, 1.0, 1.0),
+    ]
+    .map(|(x, z, up)| {
+        (
+            foot + DVec3::new(x * half, up * lift, z * half),
+            DVec3::new(-x * sin, 1.0, -z * sin),
+            variant_uv(v, [0.5 + 0.5 * x, 0.5 + 0.5 * z]),
+            1.0,
+        )
+    });
+    piece(out, f, &petals, &[0, 2, 1, 0, 3, 2], color, wind);
+    if of.stalk > 0.0 {
+        let (w, middle) = (0.016 * across, variant_uv(v, [0.5, 0.5]));
+        let at = [DVec3::X * w, DVec3::X * -w, foot];
+        let verts = at.map(|p| (p, DVec3::Z, middle, 1.0));
+        piece(out, f, &verts, &[0, 2, 1], STALK, wind);
+    }
+}
+
+/// A flower's stalk (linear).
+const STALK: [f32; 3] = [0.11, 0.075, 0.03];
 
 /// A flat triangle of a petal's area, blunt end out.
 fn silhouette(

@@ -254,6 +254,9 @@ pub enum LeafShape {
     /// it to half its `width`, each clad in needles [`Leaves::needle`] long,
     /// which a texture cuts ([`super::textures::Sprig`]).
     Shoot,
+    /// A flower of [`Plant::flowers`] on its stalk, `size` across, whose
+    /// petals a texture cuts: what [`Plant::blossom`] has for leaves.
+    Flower,
 }
 
 /// A broad leaf's outline ([`LeafShape::Blade`]).
@@ -326,14 +329,26 @@ pub struct Leaves {
 pub struct Flowers {
     /// The share of last-level branch ends that flower (0..1).
     pub share: f64,
-    /// More flowers along each last-level branch.
+    /// More places along each last-level branch that flower.
     pub count: u32,
+    /// How many flowers open from one place, each on a stalk so long (m).
+    pub cluster: u32,
+    pub stalk: f64,
     pub petals: u32,
     /// A petal's length (m) and its width as a share of it.
     pub size: f64,
     pub width: f64,
     /// How far the petals lift from flat (degrees: 0 a daisy, 60 a tulip).
     pub cup: f64,
+    /// How deep the tip of a petal is notched (0..1), as a cherry's is.
+    pub notch: f64,
+    /// The days it stands in flower; 0: its flowers come and go with its
+    /// leaves. A plant that has such days is drawn in flower by a calendar
+    /// only on those, and without one on the day it flowers most.
+    pub bloom: f64,
+    /// How many days before its leaves bud its first flowers open; negative:
+    /// after.
+    pub early: f64,
     /// Linear colours: each flower takes one between the two.
     pub color: [f32; 3],
     pub color2: [f32; 3],
@@ -502,6 +517,11 @@ impl Default for Flowers {
             size: 0.04,
             width: 0.6,
             cup: 20.0,
+            cluster: 1,
+            stalk: 0.0,
+            notch: 0.0,
+            bloom: 0.0,
+            early: 0.0,
             color: [1.0, 1.0, 1.0],
             color2: [1.0, 1.0, 1.0],
             center_color: [1.0, 0.7, 0.05],
@@ -763,6 +783,11 @@ impl Plant {
             range("flowers size", f.size, 0.001, 5.0)?;
             range("flowers width", f.width, 0.02, 4.0)?;
             range("flowers cup", f.cup, 0.0, 90.0)?;
+            range("flowers cluster", f64::from(f.cluster), 1.0, 24.0)?;
+            range("flowers stalk", f.stalk, 0.0, 1.0)?;
+            range("flowers notch", f.notch, 0.0, 1.0)?;
+            range("flowers bloom", f.bloom, 0.0, 120.0)?;
+            range("flowers early", f.early, -120.0, 120.0)?;
             colour("flowers colour", f.color)?;
             colour("flowers colour2", f.color2)?;
             colour("flowers centre colour", f.center_color)?;
@@ -779,6 +804,27 @@ const BROAD_LEAF: f64 = 0.22;
 const CLOSED: f64 = 0.7;
 
 impl Plant {
+    /// This plant in flower, where it has days of its own for it
+    /// ([`Flowers::bloom`]): its flowers stand where leaves do, so a crown of
+    /// them is drawn near and far as one of leaves is.
+    pub fn blossom(&self) -> Option<Plant> {
+        let f = self.flowers.filter(|f| f.bloom > 0.0)?;
+        let mut p = self.clone();
+        p.botanical = false;
+        (p.leaf_mesh, p.flower_mesh) = (None, None);
+        p.leaves = Some(Leaves {
+            shape: LeafShape::Flower,
+            area_index: None,
+            size: 2.0 * f.size,
+            width: 1.0,
+            color: f.color,
+            color2: f.color2,
+            color_variation: 0.2,
+            ..Leaves::default()
+        });
+        Some(p)
+    }
+
     /// This plant with its style's proportions: a stem a little stouter, and
     /// fewer, larger leaves that shade as much ground between them. A tree
     /// whose crown light falls through closes into masses: more leaf over its

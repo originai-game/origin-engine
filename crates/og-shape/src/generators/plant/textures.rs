@@ -5,7 +5,7 @@
 //! ([`bark_texture`]: a colour and a normal map that tile, in one of five
 //! patterns). Rows from the top, RGBA8.
 
-use super::desc::{Bark, BarkPattern, LeafOutline, LeafShape, Leaves, Plant};
+use super::desc::{Bark, BarkPattern, Flowers, LeafOutline, LeafShape, Leaves, Plant};
 use super::outline::{Outline, VARIANTS};
 
 use og_core::math::double;
@@ -181,6 +181,7 @@ pub fn leaf_texture(p: &Plant) -> Option<(u32, Vec<u8>)> {
         LeafShape::Blade => Some((LEAF_TEXELS, blade_textures(&lv.outline, lv.width).0)),
         LeafShape::Shoot => Some((LEAF_TEXELS, Sprig::new(lv).rgba)),
         LeafShape::Needles => None,
+        LeafShape::Flower => Some((LEAF_TEXELS, flower_texture(p.flowers.as_ref()?))),
     }
 }
 
@@ -195,7 +196,7 @@ pub fn leaf_finish(p: &Plant, atlas: bool) -> Option<(u32, Vec<u8>)> {
         .leaves
         .as_ref()
         .filter(broad)
-        .filter(|_| p.flowers.is_none())?;
+        .filter(|_| p.flowers.is_none_or(|f| f.bloom > 0.0))?;
     let own = blade_textures(&lv.outline, lv.width).1;
     if !atlas {
         return Some((LEAF_TEXELS, own));
@@ -279,6 +280,99 @@ fn blade_textures(o: &LeafOutline, width: f64) -> (Vec<u8>, Vec<u8>) {
         }
     }
     (rgba, finish)
+}
+
+/// [`VARIANTS`]² flowers of `f` seen from above, near white for their own
+/// colour to tint: each petal over its neighbour's edge, deeper at its foot and
+/// notched at its tip, round a few stamens.
+fn flower_texture(f: &Flowers) -> Vec<u8> {
+    const STAMENS: u32 = 16;
+    /// What a petal's foot keeps of its colour.
+    const FOOT: [f64; 3] = [0.95, 0.55, 0.66];
+    const POLLEN: [f64; 3] = [0.75, 0.5, 0.12];
+    let (n, cell) = (LEAF_TEXELS, LEAF_TEXELS / VARIANTS);
+    let gutter = 4.0;
+    let (petals, own) = (
+        f.petals.clamp(1, 32),
+        f.color.map(|c| f64::from(c).max(0.05)),
+    );
+    let mut rgba = vec![0u8; (n * n * 4) as usize];
+    for v in 0..VARIANTS * VARIANTS {
+        let mut rng = Rng::new(0x0f10 + v);
+        let turned = rng.next_f64();
+        // Each petal's bearing, length and width.
+        let of: Vec<[f64; 3]> = (0..petals)
+            .map(|k| {
+                let at = turned + (f64::from(k) + rng.range(-0.1, 0.1)) / f64::from(petals);
+                let long = rng.range(0.86, 0.98);
+                [double::TAU * at, long, long * f.width * rng.range(0.9, 1.1)]
+            })
+            .collect();
+        let stamens: Vec<[f64; 2]> = (0..STAMENS)
+            .map(|k| {
+                let at = (f64::from(k) + rng.range(-0.4, 0.4)) / f64::from(STAMENS);
+                [double::TAU * at, rng.range(0.2, 0.42)]
+            })
+            .collect();
+        for y in 0..cell {
+            for x in 0..cell {
+                let at = |k: u32| {
+                    2.0 * (f64::from(k) + 0.5 - gutter) / (f64::from(cell) - 2.0 * gutter) - 1.0
+                };
+                let (px, py) = (at(x), at(y));
+                // Along a bearing and across it.
+                let turned = |bearing: f64| {
+                    let (s, c) = double::sin_cos(bearing);
+                    (px * c + py * s, py * c - px * s)
+                };
+                let (mut best, mut shade, mut foot) = (f64::MIN, 1.0, 0.0);
+                for &[bearing, long, wide] in &of {
+                    let (a, b) = turned(bearing);
+                    let t = a / long;
+                    let close = ((t - 0.81).max(0.0) / 0.22).min(1.0);
+                    // A narrow foot that is soon as wide as the petal, and a
+                    // round end.
+                    let opens = 1.0 - double::exp(-(0.18 + 3.2 * t.max(0.0)));
+                    let half = 0.52 * wide * opens * (1.0 - close * close).sqrt();
+                    let cut = 0.4 * f.notch * (1.0 - b.abs() / (0.15 * wide)).max(0.0);
+                    let inside = (half - b.abs()).min((1.0 - cut - t) * long).min(a + 0.05);
+                    if inside > 0.0 {
+                        let vein = double::sin_cos(44.0 * b / (0.3 + t)).0;
+                        // Its edge turns up and catches the light.
+                        shade = 0.93 + 0.02 * vein + 0.05 * (1.0 - (inside / 0.12).min(1.0));
+                        foot = 0.8 * double::exp(-t / 0.16) + 0.1 * t * t;
+                    } else {
+                        // The petals over this one shade it by their edges.
+                        shade *= 1.0 - 0.22 * double::exp(inside / 0.05);
+                    }
+                    best = best.max(inside);
+                }
+                let mut c = FOOT.map(|k| shade * (1.0 + (k - 1.0) * foot));
+                let r = (px * px + py * py).sqrt();
+                let paint = |c: &mut [f64; 3], with: [f64; 3], by: f64| {
+                    for k in 0..3 {
+                        c[k] += ((with[k] / own[k]).min(1.0) - c[k]) * by.clamp(0.0, 1.0);
+                    }
+                };
+                for &[bearing, long] in &stamens {
+                    let (a, b) = turned(bearing);
+                    if a > 0.0 && a < long {
+                        paint(&mut c, own.map(|k| 0.8 * k), 1.5 - b.abs() / 0.012);
+                    }
+                    let tip = ((a - long) * (a - long) + b * b).sqrt();
+                    paint(&mut c, POLLEN, 1.5 - tip / 0.028);
+                }
+                paint(&mut c, f.center_color.map(f64::from), 1.5 - r / 0.07);
+                let (cx, cy) = (v % VARIANTS * cell + x, v / VARIANTS * cell + y);
+                let to = 4 * (cy * n + cx) as usize;
+                for k in 0..3 {
+                    rgba[to + k] = unorm(srgb(c[k]));
+                }
+                rgba[to + 3] = cover(best, 0.5 * f64::from(cell));
+            }
+        }
+    }
+    rgba
 }
 
 /// A pine branchlet's needles for [`super::LeafShape::Tuft`] cards, as

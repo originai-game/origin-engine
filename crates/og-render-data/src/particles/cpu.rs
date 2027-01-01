@@ -1760,7 +1760,14 @@ fn integrate(
     let air = air.at(pos, local);
     if e.blade > 0.0 {
         let up = pos.y - foot;
-        let (way, mut vel) = blade::fall(e.blade, p, up, (vel, air), -e.gravity.y, dt);
+        let (way, mut vel) = blade::fall(
+            (e.blade, e.blade_weight),
+            p,
+            up,
+            (vel, air),
+            -e.gravity.y,
+            dt,
+        );
         let mut at = pos + way;
         let (normal, impact) = meet(e, solids, pos, &mut at, &mut vel, dt, local);
         // One that lies does not creep down a slope.

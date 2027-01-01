@@ -62,7 +62,7 @@ pub struct Baked {
 
 /// The default scene's triangles in the model's space, as the rest pose
 /// draws them (hidden nodes and their descendants left out, an instanced
-/// node at each of its instances).
+/// node at each of its instances), without leaves that come after flowers.
 fn triangles(
     src: &GltfSource,
     instanced: &std::collections::BTreeMap<usize, Vec<Mat4>>,
@@ -98,6 +98,7 @@ fn triangles(
             for prim in mesh
                 .primitives()
                 .filter(|p| p.mode() == gltf::mesh::Mode::Triangles)
+                .filter(|p| !super::ext::leaf_season(&p.material()).after_flowers)
             {
                 let reader = prim.reader(|b| Some(&src.buffers[b.index()].0[..]));
                 let Some(pos) = reader

@@ -17,7 +17,8 @@
 // foliage.rs LeafCalendar::gpu: year (the bud's day, the days growing,
 // opening and turning), fall (the days after the turn starts that the
 // first and the last leaf fall, the date as the place lives it, the kind:
-// 0 every leaf as modelled, 1 a seasonal year, 2 bare all year).
+// 0 every leaf as modelled, 1 a seasonal year, 2 bare all year, 3 in leaf all
+// year).
 struct LeafYear {
   year: vec4f,
   fall: vec4f,
@@ -81,7 +82,7 @@ fn leaf_smooth(a: f32, b: f32, x: f32) -> f32 {
 fn season_leaf(order: f32, tree: f32, season: f32, shift: f32, y: LeafYear) -> SeasonLeaf {
   var s = SeasonLeaf(1.0, 0.0, 0.0);
   let follow = clamp(season, 0.0, 1.0);
-  if (y.fall.w < 0.5 || follow <= 0.0) { return s; }
+  if (y.fall.w < 0.5 || y.fall.w > 2.5 || follow <= 0.0) { return s; }
   if (y.fall.w > 1.5) {
     s.kept = 1.0 - follow;
     return s;
@@ -106,6 +107,35 @@ fn season_leaf(order: f32, tree: f32, season: f32, shift: f32, y: LeafYear) -> S
   return s;
 }
 
+// The days the trees of one species open and drop their flowers apart: one
+// cherry blooms with the next, if their leaves do not turn together.
+const BLOOM_TREE_DAYS: f32 = 3.0;
+// The share of its plant's days in flower over which its flowers open, and
+// after which they drop.
+const BLOOM_OPEN: f32 = 0.3;
+const BLOOM_DROP: f32 = 0.45;
+// The share of those days one flower takes to open.
+const BLOOM_ONE: f32 = 0.12;
+
+// The flower of lot `order` on a tree of lot `tree`, of a species that stands
+// in flower for `bloom` days from `shift` days after leaves bud. It neither
+// turns nor browns: it opens, and it drops.
+fn season_flower(order: f32, tree: f32, bloom: f32, shift: f32, y: LeafYear) -> SeasonLeaf {
+  var s = SeasonLeaf(1.0, 0.0, 0.0);
+  if (y.fall.w < 0.5) { return s; }
+  s.kept = 0.0;
+  if (y.fall.w > 1.5) { return s; }
+  let day = y.fall.z - shift - BLOOM_TREE_DAYS * (tree - 0.5) - y.year.x;
+  let x = (day - 365.0 * floor(day / 365.0)) / bloom;
+  if (x >= 1.0) { return s; }
+  // What opens first need not drop first.
+  let opens = (BLOOM_OPEN - BLOOM_ONE) * fract(order * 7.0);
+  let fallen = leaf_smooth(BLOOM_DROP, 1.0, x);
+  let gone = clamp((fallen - order * (1.0 - LEAF_DROP)) / LEAF_DROP, 0.0, 1.0);
+  s.kept = leaf_smooth(opens, opens + BLOOM_ONE, x) * (1.0 - gone);
+  return s;
+}
+
 // The colour the leaf of colour lot `pick` has turned to, between its
 // species' `autumn` and `autumn2` and then brown (rgb, linear), and how
 // far it replaces the leaf's own colour (a: 0 its own). A caller mixes
@@ -117,7 +147,22 @@ fn season_leaf_color(autumn: vec3f, autumn2: vec3f, pick: f32, s: SeasonLeaf) ->
   return vec4f(mix(mix(autumn, autumn2, pick), LEAF_BROWN_COLOR, s.brown / a), a);
 }
 
-// A vertex's leaf in its year (foliage.wgsl `season_leaf`) and
+// The leaf or the flower of lots `lot` on a tree of lot `tree` whose header's
+// second row is `h1` (foliage.rs `LeafSeason::packed` in y and z).
+fn leaf_of_year(h1: vec4<f32>, lot: vec2f, tree: f32, year: LeafYear) -> MeshletLeaf {
+  if (h1.y < 0.0) { return MeshletLeaf(season_flower(lot.x, tree, -h1.y, h1.z, year), lot.y); }
+  // Undated, a plant that flowers before its leaves stands in flower.
+  if (h1.y >= 2.0 && year.fall.w < 0.5) { return MeshletLeaf(SeasonLeaf(0.0, 0.0, 0.0), lot.y); }
+  return MeshletLeaf(season_leaf(lot.x, tree, h1.y - select(0.0, 2.0, h1.y >= 2.0), h1.z, year), lot.y);
+}
+
+// Whether the leaves of a header whose second row is `h1` are ever other than
+// as modelled in `year`.
+fn leaf_keeps(h1: vec4<f32>, year: LeafYear) -> bool {
+  return h1.y == 0.0 || (year.fall.w < 0.5 && h1.y < 2.0);
+}
+
+// A vertex's leaf in its year (`leaf_of_year`) and
 // its colour lot: `h1` the region's second row (its season and shift),
 // `f1` the vertex's anchor row, `model` its instance now and `origin`
 // the render origin, so every pass and both frames of a motion vector
@@ -128,12 +173,8 @@ struct MeshletLeaf {
 };
 
 fn meshlet_leaf(h1: vec4<f32>, f1: vec4<f32>, model: mat4x4<f32>, origin: vec3<f32>, year: LeafYear) -> MeshletLeaf {
-  var l = MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0);
-  if (h1.y <= 0.0 || year.fall.w < 0.5) { return l; }
-  let lot = leaf_order_pick(f1.xyz);
-  l.leaf = season_leaf(lot.x, foliage_tree(model[3].xyz + origin), h1.y, h1.z, year);
-  l.pick = lot.y;
-  return l;
+  if (leaf_keeps(h1, year)) { return MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0); }
+  return leaf_of_year(h1, leaf_order_pick(f1.xyz), foliage_tree(model[3].xyz + origin), year);
 }
 
 // The leaves a far copy's card draws at `p` (the model's space about its
@@ -146,12 +187,8 @@ fn meshlet_leaf(h1: vec4<f32>, f1: vec4<f32>, model: mat4x4<f32>, origin: vec3<f
 const CROWN_CELL: f32 = 0.1;
 
 fn crown_cell_leaf(h1: vec4<f32>, p: vec3<f32>, world_root: vec3<f32>, year: LeafYear) -> MeshletLeaf {
-  var l = MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0);
-  if (h1.y <= 0.0 || year.fall.w < 0.5) { return l; }
-  let lot = leaf_order_pick(floor(p / CROWN_CELL) * CROWN_CELL);
-  l.leaf = season_leaf(lot.x, foliage_tree(world_root), h1.y, h1.z, year);
-  l.pick = lot.y;
-  return l;
+  if (leaf_keeps(h1, year)) { return MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0); }
+  return leaf_of_year(h1, leaf_order_pick(floor(p / CROWN_CELL) * CROWN_CELL), foliage_tree(world_root), year);
 }
 
 // Where the leaf's year and its level put a vertex resting at `p`: drawn

@@ -703,7 +703,7 @@ fn a_sets_trees_shade_the_ground_and_roads_are_near_beside_it() {
         radius: 4.0,
         top: 12.0,
         opacity: 0.8,
-        sheds: None,
+        sheds: [None; 2],
     };
     let trees = Trees {
         transform: Mat4::IDENTITY,

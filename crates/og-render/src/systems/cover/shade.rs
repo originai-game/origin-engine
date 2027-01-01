@@ -139,7 +139,9 @@ impl Shade {
             return;
         }
         let texels = self.laid_out();
-        let kinds = (new.iter().filter_map(|t| t.stood.crown.sheds)).max();
+        let kinds = (new.iter().flat_map(|t| t.stood.crown.sheds))
+            .flatten()
+            .max();
         let planes = 1 + kinds.map_or(0, |k| k as usize + 1);
         if self.depth.len() < planes * texels {
             self.depth.resize(planes * texels, 0);
@@ -269,7 +271,7 @@ impl Shade {
                 .clamp(0.0, EDGE as f32)
                 .round() as usize]
         });
-        if let Some(kind) = stood.crown.sheds {
+        for kind in stood.crown.sheds.into_iter().flatten() {
             let falls = *(edges.entry((opacity.to_bits(), true)))
                 .or_insert_with(|| std::array::from_fn(|k| litter(opacity, along(k))));
             let laid = (kind as usize + 1, FALLS, self.drift);
@@ -408,7 +410,7 @@ mod tests {
             radius: 2.0 + of(100) * 5.0,
             top: 12.0,
             opacity: 0.3 + 0.7 * of(101),
-            sheds: (n % 3).checked_sub(1),
+            sheds: [(n % 3).checked_sub(1), None],
         };
         let at = Vec3::new(of(102) * 280.0 - 165.0, 0.0, of(103) * 280.0 - 165.0);
         Trees {

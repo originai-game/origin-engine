@@ -13,6 +13,8 @@ pub(super) struct Look {
     pub leaf: Option<String>,
     pub translucency: f64,
     pub season: og_render_data::foliage::LeafSeason,
+    /// Its flowers', where they have days of their own.
+    pub blossom: Option<og_render_data::foliage::LeafSeason>,
 }
 
 fn level(d: &input::Level, l: &mut Level) {
@@ -54,6 +56,7 @@ pub(super) fn plant(
                 input::PlantKind::Oak => Kind::Oak,
                 input::PlantKind::Birch => Kind::Birch,
                 input::PlantKind::Willow => Kind::Willow,
+                input::PlantKind::Cherry => Kind::Cherry,
                 input::PlantKind::Pine => Kind::Pine,
                 input::PlantKind::Fir => Kind::Fir,
                 input::PlantKind::Spruce => Kind::Spruce,
@@ -80,8 +83,9 @@ pub(super) fn plant(
                         autumn_color: l.autumn_color.unwrap_or(e.autumn_color),
                         autumn_color2: l.autumn_color2.unwrap_or(e.autumn_color2),
                         shift: l.season_shift,
-                        litter: e.litter,
+                        ..e
                     },
+                    blossom: None,
                 },
             )
         }
@@ -96,6 +100,7 @@ pub(super) fn plant(
                 leaf: None,
                 translucency: 0.9,
                 season: og_render_data::foliage::LeafSeason::EVERGREEN,
+                blossom: None,
             },
         ),
     };
@@ -187,6 +192,7 @@ pub(super) fn plant(
                 amount: d.litter.unwrap_or(look.season.litter.amount),
                 ..look.season.litter
             },
+            ..look.season
         };
         let start = d.start.unwrap_or(l.start);
         let end = d.end.unwrap_or(l.end);
@@ -233,6 +239,7 @@ pub(super) fn plant(
             color_variation: d.color_variation.unwrap_or(l.color_variation),
         });
     }
+    let sheds = look.season.litter.amount;
     // What it sheds is its own leaves; needles lie as no leaves do.
     if let Some(l) = p.leaves.as_ref().filter(|_| look.leaf.is_none()) {
         let o = &l.outline;
@@ -262,15 +269,36 @@ pub(super) fn plant(
         p.flowers = Some(Flowers {
             share: d.share.unwrap_or(l.share),
             count: d.count.unwrap_or(l.count),
+            cluster: d.cluster.unwrap_or(l.cluster),
+            stalk: d.stalk.unwrap_or(l.stalk),
             petals: d.petals.unwrap_or(l.petals),
             size: d.size.unwrap_or(l.size),
             width: d.width.unwrap_or(l.width),
             cup: d.cup.unwrap_or(l.cup),
+            notch: d.notch.unwrap_or(l.notch),
+            bloom: d.bloom.unwrap_or(l.bloom),
+            early: d.early.unwrap_or(l.early),
             color: d.color.unwrap_or(l.color),
             color2: d.color2.or(d.color).unwrap_or(l.color2),
             center_color: d.center_color.unwrap_or(l.center_color),
         });
     }
+    look.blossom = p.flowers.filter(|f| f.bloom > 0.0).map(|f| {
+        look.season.after_flowers = true;
+        let of = |v: f64| v as f32;
+        og_render_data::foliage::LeafSeason {
+            season: 1.0,
+            bloom: of(f.bloom),
+            shift: look.season.shift - of(f.early),
+            litter: og_render_data::foliage::LeafLitter {
+                amount: sheds,
+                size: [of(f.size), of(f.size * f.width)],
+                color: std::array::from_fn(|k| 0.5 * (f.color[k] + f.color2[k])),
+                ..og_render_data::foliage::LeafLitter::PETAL
+            },
+            ..og_render_data::foliage::LeafSeason::EVERGREEN
+        }
+    });
     p.seed = d.seed.unwrap_or(p.seed);
     p.stand = d.stand.unwrap_or(p.stand);
     p.shade_tolerant = d.shade_tolerant.unwrap_or(p.shade_tolerant);

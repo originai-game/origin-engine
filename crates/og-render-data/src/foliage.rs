@@ -75,6 +75,12 @@ pub struct LeafSeason {
     pub autumn_color2: [f32; 3],
     /// Days the species runs early (negative) or late.
     pub shift: f32,
+    /// Of a flower, the days from the first of its plant's to open to the last
+    /// to drop, [`Self::shift`] days after leaves bud; 0: it is a leaf.
+    pub bloom: f32,
+    /// Its plant flowers on days of its own: with no calendar to tell the day
+    /// it stands in flower, without these leaves.
+    pub after_flowers: bool,
     pub litter: LeafLitter,
 }
 
@@ -103,6 +109,12 @@ impl LeafLitter {
         outline: [0.0, 0.0, 0.5, 45.0, 0.0, 0.0, 0.4, 0.7, 0.5],
         color: [0.0; 3],
     };
+    /// A small flower's petal: widest past its middle, blunt, on a narrow foot.
+    pub const PETAL: Self = Self {
+        size: [0.019, 0.018],
+        outline: [0.0, 0.0, 0.5, 45.0, 0.0, 0.0, 0.62, 0.0, 0.45],
+        ..Self::PLAIN
+    };
 }
 
 /// What falls from the trees of one species now.
@@ -120,6 +132,10 @@ pub struct LeafFall {
     pub amount: f32,
     /// The share of them that falls today (0..1).
     pub share: f32,
+    /// How heavy one is for its face against a leaf, and how much light it
+    /// lets through.
+    pub weight: f32,
+    pub translucency: f32,
 }
 
 impl LeafSeason {
@@ -129,10 +145,57 @@ impl LeafSeason {
         autumn_color: [0.42, 0.12, 0.015],
         autumn_color2: [0.25, 0.025, 0.015],
         shift: 0.0,
+        bloom: 0.0,
+        after_flowers: false,
         litter: LeafLitter::PLAIN,
     };
     /// The most days a species runs early or late.
     pub const MAX_SHIFT: f32 = 120.0;
+
+    /// What foliage_season.wgsl `meshlet_leaf` reads of it besides its colours:
+    /// how far it follows the year, 2 more for leaves that come after flowers,
+    /// or below 0 the days a flower stands; then [`Self::shift`].
+    pub fn packed(&self) -> [f32; 2] {
+        let follow = self.season.clamp(0.0, 1.0);
+        let kind = match (self.bloom > 0.0, self.after_flowers) {
+            (true, _) => -self.bloom,
+            (false, true) => 2.0 + follow,
+            (false, false) => follow,
+        };
+        [kind, self.shift]
+    }
+
+    /// Whether no tree of the species has any of them in `calendar`: none
+    /// opened, or the last dropped, on the earliest tree and the latest.
+    pub fn absent(&self, calendar: Option<LeafCalendar>) -> bool {
+        use og_env::season::LeafYear;
+        let Some(LeafCalendar { year, day }) = calendar else {
+            return self.after_flowers && self.bloom <= 0.0;
+        };
+        if self.bloom > 0.0 {
+            let apart = BLOOM_TREE_DAYS;
+            return match year {
+                LeafYear::Seasonal { bud, .. } => {
+                    let x = og_env::season::wrap(day - self.shift - bud + 0.5 * apart);
+                    x > self.bloom + apart
+                }
+                LeafYear::Evergreen | LeafYear::Bare => true,
+            };
+        }
+        if self.season < 1.0 {
+            return false;
+        }
+        match year {
+            LeafYear::Evergreen => false,
+            LeafYear::Bare => true,
+            LeafYear::Seasonal {
+                bud, growing, fall, ..
+            } => {
+                let x = og_env::season::wrap(day - self.shift - bud - 0.5 * TREE_DAYS);
+                x > growing + fall[1] && x < og_env::season::YEAR - TREE_DAYS
+            }
+        }
+    }
 
     /// Whether it sheds any leaves on the ground.
     pub fn sheds(&self) -> bool {
@@ -151,7 +214,7 @@ impl LeafSeason {
     /// they are drawn ([`Self::drawn`] of `mean`), turn and fall.
     pub fn species(&self, mean: Vec3) -> u64 {
         let l = &self.litter;
-        let words = [self.season, self.shift, l.amount]
+        let words = [self.season, self.shift, self.bloom, l.amount]
             .into_iter()
             .chain(self.autumn_color)
             .chain(self.autumn_color2)
@@ -162,6 +225,12 @@ impl LeafSeason {
         og_core::hash::hash_words(words.collect::<Vec<_>>())
     }
 }
+
+/// The days the trees of one species bud, turn and drop apart:
+/// foliage_season.wgsl's `LEAF_TREE_DAYS`.
+const TREE_DAYS: f32 = 10.0;
+/// Its `BLOOM_TREE_DAYS`.
+const BLOOM_TREE_DAYS: f32 = 3.0;
 
 impl Default for LeafSeason {
     fn default() -> Self {
@@ -185,15 +254,15 @@ impl LeafCalendar {
     /// foliage_season.wgsl's `LeafYear`: (the bud's day, the days growing,
     /// opening and turning), (the days after the turn starts that the
     /// first and the last leaf fall, the day, the kind: 0 every leaf as
-    /// modelled, 1 a seasonal year, 2 bare all year).
+    /// modelled, 1 a seasonal year, 2 bare all year, 3 in leaf all year).
     pub fn gpu(calendar: Option<LeafCalendar>) -> [[f32; 4]; 2] {
         use og_env::season::LeafYear;
         match calendar {
-            None
-            | Some(LeafCalendar {
+            None => [[0.0; 4]; 2],
+            Some(LeafCalendar {
                 year: LeafYear::Evergreen,
-                ..
-            }) => [[0.0; 4]; 2],
+                day,
+            }) => [[0.0; 4], [0.0, 0.0, day, 3.0]],
             Some(LeafCalendar {
                 year: LeafYear::Bare,
                 day,
@@ -233,4 +302,56 @@ pub fn leaf_order_pick(anchor: Vec3) -> (f32, f32) {
         ^ (q.z as i32 as u32).wrapping_mul(83_492_791);
     let order = pcg(h);
     (unit24(order), unit24(pcg(order)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What [`LeafSeason::absent`] says none of is never drawn. Ways it could
+    /// fail: the earliest or the latest tree still has some, a year's end
+    /// falls between, or flowers and leaves both stand where no day is told.
+    #[test]
+    fn what_no_tree_has_is_absent_and_nothing_else_is() {
+        let leaf = LeafSeason {
+            season: 1.0,
+            ..LeafSeason::EVERGREEN
+        };
+        let after = LeafSeason {
+            after_flowers: true,
+            ..leaf
+        };
+        let flower = LeafSeason {
+            bloom: 14.0,
+            shift: -16.0,
+            ..leaf
+        };
+        assert!(!leaf.absent(None) && after.absent(None) && !flower.absent(None));
+        let year = og_env::season::LeafYear::Seasonal {
+            bud: 99.0,
+            growing: 200.0,
+            opening: 20.0,
+            turning: 18.0,
+            fall: [10.0, 38.0],
+        };
+        let on = |s: &LeafSeason, day: f32| {
+            let day = og_env::season::wrap(day);
+            s.absent(Some(LeafCalendar { year, day }))
+        };
+        // Trees flower a day and a half early or late: from day 81.5 to 98.5.
+        for (day, gone) in [(81.0, true), (82.0, false), (98.0, false), (99.0, true)] {
+            assert_eq!(on(&flower, day), gone, "flowers on {day}");
+        }
+        // They leaf five days early or late: from day 94, the last down on day 342.
+        for (day, gone) in [
+            (93.0, true),
+            (95.0, false),
+            (341.0, false),
+            (343.0, true),
+            (0.0, true),
+        ] {
+            assert_eq!(on(&after, day), gone, "leaves on {day}");
+        }
+        assert!(!on(&LeafSeason::EVERGREEN, 10.0));
+    }
 }

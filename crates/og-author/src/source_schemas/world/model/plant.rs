@@ -74,6 +74,7 @@ pub enum PlantKind {
     Oak,
     Birch,
     Willow,
+    Cherry,
     Pine,
     Fir,
     Spruce,
@@ -350,6 +351,11 @@ input!(Flowers {
     share: Option<f64>,
     #[schemars(range(max = 200))]
     count: Option<u32>,
+    /// How many flowers open from one place, each on a stalk so long.
+    #[schemars(range(min = 1, max = 24))]
+    cluster: Option<u32>,
+    #[schemars(range(min = 0, max = 1), extend("x-og-unit" = "m"))]
+    stalk: Option<f64>,
     #[schemars(range(min = 1, max = 32))]
     petals: Option<u32>,
     #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
@@ -358,6 +364,17 @@ input!(Flowers {
     width: Option<f64>,
     #[schemars(extend("x-og-unit" = "deg"))]
     cup: Option<f64>,
+    /// How deep the tip of a petal is notched.
+    #[schemars(range(min = 0, max = 1))]
+    notch: Option<f64>,
+    /// The days it stands in flower under og.Season, shedding its petals over
+    /// the last of them, and with no season always; 0: its flowers come and go
+    /// with its leaves.
+    #[schemars(range(min = 0, max = 120))]
+    bloom: Option<f64>,
+    /// How many days before the leaves bud the first flowers open.
+    #[schemars(range(min = -120, max = 120))]
+    early: Option<f64>,
     #[schemars(inner(range(min = 0)))]
     color: Option<[f32; 3]>,
     #[schemars(inner(range(min = 0)))]

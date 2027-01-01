@@ -3905,6 +3905,8 @@ pub enum PlantKind {
     birch,
     /// A broadleaf about 9 m whose arching limbs hang their long shoots in a curtain nearly to the ground.
     willow,
+    /// A cherry about 7 m, wide and low: in spring it stands in pink-white blossom before its leaves, and its petals drift down.
+    cherry,
     /// A conifer about 14 m: a cone of whorled boughs of needle tufts, plated bark.
     pine,
     /// A mountain fir with widely separated, spreading tiers and short needle sprays.
@@ -4393,6 +4395,12 @@ pub struct LeafSeason {
     #[og::min(-120)]
     #[og::max(120)]
     pub seasonShift: f32,
+    /// Above 0 these are flowers, not leaves: the days from the first of a plant's to open to the last to drop its petals, seasonShift days after leaves bud. With og.Season off they stand open.
+    #[og::min(0)]
+    #[og::max(120)]
+    pub bloom: f32,
+    /// The plant flowers before these leaves: with og.Season off it stands in flower without them.
+    pub afterFlowers: bool,
 }
 
 /// Blossom/flower configuration on terminal branches.
@@ -4404,9 +4412,19 @@ pub struct PlantFlowersDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub share: f32,
-    /// Extra flowers along each terminal branch.
+    /// Extra places along each terminal branch that flower.
     #[og::max(200)]
     pub count: u32,
+    /// How many flowers open from one place, as an umbel.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(24)]
+    pub cluster: u32,
+    /// The length of each flower's stalk.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(m)]
+    pub stalk: f32,
     /// Petals per flower.
     #[og::default(5)]
     #[og::min(1)]
@@ -4428,6 +4446,19 @@ pub struct PlantFlowersDesc {
     #[og::max(90)]
     #[og::unit(deg)]
     pub cup: f32,
+    /// How deep a petal's tip is notched, as a cherry's is.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub notch: f32,
+    /// The days it stands in flower under og.Season, its petals falling over the last of them; the flowers then come apart from the leaves, as PlantMeshResult.blossom. 0: they come and go with the leaves.
+    #[og::min(0)]
+    #[og::max(120)]
+    pub bloom: f32,
+    /// How many days before the leaves bud the first flowers open (negative: after). Read with bloom.
+    #[og::min(-120)]
+    #[og::max(120)]
+    pub early: f32,
     /// Primary petal colour.
     #[og::default(1, 1, 1)]
     pub color: Color,
@@ -4611,6 +4642,20 @@ pub struct PlantCrown {
     pub coverage: f32,
 }
 
+/// The crown of a plant that flowers on days of its own: drawn over the same wood as its leaves, with a material of its own (map, alphaTest 0.5, both sides).
+pub struct PlantBlossom {
+    /// Its flowers' geometry.
+    pub flowers: PlantMeshPart,
+    /// What its map reads (sRGB colour near white for their vertex colours to tint, alpha their coverage), for every level.
+    pub texture: PlantImage,
+    /// Their translucency, for their material's foliage.translucency.
+    pub translucency: f32,
+    /// The days they stand, for their geometry's foliage (GeometryFoliageDesc.season). Its leaves' is PlantMeshResult.leafSeason.
+    pub season: LeafSeason,
+    /// Their geometry on the plant's coarser levels, in the order of PlantMeshResult.levels; past the last, the last.
+    pub levels: List<PlantMeshPart>,
+}
+
 /// Generated procedural plant meshes and statistics.
 pub struct PlantMeshResult {
     /// Trunk and branch geometry.
@@ -4627,6 +4672,8 @@ pub struct PlantMeshResult {
     pub moss: Option<Color>,
     /// The textures the materials read.
     pub textures: PlantTextures,
+    /// Its flowers, where they have days of their own (kind cherry, PlantFlowersDesc.bloom); else null, and `leaves` holds them.
+    pub blossom: Option<PlantBlossom>,
     /// The crown, or null for a plant without one (a flower, a reed).
     pub crown: Option<PlantCrown>,
     /// Total branch count generated.

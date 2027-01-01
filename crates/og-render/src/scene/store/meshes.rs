@@ -440,6 +440,13 @@ impl RenderScene {
             .flatten()
     }
 
+    /// Whether `handle` is leaves or flowers that no tree has on this day.
+    pub fn absent(&self, handle: MeshHandle) -> bool {
+        let year = self.atmosphere.leaves;
+        self.mesh_foliage(handle)
+            .is_some_and(|f| f.leaves && f.season.absent(year))
+    }
+
     pub(crate) fn mesh_foliage_all(
         &self,
     ) -> &[Option<std::sync::Arc<crate::meshlet::MeshFoliage>>] {

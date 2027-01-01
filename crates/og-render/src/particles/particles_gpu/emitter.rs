@@ -382,7 +382,10 @@ pub(super) fn emitter_sim_gpu(
         attract,
         attract_r,
         attract_swirl,
-        attract_axis: attract_axis.extend(e.blade).to_array(),
+        attract_axis: match e.blade > 0.0 {
+            true => [e.blade_weight, 0.0, 0.0, e.blade],
+            false => attract_axis.extend(0.0).to_array(),
+        },
         seek: goal.map_or([0.0, 0.0, 0.0, 1.0], |(at, from)| {
             at.extend(from).to_array()
         }),

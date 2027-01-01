@@ -1068,6 +1068,8 @@ impl CookedModel {
                     autumn_color: [m.autumn_r, m.autumn_g, m.autumn_b],
                     autumn_color2: [m.autumn2_r, m.autumn2_g, m.autumn2_b],
                     shift: m.season_shift,
+                    bloom: m.bloom,
+                    after_flowers: m.after_flowers != 0,
                     litter: og_render_data::foliage::LeafLitter {
                         amount: m.litter,
                         size: [m.litter_length, m.litter_width],
@@ -1516,10 +1518,20 @@ impl CookedModel {
         )
     }
 
+    /// Whether primitive `p` is the flowers of a plant that has leaves too:
+    /// its crown is as its leaves fill it, whichever hang.
+    fn flowers(&self, p: &CookedPrimitive) -> bool {
+        self.materials
+            .get(p.material)
+            .is_some_and(|m| m.season.bloom > 0.0)
+            && self.materials.iter().any(|m| m.season.after_flowers)
+    }
+
     /// The model's canopy centre: of the box of its leaf cards' anchors,
     /// of every foliage anchor without leaf cards.
     fn canopy_center(&self) -> Vec3 {
-        let foliage = self.primitives.iter().filter_map(|p| p.foliage.as_ref());
+        let leaves = self.primitives.iter().filter(|p| !self.flowers(p));
+        let foliage = leaves.filter_map(|p| p.foliage.as_ref());
         og_render_data::meshlet::canopy_center(foliage.flat_map(|f| {
             f.0.iter()
                 .map(move |v| (f.1, Vec3::new(v.leaf[0], v.leaf[1], v.leaf[2])))
@@ -1546,7 +1558,7 @@ impl CookedModel {
         let mut area = 0.0f32;
         let mut albedo = Vec3::ZERO;
         let mut cards = Vec::new();
-        for (p, f) in foliage().filter(|(_, f)| f.1) {
+        for (p, f) in foliage().filter(|(p, f)| f.1 && !self.flowers(p)) {
             let first = cards.len();
             cards.extend(p.leaf_cards());
             let own: f32 = cards[first..]

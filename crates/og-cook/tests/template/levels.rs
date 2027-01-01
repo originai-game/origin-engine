@@ -274,3 +274,63 @@ fn a_broad_leafs_veins_let_less_light_through() {
     let depth = || texels.as_chunks::<4>().0.iter().map(|t| t[0]);
     assert!(depth().max() > depth().min().map(|d| 4 * d.max(10)));
 }
+
+/// A plant with days of its own for its flowers carries them apart from its
+/// leaves. Ways this could fail: both stand where no day is told, its crown
+/// shades twice for being filled twice, its petals fall as leaves do, or a
+/// far level or the card has none.
+#[test]
+fn a_plant_that_flowers_before_its_leaves_carries_both() {
+    let root = crate::temp::TempDir::new("blossom");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let tree = |bloom: u32| {
+        format!(
+            "{{name:'tree{bloom}',input:{{kind:'plant',desc:{{variants:1,leaves:{{season:1,seasonShift:-4,litter:0.5}},flowers:{{count:4,cluster:3,stalk:0.03,size:0.02,bloom:{bloom},early:12}}}}}}}}"
+        )
+    };
+    for bloom in [0, 14] {
+        std::fs::write(
+            root.join(format!("content/tree{bloom}.ts")),
+            format!(
+                "import {{file}} from '@origingame/engine/author';export default file.model({{kind:'geometry',desc:{{items:[{}]}}}});",
+                tree(bloom)
+            ),
+        )
+        .unwrap();
+    }
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let [plain, blooms] = [0, 14].map(|b| bundle.load_model(&format!("base/tree{b}")).unwrap());
+    let parts = |m: &og_bundle::runtime::CookedModel| -> Vec<_> {
+        (0..m.primitives.len())
+            .filter_map(|i| m.mesh_foliage(i).filter(|f| f.leaves))
+            .collect()
+    };
+    assert!(
+        parts(&plain)
+            .iter()
+            .all(|f| f.season.bloom == 0.0 && !f.season.after_flowers)
+    );
+    let parts = parts(&blooms);
+    let flowers = parts
+        .iter()
+        .find(|f| f.season.bloom > 0.0)
+        .expect("its flowers");
+    let leaves = parts
+        .iter()
+        .find(|f| f.season.bloom == 0.0)
+        .expect("its leaves");
+    assert!(leaves.season.absent(None) && !flowers.season.absent(None));
+    let s = &flowers.season;
+    assert_eq!((s.bloom, s.shift, s.litter.amount), (14.0, -16.0, 0.5));
+    assert!((s.litter.size[0] - 0.02).abs() < 1e-6, "{:?}", s.litter);
+    // One crown, filled as its leaves fill it.
+    assert_eq!(flowers.extinction, leaves.extinction);
+    assert_eq!(flowers.crown, leaves.crown);
+}

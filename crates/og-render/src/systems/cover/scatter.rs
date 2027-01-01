@@ -572,6 +572,10 @@ struct ScatterGpu {
     /// which is rarely the part that draws the card (a tree's wood), then
     /// that part's own colour before its texture; zero for a card as baked.
     card_leaves: [[f32; 4]; 4],
+    /// Of a plant that flowers before its leaves, the flowers' header's row 1
+    /// and their own colour: its card is baked in flower, and takes the
+    /// leaves' colour once they hang; zero without.
+    card_flowers: [[f32; 4]; 2],
     /// The crown the impostor card's leaf texels stand in
     /// ([`card_crown_gpu`]): of the header of the plant's first part with
     /// a crown, its centre with its reach (the header's row 1's w) and its
@@ -593,21 +597,27 @@ struct ScatterGpu {
     tint: [f32; 4],
 }
 
-/// [`ScatterGpu::card_leaves`] of a plant of `parts` (mesh, material): of
-/// the first part whose leaves follow the year, its foliage header's rows
+/// [`ScatterGpu::card_leaves`] and [`ScatterGpu::card_flowers`] of a plant of
+/// `parts` (mesh, material): of the first part whose leaves follow the year,
+/// its foliage header's rows
 /// 1 to 3 and the colour its leaves are before their texture, its
 /// material's colour times its mesh's mean vertex colour, which the card
 /// divides out of its baked albedo to put the autumn colour in at the
-/// point the mesh does (impostor.wgsl imp_leaf_surface).
+/// point the mesh does (impostor.wgsl imp_leaf_surface); and of its flowers.
 fn card_leaves_gpu<'a>(
     scene: &crate::RenderScene,
     gpu_mesh: &impl Fn(usize) -> Option<&'a crate::GpuMesh>,
     parts: impl IntoIterator<Item = (crate::MeshHandle, crate::MaterialHandle)>,
-) -> [[f32; 4]; 4] {
+) -> ([[f32; 4]; 4], [[f32; 4]; 2]) {
+    let (mut leaves, mut flowers) = (None, None);
     for (mesh, material) in parts {
         let Some(f) = scene.mesh_foliage(mesh).filter(|f| f.season.season > 0.0) else {
             continue;
         };
+        let flower = f.season.bloom > 0.0;
+        if (flower && flowers.is_some()) || (!flower && leaves.is_some()) {
+            continue;
+        }
         let rows = f.crown_rows();
         let mean = || {
             let vertices = scene.mesh(mesh).map_or(&[][..], |m| &m.vertices[..]);
@@ -626,9 +636,13 @@ fn card_leaves_gpu<'a>(
             .standard_material(material)
             .map_or(Vec3::ONE, |m| m.color)
             * mean;
-        return [rows[1], rows[2], rows[3], own.extend(1.0).to_array()];
+        let own = own.extend(1.0).to_array();
+        match flower {
+            true => flowers = Some([rows[1], own]),
+            false => leaves = Some([rows[1], rows[2], rows[3], own]),
+        }
     }
-    [[0.0; 4]; 4]
+    (leaves.unwrap_or_default(), flowers.unwrap_or_default())
 }
 
 /// [`ScatterGpu::card_crown`] of a plant of `parts` (mesh, material): the
@@ -1009,7 +1023,7 @@ pub(crate) type ImpostorKey = (
     crate::Impostor,
     u32,
     u32,
-    Option<(crate::MeshHandle, crate::MaterialHandle)>,
+    [Option<(crate::MeshHandle, crate::MaterialHandle)>; 2],
     bool,
 );
 

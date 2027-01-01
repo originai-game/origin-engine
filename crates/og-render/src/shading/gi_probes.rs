@@ -714,6 +714,9 @@ fn standing(
         let Some(inst) = placed.instances.filter(|_| placed.scatter.traced) else {
             continue;
         };
+        if scene.absent(draw.mesh) {
+            continue;
+        }
         let (mesh, material) = scene.traced(draw.mesh, draw.material);
         let Some(hit) = surface(scene, gi, mesh, material, Vec3::ONE, held) else {
             continue;

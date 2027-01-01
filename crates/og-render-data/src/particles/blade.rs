@@ -47,11 +47,12 @@ fn heading(random: f32, up: f32) -> Vec3 {
     Vec3::new(c, 0.0, s)
 }
 
-/// One tick of a blade `chord` across at `vel` in air moving at `air`, which
+/// One tick of a blade `chord` across and `weight` of a leaf's weight for its
+/// face at `vel` in air moving at `air`, which
 /// gravity pulls down at `g`: how far it comes. One that lies (it does not
 /// turn) only leans on the ground.
 pub(super) fn fall(
-    chord: f32,
+    (chord, weight): (f32, f32),
     p: &mut ParticleState,
     up: f32,
     (vel, air): (Vec3, Vec3),
@@ -64,7 +65,7 @@ pub(super) fn fall(
         return (rests * dt, rests);
     }
     let b = 0.5 * chord;
-    let per = AIR / (MASS[0] + (MASS[1] - MASS[0]) * (random * 91.17).fract());
+    let per = AIR / (weight * (MASS[0] + (MASS[1] - MASS[0]) * (random * 91.17).fract()));
     // A disc's added mass and moment about its diameter, to its own mass.
     let added = 0.848_83 * b * per;
     let mass = 1.0 + added;

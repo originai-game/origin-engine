@@ -134,7 +134,7 @@ pub fn fade(g: &mut GfxScene) -> Result<(), String> {
             top: 0.0,
             reveal: t,
             fade_out: false,
-            foliage,
+            foliage: [foliage, None],
         });
     }
     scene.frame.camera = Camera {
