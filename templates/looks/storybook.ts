@@ -43,7 +43,7 @@ export default file.look({
     shadowTintAmount: 0.6,
     shadowDarkness: 0.25,
     rimColor: "#fff0c8",
-    rimIntensity: 0,
+    rimIntensity: 0.1,
     rimPower: 3.5,
   },
   // Panes of deep gold: the tone curve pales a lamp as it brightens it.
