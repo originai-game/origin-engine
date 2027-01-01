@@ -65,15 +65,22 @@ pub(crate) fn wide(space: Space) -> bool {
     )
 }
 
+/// The headroom taken for an HDR display that reports none: what is past a
+/// display's own clips to white there, and many have little over 2.
+const UNKNOWN: f32 = 2.0;
+
 /// The highlight multiplier the tone curves end at: `peak_nits` (1000
 /// left out) over `paper_white_nits` (203), no more than the display's
-/// reported headroom; 1 at standard range.
+/// reported headroom; 1 at standard range. With neither a peak nor a
+/// report it is [`UNKNOWN`].
 pub(crate) fn headroom(desc: &RenderDesc, space: Space, display: Option<f32>) -> f32 {
     if !space.is_hdr() {
         return 1.0;
     }
     let peak = if desc.peak_nits > 0.0 {
         desc.peak_nits.clamp(80.0, 10000.0)
+    } else if display.is_none() {
+        return UNKNOWN;
     } else {
         1000.0
     };
@@ -329,5 +336,26 @@ impl Output {
             Some(&self.pipeline),
             group,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_display_that_reports_no_headroom_is_given_little_unless_the_game_asks() {
+        let hdr = |peak_nits, display| {
+            let desc = RenderDesc {
+                peak_nits,
+                ..Default::default()
+            };
+            headroom(&desc, Space::ExtendedDisplayP3, display)
+        };
+        assert_eq!(hdr(0.0, None), 2.0);
+        assert_eq!(hdr(812.0, None), 4.0);
+        assert_eq!(hdr(0.0, Some(1.74)), 1.74);
+        assert_eq!(hdr(0.0, Some(20.0)), 1000.0 / 203.0);
+        assert_eq!(hdr(406.0, Some(3.0)), 2.0);
     }
 }
