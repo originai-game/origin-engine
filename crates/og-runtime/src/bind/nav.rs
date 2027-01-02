@@ -108,8 +108,24 @@ pub fn og_nav_same_mesh(world: u32, a: f64, b: f64) -> bool {
 
 /// Records `h` as a loaded profile handle of cooked navmesh `asset_id` so dynamic
 /// edits (`setObstacle`, `carve`, `setArea`, `setLink`, `setLinkOpen`) synchronize
-/// automatically across sibling profiles.
+/// automatically across sibling profiles; each of its doors is as it stands on
+/// those loaded before it.
 fn register_nav_handle_in(agents: &mut crate::bind::agents::Modules, asset_id: &str, h: u64) {
+    if let Some(&before) = (agents.nav_asset_siblings.get(asset_id)).and_then(|all| all.first()) {
+        let mut navs = lock(&agents.navs);
+        let doors: Vec<(u32, bool)> = match navs.get(before) {
+            Some(Nav::Mesh(m)) => (m.links())
+                .filter(|(_, l)| l.kind == og_ai::nav::LinkKind::Door)
+                .map(|(id, l)| (id, l.open))
+                .collect(),
+            _ => Vec::new(),
+        };
+        if let Some(Nav::Mesh(m)) = navs.get_mut(h) {
+            for (id, open) in doors {
+                m.set_link_open(id, open);
+            }
+        }
+    }
     agents.nav_handle_asset.insert(h, asset_id.to_owned());
     let list = agents
         .nav_asset_siblings
@@ -1904,6 +1920,17 @@ mod tests {
         assert_eq!(sibling_handles_in(&modules, h_small), vec![h_large]);
         assert_eq!(sibling_handles_in(&modules, h_large), vec![h_small]);
 
+        let door = Link {
+            start: Vec3::new(2.5, 0.0, 4.0),
+            end: Vec3::new(5.5, 0.0, 4.0),
+            kind: LinkKind::Door,
+            bidirectional: true,
+            cost: 1.0,
+            open: true,
+            duration: 0.0,
+            game: false,
+            area: 0,
+        };
         // Fan-out a full-width blocking wall obstacle across both profiles.
         let siblings = sibling_handles_in(&modules, h_small);
         {
@@ -1935,17 +1962,6 @@ mod tests {
             }
 
             // Add a door link bridging the wall on both profiles, then toggle open -> false -> true.
-            let door = Link {
-                start: Vec3::new(2.5, 0.0, 4.0),
-                end: Vec3::new(5.5, 0.0, 4.0),
-                kind: LinkKind::Door,
-                bidirectional: true,
-                cost: 1.0,
-                open: true,
-                duration: 0.0,
-                game: false,
-                area: 0,
-            };
             for h in [h_small, h_large] {
                 let Some(Nav::Mesh(m)) = n.get_mut(h) else {
                     panic!("missing mesh {h}");
@@ -1993,5 +2009,19 @@ mod tests {
                 );
             }
         }
+
+        // One loaded now, baked with its door open, has it shut as they have.
+        let late = make_mesh(0.35).with_links(vec![(10, door)]);
+        let h_late = lock(&modules.navs).insert(Nav::Mesh(Box::new(late)));
+        register_nav_handle_in(&mut modules, "nav/arena", h_late);
+        let door_is_open = |h: u64| match lock(&modules.navs).get(h) {
+            Some(Nav::Mesh(m)) => m.off_mesh_link(10).expect("its door").open,
+            _ => panic!("missing mesh {h}"),
+        };
+        assert!(
+            !door_is_open(h_late),
+            "a late copy's door is as it was baked"
+        );
+        assert!(!door_is_open(h_small));
     }
 }
