@@ -498,6 +498,37 @@ fn offsets(bin: &mut Bin, v: &[[f32; 3]]) -> usize {
 }
 
 #[test]
+fn long_coat_has_one_hem_across_both_thighs() {
+    let desc = serde_json::from_value(serde_json::json!({
+        "height": 1.79, "wear": [{"name":"coat", "input":{"kind":"top", "desc":{
+            "length":1.5, "hemBand":0.03, "sleeve":0.25
+        }}}]
+    }))
+    .unwrap();
+    let person = grow("coat", &desc).unwrap();
+    let height = |name: &str| person.bones.iter().find(|b| b.name == name).unwrap().head.y as f32;
+    let thigh = height("leftUpperLeg");
+    let knee = height("leftLowerLeg");
+    let trim = person.worn[0]
+        .parts
+        .iter()
+        .find(|p| p.name == "trim")
+        .unwrap();
+    for side in [-1., 1.] {
+        let middle = trim
+            .mesh
+            .positions
+            .iter()
+            .filter(|p| p[0].abs() < 0.02 && p[2] * side > 0.05);
+        let hem = middle.map(|p| p[1]).fold(f32::INFINITY, f32::min);
+        assert!(
+            (knee..(knee + thigh) * 0.5).contains(&hem),
+            "hem at {hem}, knee {knee}, hip {thigh}"
+        );
+    }
+}
+
+#[test]
 fn left_limbs_do_not_lift_the_right_sleeve_of_a_layered_top() {
     let top = |name: &str, sleeve: f64, chest: f64| {
         serde_json::json!({

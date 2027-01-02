@@ -40,7 +40,7 @@ pub struct Neck {
 /// Worn on the trunk and arms.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Top {
-    /// 0 at the waist to 1 at the crotch.
+    /// 0 at the waist, 1 at the crotch, 1.5 at mid-thigh.
     pub length: f64,
     /// 0 at the shoulder, 0.5 at the elbow, 1 at the wrist.
     pub sleeve: f64,
@@ -146,7 +146,7 @@ impl Garment {
         }
         match &self.kind {
             GarmentKind::Top(t) => {
-                within("length", t.length, 0.0, 1.0)?;
+                within("length", t.length, 0.0, 1.5)?;
                 within("sleeve", t.sleeve, 0.0, 1.0)?;
                 within("neck.width", t.neck.width, 0.0, 1.0)?;
                 within("neck.front", t.neck.front, 0.0, 1.0)?;

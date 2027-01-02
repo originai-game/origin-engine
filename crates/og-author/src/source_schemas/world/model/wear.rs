@@ -40,8 +40,8 @@ pub enum GarmentInput {
 }
 
 input!(Top {
-    /// Where the hem hangs: 0 at the waist, 1 at the crotch. Default 0.75.
-    #[schemars(range(min = 0, max = 1))]
+    /// Where the hem hangs: 0 at the waist, 1 at the crotch, 1.5 at mid-thigh. Default 0.75.
+    #[schemars(range(min = 0, max = 1.5))]
     length: Option<f64>,
     /// 0 at the shoulder, 0.5 at the elbow, 1 at the wrist. Default 0.33.
     #[schemars(range(min = 0, max = 1))]

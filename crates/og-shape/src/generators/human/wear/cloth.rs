@@ -308,7 +308,8 @@ struct Pattern<'a> {
 
 fn top<'a>(b: &'a Body<'_>, t: &Top) -> Pattern<'a> {
     let (t, waist, armpit) = (*t, b.waist, b.armpit);
-    let hem = mix(waist, b.crotch, t.length);
+    let hem = mix(waist, b.crotch, t.length.min(1.0));
+    let drop = (t.length - 1.0).max(0.0) * (b.crotch - b.head("leftLowerLeg").y);
     let shoulder = b.head("leftUpperArm").y;
     // A yoke lies on the shoulders.
     let below = |y: f64| 1.0 - smooth((y - armpit + 0.02) / (0.75 * (shoulder - armpit)));
@@ -320,7 +321,7 @@ fn top<'a>(b: &'a Body<'_>, t: &Top) -> Pattern<'a> {
     let collar = Collar::new(b, &t.neck);
     // The collar holds on to the neck.
     let held = |p: DVec3| 1.0 - smooth(collar.inside(p) / 0.05);
-    let at = b.lay(
+    let mut at = b.lay(
         &held,
         &Hang {
             ease: &trunk,
@@ -334,6 +335,18 @@ fn top<'a>(b: &'a Body<'_>, t: &Top) -> Pattern<'a> {
         }),
         None,
     );
+    // Extend the same continuous sheet before solving its thigh bends.
+    // Cutting lower on the body's legs would make two separate openings.
+    if drop > 0.0 {
+        let hips = b.head("hips");
+        for (i, p) in at.iter_mut().enumerate() {
+            let trunk = 1.0 - smooth((b.arms[0][i] + b.arms[1][i]) / 0.2);
+            let down = ((waist - p.y) / (waist - hem)).clamp(0.0, 1.0);
+            let extra = trunk * down * down * drop;
+            let out = DVec3::new(p.x, 0.0, p.z - hips.z).normalize_or_zero();
+            *p += (0.21 * out - DVec3::Y) * extra;
+        }
+    }
     let ways = ["left", "right"].map(|s| {
         let a = b.head(&format!("{s}UpperArm"));
         (a, (b.head(&format!("{s}Hand")) - a).normalize())
@@ -345,7 +358,7 @@ fn top<'a>(b: &'a Body<'_>, t: &Top) -> Pattern<'a> {
             let (from, way) = ways[usize::from(p.x < 0.0)];
             let along = (p - from).dot(way);
             [
-                if arm > 0.5 { FAR } else { p.y - hem },
+                if arm > 0.5 { FAR } else { p.y - (hem - drop) },
                 if arm > 0.3 { end - along } else { FAR },
                 collar.inside(p),
             ]
