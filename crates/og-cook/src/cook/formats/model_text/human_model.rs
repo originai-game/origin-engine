@@ -498,6 +498,39 @@ fn offsets(bin: &mut Bin, v: &[[f32; 3]]) -> usize {
 }
 
 #[test]
+fn unlaced_boot_trim_stays_above_the_ankle() {
+    let desc = serde_json::from_value(serde_json::json!({
+        "height": 1.79, "wear": [{"name":"boots", "input":{"kind":"shoes", "desc":{
+            "collar":1.0, "laces":0
+        }}}]
+    }))
+    .unwrap();
+    let person = grow("guard", &desc).unwrap();
+    let ankle = person
+        .bones
+        .iter()
+        .find(|b| b.name == "leftFoot")
+        .unwrap()
+        .head
+        .y as f32;
+    let trim = person.worn[0]
+        .parts
+        .iter()
+        .find(|p| p.name == "trim")
+        .unwrap();
+    let low = trim
+        .mesh
+        .positions
+        .iter()
+        .map(|p| p[1])
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        low.is_finite() && low > ankle,
+        "trim at {low}, ankle at {ankle}"
+    );
+}
+
+#[test]
 fn plate_stops_above_the_belt_and_can_be_worn_alone() {
     let fitted = |top: serde_json::Value| {
         let desc = serde_json::from_value(serde_json::json!({

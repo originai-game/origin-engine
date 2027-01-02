@@ -389,8 +389,7 @@ fn build(foot: &Foot, d: &Shoes) -> (Made, Vec<DVec3>) {
     };
     let stay = |r: usize, j: usize| {
         let p = flat_rows[r * ROUND + j];
-        let heel = ahead(p) < mix(back, 0.0, 0.62) && r < ROWS * 3 / 4;
-        heel || (throat(p, STAY) && !throat(p, THROAT))
+        throat(p, STAY) && !throat(p, THROAT)
     };
     made.upper.rings(&rows, |r, j| !stay(r, j));
     made.trim.rings(&rows, stay);
