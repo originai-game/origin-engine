@@ -105,7 +105,7 @@ impl Progress {
 }
 
 /// The terrain `asset` (a content ID, or the path of its `.ts` file under
-/// `root`) made stage by stage. `stages` names the stages whose own
+/// `root`, or a place's `<id>#terrain`) made stage by stage. `stages` names the stages whose own
 /// hillshade and change images are drawn too (`all`: every stage).
 pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview, String> {
     let started = Instant::now();
@@ -119,17 +119,19 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
         .get(file.trim_start_matches("./"))
         .cloned()
         .unwrap_or_else(|| asset.to_owned());
-    let entry = entries.entries.get(&id).ok_or_else(|| {
+    // A place brings its land with it.
+    let owner = id.strip_suffix("#terrain").unwrap_or(&id).to_owned();
+    let entry = entries.entries.get(&owner).ok_or_else(|| {
         format!("{asset}: no such content entry (a content ID or a content .ts path)")
     })?;
-    if entry.factory != "terrain" {
+    if entry.factory != (if owner == id { "terrain" } else { "place" }) {
         return Err(format!(
             "{id} is a file.{}, not a file.terrain",
             entry.factory
         ));
     }
     // The terrain and every scatter, which may project onto it.
-    let mut roots = vec![id.clone()];
+    let mut roots = vec![owner];
     roots.extend(
         entries
             .entries
