@@ -309,7 +309,9 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
     must(world.set(e, og.Reaction, since >= GIVE + dt && ragdoll.weight === 0 && ragdoll.blend === 0 ? { state: "none" } : { since }));
   } else if (now.state === "down") {
     const pose = must(og.physics.ragdollPose(world, body)), hips = pose[p.hips]!.position, was = must(world.get(e, og.Transform)).position;
-    keep(world, e, { x: hips.x, y: under(world, e, r, hips) ?? hips.y - 0.1, z: hips.z }, tick);
+    // The animation's share of the body moves with its origin: that stays as high as it was until the physics has all of it.
+    const y = must(world.get(body, og.Ragdoll)).blend < 1 ? was.y : under(world, e, r, hips) ?? hips.y - 0.1;
+    keep(world, e, { x: hips.x, y, z: hips.z }, tick);
     const still = vec3.length(vec3.sub(hips, g.hips)) < STILL * dt && since > 0.3 ? now.still + dt : 0;
     must(world.set(e, og.Reacting, { hips }));
     must(world.set(e, og.Reaction, { since, still }));
