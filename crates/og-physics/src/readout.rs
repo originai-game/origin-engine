@@ -670,9 +670,10 @@ impl PhysicsSystem {
     /// rebuilds the garment on the skin at its next step.
     pub fn set_garment_rig(&self, entity: Entity, key: u64, rig: GarmentRig) -> Result<()> {
         rig.check()?;
+        let sheet = og_core::cloth::Sheet::new(&rig.rest, &rig.triangles, &rig.warp, &rig.pieces);
         lock(&self.shared)
             .garment_rigs
-            .insert(entity.to_bits(), (key, Arc::new(rig)));
+            .insert(entity.to_bits(), (key, Arc::new(rig), Arc::new(sheet)));
         Ok(())
     }
 

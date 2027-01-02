@@ -216,7 +216,8 @@ pub fn scene3d(w: &mut World, physics: &PhysicsSystem) -> Cast {
             Cloth {
                 columns: 8,
                 rows: 8,
-                bending: 2.0,
+                bend_warp: 2.0,
+                bend_weft: 2.0,
                 tether: 10000.0,
                 drag: 0.05,
                 lift: 0.02,

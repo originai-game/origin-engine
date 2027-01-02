@@ -116,7 +116,7 @@ export function startCaptain(world: World): void {
   const back = must(world.spawn({ name: "captain/banner", parent: k, position: { x: 0, y: 1.32, z: -0.24 }, quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, -0.1) }));
   must(world.insert(back, og.Mesh, { geometry: solid(world, new Timber().limb([0, -0.55, 0], [0, 1.95, -0.12], 0.02, 0.016, 6).limb([-0.36, 1.8, -0.11], [0.36, 1.8, -0.11], 0.014, 0.014, 5)), material: wood(world, { r: 0.1, g: 0.065, b: 0.04 }), castShadow: true }));
   const cloth = must(world.spawn({ name: "captain/banner/cloth", parent: back, position: { x: 0, y: 1.78, z: -0.11 }, quaternion: og.transform.fromHeading(Math.PI) }));
-  must(world.insert(cloth, og.Cloth, { columns: 7, rows: 13, spacing: 0.1, density: 0.7, drag: 0.4, lift: 0.12, bending: 0.03, radius: 0, material: must(og.render.standardMaterial(world, { map: must(og.load.texture(world, "base/textures/banner-diff")), roughness: 0.9, side: "double" })), simulation: "visual" }));
+  must(world.insert(cloth, og.Cloth, { columns: 7, rows: 13, spacing: 0.1, density: 0.7, drag: 0.4, lift: 0.12, radius: 0, material: must(og.render.standardMaterial(world, { map: must(og.load.texture(world, "base/textures/banner-diff")), roughness: 0.9, side: "double" })), simulation: "visual" }));
 
   const ability = (name: string, act: string, desc: Partial<Ability>) =>
     must(world.insert(must(world.spawn({ name, parent: k, bare: true })), og.Ability, { owner: k, action: act, maxCharges: 1, charges: 1, blockTag: "State", ...desc }));

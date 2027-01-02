@@ -105,7 +105,8 @@ fn many_soft_bodies_split_and_off_the_lanes_end_in_the_same_world() {
             w.spawn((
                 at(-8.0 + i as f32, 2.5, 3.0),
                 Cloth {
-                    bending: 2.0,
+                    bend_warp: 2.0,
+                    bend_weft: 2.0,
                     tether: 10000.0,
                     drag: 0.08,
                     lift: 0.04,

@@ -42,6 +42,7 @@ pub mod build_identity;
 pub mod bvh;
 pub mod bytes;
 pub mod capsule;
+pub mod cloth;
 pub mod color;
 pub mod crc32;
 pub mod ease;

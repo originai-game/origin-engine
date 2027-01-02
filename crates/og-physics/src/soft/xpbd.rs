@@ -4,9 +4,9 @@
 
 use crate::schema::{Cloth, PIN_LEFT, PIN_TOP, PIN_TOP_CORNERS, PIN_TOP_RINGS, Rope};
 use crate::touch::Touch;
+use og_core::cloth::{Fabric, Hinge, Sheet, Strain, angle};
 use og_core::glam::{Mat3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 pub(crate) fn keep_per_substep(damping: f32, dt: f32, substeps: u32) -> f32 {
     og_core::math::damping_keep(damping, dt / substeps.max(1) as f32)
@@ -172,46 +172,71 @@ pub(crate) fn gust(p: Vec3, tick: u64) -> f32 {
     og_core::math::sin(phase)
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Bend {
-    pub vertices: [u32; 4],
-    rest: f32,
-}
-
-fn angle(p: [Vec3; 4]) -> f32 {
-    let [a, b, c, d] = p;
-    let e = b - a;
-    let n1 = e.cross(c - a).normalize_or_zero();
-    let n2 = e.cross(d - a).normalize_or_zero();
-    og_core::math::atan2(e.normalize_or_zero().dot(n1.cross(n2)), n1.dot(n2))
-}
-
-pub(crate) fn bends(points: &[Vec3], triangles: &[[u32; 3]]) -> Vec<Bend> {
-    let mut edges: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
-    for &[a, b, c] in triangles {
-        for (a, b, c) in [(a, b, c), (b, c, a), (c, a, b)] {
-            edges.entry((a.min(b), a.max(b))).or_default().push(c);
+/// Holds a triangle's cloth square, and to its length along the weft and the
+/// warp: a multiplier each.
+pub(crate) fn strain(
+    points: &mut [Vec3],
+    w: &[f32],
+    s: &Strain,
+    cloth: &Fabric,
+    scale: f32,
+    h: f32,
+    lambda: &mut [f32; 3],
+) {
+    let ids = s.points.map(|i| i as usize);
+    let w = ids.map(|i| w[i]);
+    if w == [0.0; 3] || scale <= 0.0 {
+        return;
+    }
+    // A point's share of the gradient goes as one over the scale, the area as
+    // its square.
+    let [weft, warp] = [s.weft, s.warp].map(|g| g.map(|g| g / scale));
+    let hold = s.hold * scale * scale * h * h;
+    // From the first point, which a far place in the world rounds no worse.
+    let sum = |points: &[Vec3], g: [f32; 3]| {
+        let [a, b, c] = ids.map(|i| points[i]);
+        (b - a) * g[1] + (c - a) * g[2]
+    };
+    if cloth.shear > 0.0 {
+        let (u, v) = (sum(points, weft), sum(points, warp));
+        let alpha = 1.0 / (cloth.shear * hold);
+        let ways = [0, 1, 2].map(|k| v * weft[k] + u * warp[k]);
+        let mass: f32 = (0..3).map(|k| w[k] * ways[k].length_squared()).sum();
+        let change = (-u.dot(v) - alpha * lambda[0]) / (mass + alpha);
+        lambda[0] += change;
+        for k in 0..3 {
+            points[ids[k]] += ways[k] * (w[k] * change);
         }
     }
-    edges
-        .into_iter()
-        .filter_map(|((a, b), far)| {
-            let [c, d] = far[..] else {
-                return None;
-            };
-            let vertices = [a, b, c, d];
-            Some(Bend {
-                vertices,
-                rest: angle(vertices.map(|i| points[i as usize])),
-            })
-        })
-        .collect()
+    for (at, g, stiffness) in [(1, weft, cloth.weft), (2, warp, cloth.warp)] {
+        let way = sum(points, g);
+        let long = way.length();
+        let mass: f32 = (0..3).map(|k| w[k] * g[k] * g[k]).sum();
+        if long <= 1e-9 || mass <= 0.0 {
+            continue;
+        }
+        let mut change = 0.0;
+        if stiffness > 0.0 {
+            let alpha = 1.0 / (stiffness * hold);
+            change = (1.0 - long - alpha * lambda[at]) / (mass + alpha);
+            lambda[at] += change;
+        }
+        // However hard it is pulled, it gives no further than it can.
+        let over = long + change * mass - (1.0 + cloth.max_stretch);
+        if over > 0.0 {
+            change -= over / mass;
+        }
+        for k in 0..3 {
+            points[ids[k]] += way * (w[k] * g[k] * change / long);
+        }
+    }
 }
 
+/// Holds the angle across an edge to what it is at rest.
 pub(crate) fn bend(
     points: &mut [Vec3],
     w: &[f32],
-    bend: &Bend,
+    bend: &Hinge,
     stiffness: f32,
     h: f32,
     lambda: &mut f32,
@@ -219,7 +244,7 @@ pub(crate) fn bend(
     if stiffness <= 0.0 {
         return;
     }
-    let ids = bend.vertices.map(|i| i as usize);
+    let ids = bend.points.map(|i| i as usize);
     let [a, b, c, d] = ids.map(|i| points[i]);
     let e = b - a;
     let len2 = e.length_squared();
@@ -560,20 +585,20 @@ impl Line {
     }
 }
 
-/// Every link of a cloth's grid, once, as chains of points in a line: the
-/// diagonals its triangles have, its columns and its rows, each with its first
-/// point, the way to the next and how many there are, and how many spacings a
-/// link is long.
-fn chains(cols: usize, rows: usize) -> impl Iterator<Item = ((usize, usize, usize), f32)> {
-    // Down and to the left, from the top row and then from the right column.
-    let slant = (1..cols + rows - 2).map(move |k| {
-        let (x, y) = (k.min(cols - 1), k.saturating_sub(cols - 1));
-        let n = (x + 1).min(rows - y);
-        ((y * cols + x, cols - 1, n), std::f32::consts::SQRT_2)
-    });
-    let down = (0..cols).map(move |x| ((x, cols, rows), 1.0));
-    let across = (0..rows).map(move |y| ((y * cols, 1, cols), 1.0));
-    slant.chain(down).chain(across)
+/// What a cloth's triangles hold along the warp and the weft, as the chains of
+/// points its columns and its rows are: each with its first point, the way to
+/// the next and how many there are, and its links' stiffness. One at the
+/// cloth's edge has half as much cloth beside it.
+fn chains(
+    cols: usize,
+    rows: usize,
+    cloth: &Fabric,
+) -> impl Iterator<Item = ((usize, usize, usize), f32)> {
+    let share = |at: usize, n: usize| if at == 0 || at + 1 == n { 0.5 } else { 1.0 };
+    let (warp, weft) = (cloth.warp, cloth.weft);
+    let down = (0..cols).map(move |x| ((x, cols, rows), warp * share(x, cols)));
+    let across = (0..rows).map(move |y| ((y * cols, 1, cols), weft * share(y, rows)));
+    across.chain(down)
 }
 
 /// Passes over a cloth's constraints in one of its iterations.
@@ -642,7 +667,8 @@ struct ClothScratch {
     normals: Vec<Vec3>,
     lambda: Vec<f32>,
     line: Line,
-    bending: Vec<f32>,
+    strains: Vec<[f32; 3]>,
+    hinges: Vec<f32>,
     tether: Vec<f32>,
     collide: SelfCollideScratch,
     touch: Touch,
@@ -676,10 +702,11 @@ pub(crate) struct ClothState {
     pub velocities: Vec<Vec3>,
     pub inv_mass: Vec<f32>,
     triangles: Vec<[u32; 3]>,
-    bends: Vec<Bend>,
     tethers: Vec<(usize, usize, f32)>,
     #[serde(default)]
     age: u64,
+    #[serde(skip)]
+    sheet: ScratchCell<Sheet>,
     #[serde(skip)]
     edges: ScratchCell<Vec<(usize, usize, f32)>>,
     #[serde(skip)]
@@ -713,7 +740,6 @@ impl ClothState {
             }
         }
         let inv_mass = og_core::math::inverse_vertex_areas(&points, &triangles);
-        let bends = bends(&points, &triangles);
         let mut tethers = Vec::new();
         let pins: Vec<usize> = (0..points.len())
             .filter(|&i| pinned(cloth.pins, i as u32 % cols, i as u32 / cols, cols))
@@ -738,9 +764,9 @@ impl ClothState {
             points,
             inv_mass,
             triangles,
-            bends,
             tethers,
             age: 0,
+            sheet: ScratchCell::default(),
             edges: ScratchCell(edges),
             scratch: ScratchCell::default(),
         }
@@ -781,18 +807,33 @@ impl ClothState {
         if self.edges.0.is_empty() && !self.triangles.is_empty() {
             self.edges.0 = build_cloth_edges(&self.triangles, cols);
         }
+        if self.sheet.0.strains.is_empty() {
+            let rest: Vec<Vec3> = (0..rows)
+                .flat_map(|y| (0..cols).map(move |x| (x, y)))
+                .map(|(x, y)| Self::rest(cloth, Vec3::ZERO, Quat::IDENTITY, x, y))
+                .collect();
+            self.sheet.0 = Sheet::new(&rest, &self.triangles, &[], &[]);
+        }
+        let fabric = cloth.cloth();
+        let density = fabric.density;
+        // Its columns and rows hold the warp and the weft.
+        let square = Fabric {
+            warp: 0.0,
+            weft: 0.0,
+            ..fabric
+        };
         let n_points = self.points.len();
         let edges = &self.edges.0;
+        let sheet = &self.sheet.0;
         let scratch = &mut self.scratch.0;
         scratch.w.clear();
         scratch.w.reserve(n_points);
         for (i, &inv_m) in self.inv_mass.iter().enumerate() {
-            let wi = if cloth.density <= 0.0
-                || pinned(self.pins, i as u32 % cols, i as u32 / cols, cols)
+            let wi = if density <= 0.0 || pinned(self.pins, i as u32 % cols, i as u32 / cols, cols)
             {
                 0.0
             } else {
-                inv_m / cloth.density
+                inv_m / density
             };
             scratch.w.push(wi);
         }
@@ -830,11 +871,11 @@ impl ClothState {
                 };
                 let acceleration = gravity * cloth.gravity_scale + solids.acceleration(p);
                 let v = self.velocities[i];
-                let step = h / cloth.density;
+                let step = h / density;
                 let blown = aero(air - v, normal, cloth.drag, cloth.lift, step);
                 self.velocities[i] = v * keep + acceleration * h + blown;
                 if let Some((depth, wvel, wacc)) = solids.water(p) {
-                    let ratio = (0.5 / cloth.density.max(0.25)).min(0.85);
+                    let ratio = (0.5 / density.max(0.25)).min(0.85);
                     apply_water(
                         &mut self.velocities[i],
                         gravity * cloth.gravity_scale,
@@ -851,32 +892,29 @@ impl ClothState {
             }
             scratch.lambda.clear();
             scratch.lambda.resize(edges.len(), 0.0);
-            scratch.bending.clear();
-            scratch.bending.resize(self.bends.len(), 0.0);
+            scratch.strains.clear();
+            scratch.strains.resize(sheet.strains.len(), [0.0; 3]);
+            scratch.hinges.clear();
+            scratch.hinges.resize(sheet.hinges.len(), 0.0);
             scratch.tether.clear();
             scratch.tether.resize(self.tethers.len(), 0.0);
             for _ in 0..PASSES * cloth.iterations.min(64) {
-                if cloth.stiffness > 0.0 {
-                    let alpha = 1.0 / (cloth.stiffness * h * h);
-                    let mut done = 0;
-                    for (chain, factor) in chains(cols as usize, rows as usize) {
-                        let own = &mut scratch.lambda[done..done + chain.2 - 1];
-                        done += own.len();
-                        let points = &mut self.points;
-                        let line = &mut scratch.line;
-                        let rest = cloth.spacing * factor;
-                        line.solve(points, &scratch.w, chain, rest, alpha, own);
+                let (points, w) = (&mut self.points, &scratch.w);
+                for (strain, lambda) in sheet.strains.iter().zip(&mut scratch.strains) {
+                    self::strain(points, w, strain, &square, 1.0, h, lambda);
+                }
+                let mut done = 0;
+                for (chain, stiffness) in chains(cols as usize, rows as usize, &fabric) {
+                    let own = &mut scratch.lambda[done..done + chain.2 - 1];
+                    done += own.len();
+                    if stiffness > 0.0 {
+                        let alpha = 1.0 / (stiffness * h * h);
+                        (scratch.line).solve(points, w, chain, cloth.spacing, alpha, own);
                     }
                 }
-                for (k, b) in self.bends.iter().enumerate() {
-                    bend(
-                        &mut self.points,
-                        &scratch.w,
-                        b,
-                        cloth.bending,
-                        h,
-                        &mut scratch.bending[k],
-                    );
+                for (hinge, lambda) in sheet.hinges.iter().zip(&mut scratch.hinges) {
+                    let firm = fabric.bend_warp * hinge.warp + fabric.bend_weft * hinge.weft;
+                    bend(points, w, hinge, firm, h, lambda);
                 }
                 for (k, &(a, b, rest)) in self.tethers.iter().enumerate() {
                     let d = self.points[b] - self.points[a];
@@ -930,7 +968,7 @@ impl ClothState {
                     &mut self.velocities,
                     &scratch.caught,
                     cloth.radius,
-                    cloth.friction.clamp(0.0, 1.0),
+                    fabric.friction.clamp(0.0, 1.0),
                     true,
                 );
             }
@@ -1154,8 +1192,10 @@ mod xpbd_perf_tests {
             rows: 16,
             spacing: 0.1,
             pins: PIN_TOP,
-            stiffness: 1000.0,
-            bending: 10.0,
+            warp: 1000.0,
+            weft: 1000.0,
+            bend_warp: 10.0,
+            bend_weft: 10.0,
             tether: 0.0,
             density: 1.0,
             damping: 0.5,

@@ -242,8 +242,8 @@ pub(super) fn sim_bodies(g: &mut GfxScene) -> Result<(), String> {
         gust: 0.7,
         radius: 0.03,
         friction: 0.4,
-        stiffness: 1.0,
-        bending: 0.2,
+        density: 0.35,
+        fabric: og_core::cloth::Fabric::named(og_core::cloth::FABRIC_DENIM).expect("denim"),
         ..VisualBody::default()
     };
     // Three banners, 27 x 43 points 4 cm apart, from the beam's front.
@@ -275,10 +275,7 @@ pub(super) fn sim_bodies(g: &mut GfxScene) -> Result<(), String> {
             &mut scene,
             mesh,
             SimulationSurface::Cloth { columns, rows },
-            VisualBody {
-                bending: 0.04,
-                ..cloth(pinned, Vec3::new(6.5, 0.0, 2.0))
-            },
+            cloth(pinned, Vec3::new(6.5, 0.0, 2.0)),
             material,
         );
     }

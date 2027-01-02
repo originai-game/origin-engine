@@ -4,9 +4,9 @@
 // Extended position-based dynamics (Macklin, Müller and Chentanez, "XPBD:
 // Position-Based Simulation of Compliant Constrained Dynamics", MIG 2016)
 // in small steps (Macklin, Storey, Lu, Terdiman, Chentanez, Jeschke and
-// Müller, "Small Steps in Physics Simulation", SCA 2019: one constraint
-// pass per substep, no Lagrange multiplier carried), graph-coloured
-// Gauss-Seidel distance constraints, long-range attachments (Kim,
+// Müller, "Small Steps in Physics Simulation", SCA 2019: no Lagrange
+// multiplier carried between substeps), graph-coloured Gauss-Seidel
+// constraints on lengths, strains and angles, long-range attachments (Kim,
 // Chentanez and Müller, "Long Range Attachments", SCA 2012), the volume
 // constraint of Müller, Heidelberger, Hennix and Ratcliff ("Position Based
 // Dynamics", 2007) and hashed self-collision (Teschner et al., "Optimized
@@ -45,7 +45,7 @@ const RADIUS: u32 = 19u;
 const FRICTION: u32 = 20u;
 const THICKNESS: u32 = 21u;
 const ALPHA_STRETCH: u32 = 22u;
-const ALPHA_BEND: u32 = 23u;
+const MAX_STRETCH: u32 = 23u;
 const VOLUME_K: u32 = 24u;
 const PRESSURE: u32 = 25u;
 const REST_VOLUME: u32 = 26u;
@@ -61,7 +61,7 @@ const NEIGHBOURS: u32 = 35u;
 const COLLIDER_LIST: u32 = 36u;
 const REACH: u32 = 37u;
 const BACKSTOP: u32 = 38u;
-const ALPHA_SHEAR: u32 = 39u;
+const SHEAR: u32 = 39u;
 const WORLD: u32 = 40u;   // garment: model to world, 12 words (3x4 rows)
 const MODEL: u32 = 52u;   // garment: world to model, 12 words
 const SHIFT: u32 = 64u;
@@ -79,6 +79,10 @@ const ITERATIONS: u32 = 77u;
 const LAMBDAS: u32 = 78u;
 const STEP_RATIO: u32 = 79u;
 const DRAWN: u32 = 80u;   // garment: how far from its skin to the cloth it is drawn
+const WARP: u32 = 81u;
+const WEFT: u32 = 82u;
+const BEND_WARP: u32 = 83u;
+const BEND_WEFT: u32 = 84u;
 
 // Kinds.
 const CLOTH: u32 = 0u;
@@ -162,7 +166,7 @@ fn planar(p: vec3<f32>) -> vec3<f32> {
 
 fn inv_mass(i: u32) -> f32 {
     let w = word(body[INV_MASS] + i);
-    if body[KIND] != GARMENT { return w; }
+    if body[KIND] != GARMENT && body[KIND] != CLOTH { return w; }
     if word(DENSITY_W) <= 0.0 { return 0.0; }
     return w / word(DENSITY_W);
 }
@@ -416,57 +420,161 @@ fn self_collide(lid: u32) {
 
 // ---- constraints ------------------------------------------------------------
 
-fn distance_constraints(lid: u32, h2: f32, iteration: u32) {
-    let colours = body[COLOURS];
-    let table = body[COLOUR_TABLE];
-    for (var c = 0u; c < colours; c++) {
-        let first = body[table + c * 2u];
-        let count = body[table + c * 2u + 1u];
-        // Once a substep is enough for bends, which come last.
-        if iteration > 0u && body[first + 3u] == 2u { break; }
+// og-core's cloth.rs makes them; the CPU's solver holds the same
+// (og-physics' xpbd.rs `strain` and `bend`).
+
+// A colour's kind.
+const LINK: u32 = 0u;
+const STRAIN: u32 = 1u;
+const HINGE: u32 = 2u;
+
+// XPBD multipliers accumulate across projections, never across time steps.
+fn multiplier(at: u32, iteration: u32) -> f32 {
+    if iteration == 0u { return 0.0; }
+    return bitcast<f32>(atomicLoad(&grid[body[LAMBDAS] + at]));
+}
+fn keep_multiplier(at: u32, iteration: u32, v: f32) {
+    if iteration + 1u < body[ITERATIONS] { atomicStore(&grid[body[LAMBDAS] + at], bitcast<u32>(v)); }
+}
+
+fn move_by(i: u32, d: vec3<f32>) {
+    state[at_pos(i)] = vec4<f32>(state[at_pos(i)].xyz + d, 0.0);
+}
+
+fn hold_link(at: u32, h2: f32) {
+    let a = body[at];
+    let b = body[at + 1u];
+    let wa = inv_mass(a);
+    let wb = inv_mass(b);
+    let d = state[at_pos(b)].xyz - state[at_pos(a)].xyz;
+    let len = length(d);
+    if wa + wb <= 0.0 || len <= 1e-9 { return; }
+    let lambda = (len - word(at + 2u)) / (wa + wb + word(ALPHA_STRETCH) / h2);
+    move_by(a, d * (lambda * wa / len));
+    move_by(b, -d * (lambda * wb / len));
+}
+
+// A triangle's cloth square, and as long as it is along the weft and the warp.
+fn hold_strain(at: u32, kept: u32, h2: f32, iteration: u32) {
+    let ids = vec3<u32>(body[at], body[at + 1u], body[at + 2u]);
+    let w = vec3<f32>(inv_mass(ids.x), inv_mass(ids.y), inv_mass(ids.z));
+    if all(w <= vec3<f32>(0.0)) { return; }
+    let hold = word(at + 9u) * h2;
+    let weft = vec(at + 3u);
+    let warp = vec(at + 6u);
+    let b = state[at_pos(ids.y)].xyz - state[at_pos(ids.x)].xyz;
+    let c = state[at_pos(ids.z)].xyz - state[at_pos(ids.x)].xyz;
+    var ma = vec3<f32>(0.0);
+    var mb = vec3<f32>(0.0);
+    var mc = vec3<f32>(0.0);
+    if word(SHEAR) > 0.0 {
+        let u = b * weft.y + c * weft.z;
+        let v = b * warp.y + c * warp.z;
+        let alpha = 1.0 / (word(SHEAR) * hold);
+        let x = v * weft.x + u * warp.x;
+        let y = v * weft.y + u * warp.y;
+        let z = v * weft.z + u * warp.z;
+        let prior = multiplier(kept, iteration);
+        let change = (-dot(u, v) - alpha * prior)
+            / (dot(w, vec3<f32>(dot(x, x), dot(y, y), dot(z, z))) + alpha);
+        keep_multiplier(kept, iteration, prior + change);
+        ma = x * (w.x * change);
+        mb = y * (w.y * change);
+        mc = z * (w.z * change);
+    }
+    for (var k = 1u; k < 3u; k++) {
+        let g = select(warp, weft, k == 1u);
+        let stiffness = word(select(WARP, WEFT, k == 1u));
+        let way = (b + mb - ma) * g.y + (c + mc - ma) * g.z;
+        let len = length(way);
+        let mass = dot(w, g * g);
+        if len <= 1e-9 || mass <= 0.0 { continue; }
+        var change = 0.0;
+        if stiffness > 0.0 {
+            let alpha = 1.0 / (stiffness * hold);
+            let prior = multiplier(kept + k, iteration);
+            change = (1.0 - len - alpha * prior) / (mass + alpha);
+            keep_multiplier(kept + k, iteration, prior + change);
+        }
+        // However hard it is pulled, it gives no further than it can.
+        change -= max(len + change * mass - 1.0 - word(MAX_STRETCH), 0.0) / mass;
+        let push = way * (change / len);
+        ma += push * (w.x * g.x);
+        mb += push * (w.y * g.y);
+        mc += push * (w.z * g.z);
+    }
+    move_by(ids.x, ma);
+    move_by(ids.y, mb);
+    move_by(ids.z, mc);
+}
+
+// The angle across an edge as it is at rest.
+fn hold_hinge(at: u32, kept: u32, h2: f32, iteration: u32) {
+    let firm = word(BEND_WARP) * word(at + 5u) + word(BEND_WEFT) * word(at + 6u);
+    if firm <= 0.0 { return; }
+    let a = state[at_pos(body[at])].xyz;
+    let e = state[at_pos(body[at + 1u])].xyz - a;
+    let c = state[at_pos(body[at + 2u])].xyz - a;
+    let d = state[at_pos(body[at + 3u])].xyz - a;
+    let n1 = cross(e, c);
+    let n2 = cross(e, d);
+    let len2 = dot(e, e);
+    let l1 = dot(n1, n1);
+    let l2 = dot(n2, n2);
+    if len2 < 1e-12 || l1 < 1e-12 || l2 < 1e-12 { return; }
+    let len = sqrt(len2);
+    let qc = n1 * (-len / l1);
+    let qd = n2 * (len / l2);
+    let tc = dot(c, e) / len2;
+    let td = dot(d, e) / len2;
+    let ga = qc * (tc - 1.0) + qd * (td - 1.0);
+    let gb = -qc * tc - qd * td;
+    var error = atan2(dot(e / len, cross(n1, n2)), dot(n1, n2)) - word(at + 4u);
+    if error > 3.14159265 { error -= 6.28318531; }
+    if error < -3.14159265 { error += 6.28318531; }
+    let w = vec4<f32>(inv_mass(body[at]), inv_mass(body[at + 1u]), inv_mass(body[at + 2u]), inv_mass(body[at + 3u]));
+    let alpha = 1.0 / (firm * h2);
+    let mass = dot(w, vec4<f32>(dot(ga, ga), dot(gb, gb), dot(qc, qc), dot(qd, qd)));
+    let prior = multiplier(kept, iteration);
+    let change = (-error - alpha * prior) / (mass + alpha);
+    keep_multiplier(kept, iteration, prior + change);
+    move_by(body[at], ga * (w.x * change));
+    move_by(body[at + 1u], gb * (w.y * change));
+    move_by(body[at + 2u], qc * (w.z * change));
+    move_by(body[at + 3u], qd * (w.w * change));
+}
+
+fn constraints(lid: u32, h2: f32, iteration: u32) {
+    for (var c = 0u; c < body[COLOURS]; c++) {
+        let colour = body[COLOUR_TABLE] + c * 4u;
+        let first = body[colour];
+        let count = body[colour + 1u];
+        let kind = body[colour + 2u];
+        let kept = body[colour + 3u];
         for (var e = lid; e < count; e += WG) {
-            let at = first + e * 4u;
-            let a = body[at];
-            let b = body[at + 1u];
-            let rest = bitcast<f32>(body[at + 2u]);
-            var slot = ALPHA_STRETCH;
-            if body[at + 3u] == 1u { slot = ALPHA_SHEAR; } else if body[at + 3u] == 2u { slot = ALPHA_BEND; }
-            let alpha = word(slot) / h2;
-            if alpha < 0.0 { continue; }
-            let wa = inv_mass(a);
-            let wb = inv_mass(b);
-            let w = wa + wb;
-            if w <= 0.0 { continue; }
-            let pa = state[at_pos(a)].xyz;
-            let pb = state[at_pos(b)].xyz;
-            let d = pb - pa;
-            let len = length(d);
-            if len <= 1e-9 { continue; }
-            // XPBD multipliers accumulate across projections, never across time steps.
-            let index = body[LAMBDAS] + (at - (table + colours * 2u)) / 4u;
-            var prior = 0.0;
-            if iteration > 0u { prior = bitcast<f32>(atomicLoad(&grid[index])); }
-            let lambda = (len - rest - alpha * prior) / (w + alpha);
-            if iteration + 1u < body[ITERATIONS] {
-                atomicStore(&grid[index], bitcast<u32>(prior + lambda));
+            if kind == STRAIN {
+                hold_strain(first + e * 10u, kept + e * 3u, h2, iteration);
+            } else if kind == HINGE {
+                hold_hinge(first + e * 7u, kept + e, h2, iteration);
+            } else {
+                hold_link(first + e * 3u, h2);
             }
-            let n = d / len;
-            state[at_pos(a)] = vec4<f32>(pa + n * (lambda * wa), 0.0);
-            state[at_pos(b)] = vec4<f32>(pb - n * (lambda * wb), 0.0);
         }
         sync();
     }
 }
 
-// Long-range attachments: no point further from its nearest pin than at rest.
+// Long-range attachments: no point further from its nearest pin than at rest
+// and what its cloth gives.
 fn tethers(lid: u32, t: f32) {
     let n = body[N];
     let base = body[TETHER];
     if base == 0u { return; }
+    let give = select(1.0, 1.0 + word(MAX_STRETCH), body[KIND] == CLOTH || body[KIND] == GARMENT);
     for (var i = lid; i < n; i += WG) {
         let pin = body[base + i * 2u];
         if pin == 0xffffffffu { continue; }
-        let limit = word(base + i * 2u + 1u);
+        let limit = word(base + i * 2u + 1u) * give;
         let anchor = mix(state[at_old(pin)].xyz, state[at_new(pin)].xyz, t);
         let p = state[at_pos(i)].xyz;
         let d = p - anchor;
@@ -792,8 +900,9 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
             }
             sync();
             for (var iter = 0u; iter < body[ITERATIONS]; iter++) {
-                distance_constraints(lid, h2, iter);
+                constraints(lid, h2, iter);
                 if kind == GARMENT {
+                    tethers(lid, t);
                     // The body has the last word: once, after the cloth settles.
                     if iter + 1u == body[ITERATIONS] {
                         if word(THICKNESS) > 0.0 { self_collide(lid); }

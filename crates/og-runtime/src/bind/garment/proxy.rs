@@ -101,6 +101,12 @@ pub(super) fn build(w: &mut Weld, spacing: f32, pin: f32) {
         .map(|&i| if free(i) { w.rig.freedom[i] } else { 0. })
         .collect();
     w.rig.rest = sources.iter().map(|&i| w.rig.rest[i]).collect();
+    if !w.rig.warp.is_empty() {
+        w.rig.warp = sources.iter().map(|&i| w.rig.warp[i]).collect();
+    }
+    if !w.rig.pieces.is_empty() {
+        w.rig.pieces = sources.iter().map(|&i| w.rig.pieces[i]).collect();
+    }
     w.normal = sources.iter().map(|&i| w.normal[i]).collect();
     w.skin = sources.iter().map(|&i| w.skin[i]).collect();
     if let Some(worn) = &mut w.worn {

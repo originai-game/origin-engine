@@ -734,6 +734,7 @@ fn a_cloth_weighs_on_what_it_lies_on() {
     let plate = spawn_body(&mut w, at(0.0, -0.5, 0.0), body, plate);
     let cloth = Cloth {
         pins: 0,
+        density: 1.0,
         friction: 0.5,
         ..Cloth::default()
     };

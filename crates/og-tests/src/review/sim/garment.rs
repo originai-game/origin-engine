@@ -166,14 +166,15 @@ pub(super) fn sim_garment(g: &mut GfxScene) -> Result<(), String> {
         gust: 0.7,
         radius: 0.015,
         friction: 0.3,
-        stiffness: 100_000.0,
-        bending: 0.06,
+        density: 0.088,
+        fabric: og_core::cloth::Fabric::named(og_core::cloth::FABRIC_SILK).expect("silk"),
         garment: Some(VisualGarment {
             iterations: 6,
             teleport_distance: 0.,
             rest: Arc::new(rest.clone()),
             normals: Arc::new(normals),
             capsules: Arc::new(Vec::new()),
+            ..Default::default()
         }),
         ..VisualBody::default()
     };

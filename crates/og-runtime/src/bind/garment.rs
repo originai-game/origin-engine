@@ -20,6 +20,7 @@ use crate::present::fx::{FxState, SkinnedModel};
 use glam::{Mat4, Vec3};
 use og_anim::cooked::{Hang, Wear};
 use og_core::capsule::Capsule;
+use og_core::cloth::Piece;
 use og_ecs::{Entity, QueryDesc, SystemDesc, World};
 use og_physics::{Garment, GarmentPose, GarmentRig, Parent, PhysicsSystem, Transform};
 use og_render::{MeshHandle, RenderScene, SkinData};
@@ -78,6 +79,8 @@ pub(crate) struct Weld {
     /// original accessor positions in rig.rest to pose each frame.
     bind_rest: Vec<Vec3>,
     pub rig: GarmentRig,
+    /// The rig's, for the renderer.
+    pieces: std::sync::Arc<Vec<Piece>>,
     /// The model primitives of the mesh, ascending.
     pub prims: Vec<usize>,
     /// Per primitive (as `prims`), each vertex's point.
@@ -153,6 +156,7 @@ pub(crate) fn weld(
         skin_index: skin.deformation.node_skins[node],
         bind_rest: Vec::new(),
         rig: GarmentRig::default(),
+        pieces: std::sync::Arc::default(),
         prims: prims.clone(),
         point_of: Vec::new(),
         skin: Vec::new(),
@@ -230,6 +234,9 @@ pub(crate) fn weld(
     skin.skeleton
         .palette(w.skin_index, &skin.skeleton.rest_pose(), &mut palette);
     w.bind_rest = pose(&w, &palette).0;
+    if first.wear != Wear::Painted {
+        w.rig.warp = warp(scene, info, &w)?;
+    }
     if w.wear == Wear::Painted {
         w.worn = w.hang.is_some().then(|| w.skin.clone());
         loosen(&mut w, &skin.skeleton, g);
@@ -250,6 +257,34 @@ pub(crate) fn weld(
         })
         .collect();
     Some(w)
+}
+
+/// Each point's way along the warp as it is bound: up the cloth as its uvs
+/// unroll it, which a generated garment's are cut by.
+fn warp(scene: &RenderScene, info: &crate::present::fx::ModelInfo, w: &Weld) -> Option<Vec<Vec3>> {
+    let mut out = vec![Vec3::ZERO; w.bind_rest.len()];
+    for (&p, of) in w.prims.iter().zip(&w.point_of) {
+        let data = scene.mesh(*info.meshes.get(p)?)?;
+        for t in data.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| {
+                let k = of[i as usize] as usize;
+                let uv = glam::Vec2::from(data.vertices[i as usize].uv);
+                (k, w.bind_rest[k], uv)
+            });
+            let (e, f) = (b.1 - a.1, c.1 - a.1);
+            let (s, t) = (b.2 - a.2, c.2 - a.2);
+            let det = s.perp_dot(t);
+            if det.abs() > 1e-12 {
+                // The way that v falls, by as much as the triangle is large.
+                let along = (e * t.x - f * s.x) / det;
+                let way = along.normalize_or_zero() * e.cross(f).length();
+                for k in [a.0, b.0, c.0] {
+                    out[k] += way;
+                }
+            }
+        }
+    }
+    Some(out.into_iter().map(Vec3::normalize_or_zero).collect())
 }
 
 /// Frees the cloth by degrees below its pinned top. What hangs from the hips
@@ -573,6 +608,7 @@ fn welded<'a>(
         }
         w.key ^= u64::from(key.4).rotate_left(16);
         w.rig.pins_baked = w.draw[0].proxy.is_some();
+        w.pieces = std::sync::Arc::new(w.rig.pieces.clone());
         entry.insert(w);
     }
     Ok(fx.garments.welds.get(&key))
@@ -754,6 +790,8 @@ fn visual_body(
         .iter()
         .map(|p| world.transform_point3(*p))
         .collect();
+    let fabric = g.cloth(w.rig.fabric);
+    let (_, turn, _) = world.to_scale_rotation_translation();
     og_render::VisualBody {
         pinned,
         reach: reach.into(),
@@ -771,16 +809,17 @@ fn visual_body(
         gust: g.gust,
         drag: g.drag,
         lift: g.lift,
-        density: g.density,
+        density: fabric.density,
         radius: g.radius * scale,
         thickness: g.thickness * scale,
-        friction: g.friction,
-        stiffness: g.stiffness,
-        bending: g.bending,
+        friction: fabric.friction,
+        fabric,
         garment: Some(og_render::VisualGarment {
             iterations: g.iterations,
             teleport_distance: g.teleport_distance * scale,
             rest: std::sync::Arc::new(rest),
+            warp: std::sync::Arc::new(w.rig.warp.iter().map(|v| turn * *v).collect()),
+            pieces: w.pieces.clone(),
             normals: std::sync::Arc::new(normals),
             capsules: std::sync::Arc::new(capsules),
         }),

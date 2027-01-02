@@ -284,9 +284,9 @@ pub(crate) struct Shared {
     pub rigs: IdMap<u64, Arc<RagdollRig>>,
     pub ragdoll_targets: IdMap<u64, Vec<(Vec3, Quat)>>,
     /// Garment rigs by entity, with the key the host gave them (assets,
-    /// like ragdoll rigs), and the skin's pose of each for this tick
+    /// like ragdoll rigs) and what holds their points, and the skin's pose of each for this tick
     /// ([`PhysicsSystem::set_garment_pose`]), taken by the step.
-    pub garment_rigs: IdMap<u64, (u64, Arc<GarmentRig>)>,
+    pub garment_rigs: IdMap<u64, (u64, Arc<GarmentRig>, Arc<og_core::cloth::Sheet>)>,
     pub garment_poses: IdMap<u64, GarmentPose>,
     /// What the last step cost ([`PhysicsSystem::stats`]; not world state).
     pub stats: PhysicsStats,

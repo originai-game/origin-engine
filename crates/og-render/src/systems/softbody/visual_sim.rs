@@ -22,6 +22,7 @@
 use crate::surface::SimulationSurface;
 use crate::{Deferred, MeshData, SceneCollider};
 use glam::{Mat4, Vec3};
+use og_core::cloth::{Fabric, Piece, Sheet};
 use std::sync::Arc;
 
 pub(crate) const WGSL: &str = wgsl_library!("visual_body.wgsl");
@@ -54,8 +55,6 @@ const NEIGHBOURS: u32 = 16;
 /// Compliance (m/N, every point of unit mass) of a constraint of
 /// stiffness 0.5; 1 is rigid (0), and it grows with ((1 - s) / s)² below.
 const COMPLIANCE: f32 = 2e-6;
-/// A cloth cell's shear compliance: soft, so a sheet wraps what it falls on.
-const SHEAR_COMPLIANCE: f32 = 5e-4;
 
 /// How a simulation surface is simulated on the GPU
 /// ([`crate::RenderScene::set_visual_body`]), or a garment
@@ -93,9 +92,11 @@ pub struct VisualBody {
     pub friction: f32,
     /// The distance points keep from the body's other points (0: none).
     pub thickness: f32,
-    /// Garments use physical stiffness (0 disables); surfaces use 0..1.
+    /// What a cloth or a garment is made of (its `density` and `friction`
+    /// are the body's own).
+    pub fabric: Fabric,
+    /// How firmly a soft volume's surface holds its lengths, 0 to 1.
     pub stiffness: f32,
-    pub bending: f32,
     /// The volume kept as a share of the rest volume, and how firmly (a
     /// soft volume's; 0 for cloth).
     pub pressure: f32,
@@ -124,6 +125,10 @@ pub struct VisualGarment {
     pub teleport_distance: f32,
     pub rest: Arc<Vec<Vec3>>,
     pub normals: Arc<Vec<Vec3>>,
+    /// Each point's way along the warp as `rest` lies, and what piece it is of
+    /// (either empty: [`Sheet::new`]'s own).
+    pub warp: Arc<Vec<Vec3>>,
+    pub pieces: Arc<Vec<Piece>>,
     pub capsules: Arc<Vec<VisualCapsule>>,
 }
 
@@ -145,8 +150,8 @@ impl Default for VisualBody {
             radius: 0.0,
             friction: 0.0,
             thickness: 0.0,
+            fabric: Fabric::named(og_core::cloth::FABRIC_COTTON).expect("a fabric"),
             stiffness: 1.0,
-            bending: 0.0,
             pressure: 0.0,
             volume_stiffness: 0.0,
             plane: None,
@@ -196,148 +201,64 @@ fn kind(surface: Option<SimulationSurface>, body: &VisualBody) -> u32 {
     }
 }
 
-/// What an edge holds, each with its own compliance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Hold {
-    Stretch = 0,
-    /// A cloth cell's diagonals: softer than its sides, so it can wrap
-    /// a curved surface (cloth shears easily, it hardly stretches).
-    Shear = 1,
-    Bend = 2,
-}
-
-/// An edge: its points, its rest length and what it holds.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Edge {
-    a: u32,
-    b: u32,
-    rest: f32,
-    hold: Hold,
-}
-
-/// The constraints between a body's points: a cloth grid's structural,
-/// shear and skip-one bending links; a soft volume's surface edges; a
-/// ring's neighbours; a garment's edges and the far corners across each
-/// shared edge (garment.rs's bends).
-fn edges(
+/// What holds a body's points: a soft volume's or a ring's links, each with
+/// its length at rest, or a cloth's or a garment's sheet.
+fn constraints(
     surface: Option<SimulationSurface>,
     body: &VisualBody,
     rest: &[Vec3],
     triangles: &[[u32; 3]],
-) -> Vec<Edge> {
-    let mut out = Vec::new();
-    let mut link = |a: u32, b: u32, hold: Hold| {
-        out.push(Edge {
-            a: a.min(b),
-            b: a.max(b),
-            rest: (rest[b as usize] - rest[a as usize]).length(),
-            hold,
-        })
-    };
+) -> (Vec<(u32, u32, f32)>, Sheet) {
+    let length = |a: u32, b: u32| rest[a as usize].distance(rest[b as usize]);
     match surface {
-        Some(SimulationSurface::Cloth { columns, rows }) => {
-            for y in 0..rows {
-                for x in 0..columns {
-                    let i = y * columns + x;
-                    if x + 1 < columns {
-                        link(i, i + 1, Hold::Stretch);
-                    }
-                    if y + 1 < rows {
-                        link(i, i + columns, Hold::Stretch);
-                        if x + 1 < columns {
-                            link(i, i + columns + 1, Hold::Shear);
-                            link(i + 1, i + columns, Hold::Shear);
-                        }
-                    }
-                    if x + 2 < columns {
-                        link(i, i + 2, Hold::Bend);
-                    }
-                    if y + 2 < rows {
-                        link(i, i + 2 * columns, Hold::Bend);
-                    }
-                }
-            }
-        }
         Some(SimulationSurface::SoftBody) if body.plane.is_some() => {
             let n = rest.len() as u32;
-            for i in 0..n {
-                link(i, (i + 1) % n, Hold::Stretch);
-            }
+            let links = (0..n).map(|i| (i, (i + 1) % n, length(i, (i + 1) % n)));
+            (links.collect(), Sheet::default())
         }
+        Some(SimulationSurface::SoftBody) => (
+            Sheet::new(rest, triangles, &[], &[]).edges,
+            Sheet::default(),
+        ),
         _ => {
-            let mut pairs: std::collections::BTreeMap<(u32, u32), Vec<u32>> = Default::default();
-            for &[a, b, c] in triangles {
-                if a == b || b == c || c == a {
-                    continue;
-                }
-                for (p, q, far) in [(a, b, c), (b, c, a), (c, a, b)] {
-                    pairs.entry((p.min(q), p.max(q))).or_default().push(far);
-                }
-            }
-            for &(a, b) in pairs.keys() {
-                link(a, b, Hold::Stretch);
-            }
-            if surface.is_none() {
-                let mut bends: Vec<(u32, u32)> = pairs
-                    .values()
-                    .filter_map(|far| match far[..] {
-                        [c, d] if c != d => Some((c.min(d), c.max(d))),
-                        _ => None,
-                    })
-                    .collect();
-                bends.sort_unstable();
-                bends.dedup();
-                for (a, b) in bends {
-                    link(a, b, Hold::Bend);
-                }
-            }
+            let (warp, pieces) = (body.garment.as_ref())
+                .map_or((&[][..], &[][..]), |g| (&g.warp[..], &g.pieces[..]));
+            (Vec::new(), Sheet::new(rest, triangles, warp, pieces))
         }
+    }
+}
+
+/// Greedy colouring: no two constraints of a colour share a point, so they
+/// solve in parallel. By colour, the constraints' indices.
+fn colour<const N: usize>(on: &[[u32; N]], points: usize) -> Vec<Vec<u32>> {
+    let mut used: Vec<Vec<u64>> = vec![Vec::new(); points];
+    let mut out: Vec<Vec<u32>> = Vec::new();
+    for (k, ids) in on.iter().enumerate() {
+        let mut word = 0;
+        let c = loop {
+            let taken = ids.iter().fold(0, |m, &p| {
+                m | used[p as usize].get(word).copied().unwrap_or(0)
+            });
+            if taken != u64::MAX {
+                break word * 64 + (!taken).trailing_zeros() as usize;
+            }
+            word += 1;
+        };
+        for &p in ids {
+            let bits = &mut used[p as usize];
+            bits.resize(bits.len().max(c / 64 + 1), 0);
+            bits[c / 64] |= 1u64 << (c % 64);
+        }
+        out.resize(out.len().max(c + 1), Vec::new());
+        out[c].push(k as u32);
     }
     out
 }
 
-/// Greedy edge colouring: no two edges of a colour share a point, so a
-/// colour's edges solve in parallel. The edges by colour, and each
-/// colour's (first edge, count).
-fn colour(edges: &[Edge], points: usize) -> (Vec<Edge>, Vec<(u32, u32)>) {
-    let mut used: Vec<Vec<u64>> = vec![Vec::new(); points];
-    let mut colours = Vec::with_capacity(edges.len());
-    let mut most = 0;
-    for e in edges {
-        let mut c = 0u32;
-        loop {
-            let word = (c / 64) as usize;
-            let taken = used[e.a as usize].get(word).copied().unwrap_or(0)
-                | used[e.b as usize].get(word).copied().unwrap_or(0);
-            if taken != u64::MAX {
-                c += (!taken).trailing_zeros();
-                break;
-            }
-            c += 64;
-        }
-        for p in [e.a, e.b] {
-            let bits = &mut used[p as usize];
-            bits.resize(bits.len().max((c / 64 + 1) as usize), 0);
-            bits[(c / 64) as usize] |= 1u64 << (c % 64);
-        }
-        colours.push(c);
-        most = most.max(c + 1);
-    }
-    let mut out = Vec::with_capacity(edges.len());
-    let mut table = Vec::with_capacity(most as usize);
-    for c in 0..most {
-        let first = out.len() as u32;
-        out.extend(
-            edges
-                .iter()
-                .zip(&colours)
-                .filter(|&(_, &k)| k == c)
-                .map(|(e, _)| *e),
-        );
-        table.push((first, out.len() as u32 - first));
-    }
-    (out, table)
-}
+/// The kind word of a colour (visual_body.wgsl's LINK, STRAIN and HINGE).
+const LINK: u32 = 0;
+const STRAIN: u32 = 1;
+const HINGE: u32 = 2;
 
 /// The enclosed volume of a closed surface (relative to its first point).
 fn volume(rest: &[Vec3], triangles: &[[u32; 3]]) -> f32 {
@@ -383,7 +304,7 @@ mod h {
     pub const FRICTION: usize = 20;
     pub const THICKNESS: usize = 21;
     pub const ALPHA_STRETCH: usize = 22;
-    pub const ALPHA_BEND: usize = 23;
+    pub const MAX_STRETCH: usize = 23;
     pub const VOLUME_K: usize = 24;
     pub const PRESSURE: usize = 25;
     pub const REST_VOLUME: usize = 26;
@@ -399,7 +320,7 @@ mod h {
     pub const COLLIDER_LIST: usize = 36;
     pub const REACH: usize = 37;
     pub const BACKSTOP: usize = 38;
-    pub const ALPHA_SHEAR: usize = 39;
+    pub const SHEAR: usize = 39;
     pub const WORLD: usize = 40;
     pub const MODEL: usize = 52;
     pub const SHIFT: usize = 64;
@@ -417,7 +338,11 @@ mod h {
     pub const LAMBDAS: usize = 78;
     pub const STEP_RATIO: usize = 79;
     pub const DRAWN: usize = 80;
-    pub const LEN: usize = 81;
+    pub const WARP: usize = 81;
+    pub const WEFT: usize = 82;
+    pub const BEND_WARP: usize = 83;
+    pub const BEND_WEFT: usize = 84;
+    pub const LEN: usize = 85;
 }
 
 /// A body's topology as the GPU reads it, and what decides when to build
@@ -429,6 +354,8 @@ pub(crate) struct Topology {
     pub points: u32,
     /// Self-collision hash cells (0: none).
     pub cells: u32,
+    /// The multipliers its constraints keep through a substep.
+    multipliers: u32,
     /// The farthest a point can be from its rest place: the culling margin.
     pub margin: f32,
     key: TopologyKey,
@@ -445,8 +372,14 @@ struct TopologyKey {
     /// Every edge's points and rest length: a rest shape whose lengths
     /// moved builds the topology again.
     edges: Vec<(u32, u32, f32)>,
+    pieces: Arc<Vec<Piece>>,
     /// Roundoff in lengths formed from world-space rest positions.
     precision: f32,
+}
+
+/// What piece each point of a garment is of.
+fn pieces(body: &VisualBody) -> Arc<Vec<Piece>> {
+    (body.garment.as_ref()).map_or_else(Arc::default, |g| g.pieces.clone())
 }
 
 /// A rest length's change that builds the topology again.
@@ -461,19 +394,7 @@ impl Topology {
     ) -> Topology {
         let n = rest.len();
         let kind = kind(surface, body);
-        let edges = edges(surface, body, rest, triangles);
-        // A garment's bends come after its edges, in colours of their own: only
-        // a substep's first iteration solves them.
-        let (bends, holds): (Vec<Edge>, Vec<Edge>) =
-            (edges.iter()).partition(|e| kind == 3 && matches!(e.hold, Hold::Bend));
-        let (mut coloured, mut table) = colour(&holds, n);
-        let (bent, bent_table) = colour(&bends, n);
-        table.extend(
-            bent_table
-                .iter()
-                .map(|&(first, count)| (first + coloured.len() as u32, count)),
-        );
-        coloured.extend(bent);
+        let (links, sheet) = constraints(surface, body, rest, triangles);
         let mut w = vec![0u32; h::LEN];
         w[h::N] = n as u32;
         w[h::KIND] = kind;
@@ -481,16 +402,44 @@ impl Topology {
             w[h::COLUMNS] = columns;
             w[h::ROWS] = rows;
         }
+        // Each colour's first constraint, how many, their kind and where their
+        // multipliers are; then the constraints.
+        let (mut table, mut held, mut multipliers) = (Vec::new(), Vec::new(), 0u32);
+        let mut lay = |colours: Vec<Vec<u32>>, kind, each, row: &dyn Fn(usize, &mut Vec<u32>)| {
+            for members in colours {
+                table.push([held.len() as u32, members.len() as u32, kind, multipliers]);
+                multipliers += members.len() as u32 * each;
+                for k in members {
+                    row(k as usize, &mut held);
+                }
+            }
+        };
+        let on: Vec<_> = links.iter().map(|&(a, b, _)| [a, b]).collect();
+        lay(colour(&on, n), LINK, 1, &|k, out| {
+            let (a, b, rest) = links[k];
+            out.extend([a, b, rest.to_bits()]);
+        });
+        let on: Vec<_> = sheet.strains.iter().map(|s| s.points).collect();
+        lay(colour(&on, n), STRAIN, 3, &|k, out| {
+            let s = &sheet.strains[k];
+            out.extend(s.points);
+            let rest = s.weft.iter().chain(&s.warp).chain([&s.hold]);
+            out.extend(rest.map(|v| v.to_bits()));
+        });
+        let on: Vec<_> = sheet.hinges.iter().map(|s| s.points).collect();
+        lay(colour(&on, n), HINGE, 1, &|k, out| {
+            let s = &sheet.hinges[k];
+            out.extend(s.points);
+            out.extend([s.rest, s.warp, s.weft].map(f32::to_bits));
+        });
         w[h::COLOURS] = table.len() as u32;
         w[h::COLOUR_TABLE] = w.len() as u32;
-        let base = (w.len() + table.len() * 2) as u32;
-        for &(first, count) in &table {
-            w.extend([base + first * 4, count]);
+        let base = (w.len() + table.len() * 4) as u32;
+        for [first, count, kind, at] in table {
+            w.extend([base + first, count, kind, at]);
         }
-        for e in &coloured {
-            w.extend([e.a, e.b, e.rest.to_bits(), e.hold as u32]);
-        }
-        let mut inv = if kind == 3 {
+        w.extend(held);
+        let mut inv = if matches!(kind, 0 | 3) {
             og_core::math::inverse_vertex_areas(rest, triangles)
         } else {
             vec![1.0f32; n]
@@ -507,8 +456,8 @@ impl Topology {
         }
         w[h::INV_MASS] = w.len() as u32;
         w.extend(inv.iter().map(|m| m.to_bits()));
-        // Long-range attachments to the nearest pin at rest (not a garment's:
-        // its targets hold it).
+        // Long-range attachments to the nearest pin at rest; a garment's by way
+        // of its cloth.
         let mut margin = 0.0f32;
         if kind != 3 && !body.pinned.is_empty() {
             w[h::TETHER] = w.len() as u32;
@@ -528,6 +477,12 @@ impl Topology {
                 }
             }
         } else if kind == 3 {
+            w[h::TETHER] = w.len() as u32;
+            let tethers = og_core::cloth::tethers(&body.reach, &sheet.edges);
+            for (i, tether) in tethers.into_iter().enumerate() {
+                let (pin, far) = tether.filter(|_| inv[i] > 0.0).unwrap_or((u32::MAX, 0.0));
+                w.extend([pin, far.to_bits()]);
+            }
             margin = body.reach.iter().fold(0.0, |m, &r| m.max(r));
         } else {
             // Unpinned: nothing holds it near its rest shape.
@@ -581,6 +536,7 @@ impl Topology {
             words: w,
             points: n as u32,
             cells,
+            multipliers,
             margin: margin + body.radius.max(0.0) + body.thickness.max(0.0),
             key: TopologyKey {
                 kind,
@@ -589,7 +545,12 @@ impl Topology {
                 pinned: body.pinned.clone(),
                 reach: body.reach.clone(),
                 thickness: body.thickness > 0.0,
-                edges: edges.iter().map(|e| (e.a, e.b, e.rest)).collect(),
+                edges: if matches!(kind, 1 | 2) {
+                    links
+                } else {
+                    sheet.edges
+                },
+                pieces: pieces(body),
                 precision: rest
                     .iter()
                     .map(|p| p.abs().max_element())
@@ -617,6 +578,7 @@ impl Topology {
             && k.reach.len() == body.reach.len()
             && k.reach.iter().zip(body.reach.iter()).all(|(&a,&b)| (a-b).abs() <= 8. * f32::EPSILON * a.max(b))
             && k.thickness == (body.thickness > 0.0)
+            && k.pieces == pieces(body)
             && k.edges.iter().all(|&(a, b, r)| {
                 let (a, b) = (rest[a as usize], rest[b as usize]);
                 let now = (b - a).length();
@@ -632,7 +594,7 @@ impl Topology {
     fn grid_words(&self) -> u64 {
         // The last three words identify a frozen peer grid during contact.
         let scratch = if self.key.kind == 3 {
-            self.key.edges.len() as u64 + 3
+            u64::from(self.multipliers) + 3
         } else {
             0
         };
@@ -660,17 +622,6 @@ pub(crate) fn frame_header(
         keep.powf(1.0 / sub as f32)
     };
     let f = |w: &mut [u32], at: usize, v: f32| w[at] = v.to_bits();
-    let alpha = |s: f32| {
-        if body.garment.is_some() {
-            return if s > 0.0 { s.recip() } else { -1.0 };
-        }
-        let s = s.clamp(0.0, 1.0);
-        if s >= 1.0 {
-            0.0
-        } else {
-            COMPLIANCE * ((1.0 - s) / s.max(1e-4)).powi(2)
-        }
-    };
     words[h::STEPS] = plan.steps;
     words[h::RESET] = u32::from(plan.reset);
     // Verlet stores displacement over the last integrated substep. An
@@ -700,21 +651,20 @@ pub(crate) fn frame_header(
     f(words, h::RADIUS, body.radius.max(0.0));
     f(words, h::FRICTION, body.friction);
     f(words, h::THICKNESS, body.thickness.max(0.0));
-    f(words, h::ALPHA_STRETCH, alpha(body.stiffness));
-    f(
-        words,
-        h::ALPHA_SHEAR,
-        SHEAR_COMPLIANCE / body.stiffness.clamp(1e-3, 1.0),
-    );
-    f(
-        words,
-        h::ALPHA_BEND,
-        if body.bending > 0.0 || body.garment.is_some() {
-            alpha(body.bending)
-        } else {
-            f32::MAX
-        },
-    );
+    let soft = body.stiffness.clamp(0.0, 1.0);
+    let alpha = COMPLIANCE * ((1.0 - soft) / soft.max(1e-4)).powi(2);
+    f(words, h::ALPHA_STRETCH, alpha);
+    let fabric = &body.fabric;
+    for (at, v) in [
+        (h::WARP, fabric.warp),
+        (h::WEFT, fabric.weft),
+        (h::SHEAR, fabric.shear),
+        (h::BEND_WARP, fabric.bend_warp),
+        (h::BEND_WEFT, fabric.bend_weft),
+        (h::MAX_STRETCH, fabric.max_stretch),
+    ] {
+        f(words, at, v.max(0.0));
+    }
     f(words, h::VOLUME_K, body.volume_stiffness.clamp(0.0, 1.0));
     f(words, h::PRESSURE, body.pressure.max(0.0));
     words[h::COLLIDER_LIST] = list;
@@ -1227,4 +1177,168 @@ pub(crate) fn rest_of(mesh: &MeshData) -> (Vec<Vec3>, Vec<[u32; 3]>) {
             .collect(),
         mesh.indices.as_chunks::<3>().0.to_vec(),
     )
+}
+
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod tests {
+    use super::*;
+
+    /// A strip `long` by 0.04 m of points `spacing` apart, held up to the
+    /// origin and two rows behind it, and how far its free end's middle came
+    /// from there after 300 ticks, on the GPU.
+    fn tip(
+        renderer: &crate::Renderer,
+        along: Vec3,
+        long: f32,
+        spacing: f32,
+        body: VisualBody,
+    ) -> Vec3 {
+        let (device, queue) = (renderer.device(), renderer.queue());
+        let (columns, back) = ((0.04 / spacing).round() as u32 + 1, 2);
+        let rows = (long / spacing).round() as u32 + back + 1;
+        let (mut rest, mut reach, mut triangles) = (Vec::new(), Vec::new(), Vec::new());
+        for r in 0..rows {
+            for c in 0..columns {
+                let out = (r as f32 - back as f32) * spacing;
+                rest.push(along * out + Vec3::Z * (c as f32 * spacing - 0.02));
+                reach.push(if r > back { 10.0 } else { 0.0 });
+                if r + 1 < rows && c + 1 < columns {
+                    let a = r * columns + c;
+                    let (b, d, e) = (a + 1, a + columns, a + columns + 1);
+                    triangles.extend(if (r + c) % 2 == 0 {
+                        [[a, d, b], [b, d, e]]
+                    } else {
+                        [[a, d, e], [a, e, b]]
+                    });
+                }
+            }
+        }
+        let n = rest.len();
+        let normals = vec![Vec3::Y; n];
+        let body = VisualBody {
+            reach: reach.into(),
+            backstop: 1e3,
+            substeps: 16,
+            keep: og_core::math::damping_keep(6.0, 1.0 / 960.0),
+            drag: 0.0,
+            lift: 0.0,
+            garment: Some(VisualGarment {
+                iterations: 24,
+                rest: Arc::new(rest.clone()),
+                normals: Arc::new(normals.clone()),
+                ..Default::default()
+            }),
+            ..body
+        };
+        let mut solver = VisualPipelines::new(device);
+        let list = solver.write_colliders(device, queue, &[], &[(Vec3::ZERO, Vec3::ZERO)])[0];
+        let mut mesh = solver.mesh(device, Topology::build(None, &body, &rest, &triangles));
+        let size = n as u64 * 16;
+        let buffer = |usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let output = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+        let read = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        for tick in 1..=300 {
+            solver.prepare(
+                device,
+                queue,
+                &mut mesh,
+                &body,
+                &rest,
+                &rest,
+                1.0,
+                &normals,
+                tick,
+                1.0 / 60.0,
+                list,
+                Mat4::IDENTITY,
+                Vec3::ZERO,
+                &Default::default(),
+                &[],
+                &output,
+            );
+            let mut encoder =
+                crate::Encoder::untimed(device.create_command_encoder(&Default::default()));
+            solver.encode(&mut encoder, &[mesh.due().expect("a tick")], true);
+            if tick == 300 {
+                encoder.copy_buffer_to_buffer(&output, 0, &read, 0, size);
+            }
+            queue.submit([encoder.finish()]);
+        }
+        read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = read.slice(..).get_mapped_range().unwrap();
+        let off: &[[f32; 4]] = bytemuck::cast_slice(&data);
+        let last = n - columns as usize..n;
+        last.map(|i| rest[i] + Vec3::from_slice(&off[i]))
+            .sum::<Vec3>()
+            / columns as f32
+    }
+
+    /// The laws og-physics' tests/fabric.rs holds the solver on the CPU to.
+    #[test]
+    #[ignore = "requires GPU"]
+    fn cloth_bends_and_stretches_on_the_gpu_as_its_fabric_says() {
+        let renderer = crate::Renderer::new_blocking(&crate::RenderDesc {
+            width: 16,
+            height: 16,
+            ..Default::default()
+        })
+        .unwrap();
+        let firm = Fabric {
+            warp: 5000.0,
+            weft: 5000.0,
+            shear: 500.0,
+            ..Fabric::named(0).unwrap()
+        };
+        let mut wrong = Vec::new();
+        for (length, spacing) in [(0.06f32, 0.02f32), (0.06, 0.01), (0.1, 0.02)] {
+            let bend = 0.5 * 9.81 * length.powi(3);
+            let fabric = Fabric {
+                bend_warp: bend,
+                bend_weft: 8.0 * bend,
+                ..firm
+            };
+            let body = VisualBody {
+                density: 0.5,
+                fabric,
+                ..Default::default()
+            };
+            let half = spacing * 0.5;
+            let tip = tip(&renderer, Vec3::X, 2.0 * length, spacing, body) + Vec3::X * half;
+            let angle = (-tip.y).atan2(tip.x);
+            let share = ((angle * 0.5).cos() / (8.0 * angle.tan())).cbrt();
+            let what = (length, spacing, (2.0 * length + half) * share);
+            println!("bending length, spacing, measured: {what:?}");
+            if !((what.2 / length - 1.0).abs() < 0.05) {
+                wrong.push(what);
+            }
+        }
+        for (warp, spacing) in [(1500.0f32, 0.04f32), (1500.0, 0.02), (4000.0, 0.04)] {
+            let body = VisualBody {
+                density: 1.0,
+                gravity: Vec3::NEG_Y * 9.81 * 5.0,
+                fabric: Fabric {
+                    warp,
+                    weft: 3.0 * warp,
+                    ..firm
+                },
+                ..Default::default()
+            };
+            let should = 9.81 * 5.0 * 0.4 * 0.4 / (2.0 * warp);
+            let by = -tip(&renderer, Vec3::NEG_Y, 0.4, spacing, body).y - 0.4;
+            println!("{warp} N/m at {spacing}: {by} of {should}");
+            if !((by / should - 1.0).abs() < 0.05) {
+                wrong.push((warp, should, by));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
 }

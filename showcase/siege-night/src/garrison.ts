@@ -121,7 +121,7 @@ function standard(world: World, x: number, z: number, heading: number): void {
   const e = must(world.spawn({ name: "standard", position: { x, y: 0.9, z }, quaternion: og.transform.fromHeading(heading), scale: { x: 1.4, y: 1.6, z: 1.4 } }));
   must(world.insert(e, og.Mesh, { geometry: pole.geometry, material: pole.material, castShadow: true }));
   const c = must(world.spawn({ name: "standard/cloth", parent: e, position: { x: 0, y: 1.78, z: -0.11 }, quaternion: og.transform.fromHeading(Math.PI) }));
-  must(world.insert(c, og.Cloth, { columns: 7, rows: 13, spacing: 0.13, density: 0.7, drag: 0.4, lift: 0.12, bending: 0.03, radius: 0, material: cloth.material, simulation: "visual" }));
+  must(world.insert(c, og.Cloth, { columns: 7, rows: 13, spacing: 0.13, density: 0.7, drag: 0.4, lift: 0.12, radius: 0, material: cloth.material, simulation: "visual" }));
 }
 
 export const GarrisonOrders = defineSystem(

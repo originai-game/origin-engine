@@ -507,15 +507,15 @@ test("a named fabric supplies the same physical fields to cloth and garments", (
   const denim = must(og.physics.fabric(world, FABRIC_DENIM));
   const silk = must(og.physics.fabric(world, FABRIC_SILK));
   expect(denim.density).toBeCloseTo(0.3536, 5);
-  expect(silk.stiffness).toBe(2172);
-  expect(silk.bending).toBeCloseTo(2.3045e-6, 10);
+  expect([silk.warp, silk.weft]).toEqual([2582, 1762]);
+  expect(silk.bendWarp).toBeCloseTo(3.432e-6, 10);
   expect(og.physics.fabric(world, 99).ok).toBeFalse();
   const flag = must(world.spawn({}));
   const cape = must(world.spawn({}));
   must(world.insert(flag, og.Cloth, { ...denim, friction: 0.5 }));
-  must(world.insert(cape, og.Garment, denim));
+  must(world.insert(cape, og.Garment, { fabric: FABRIC_DENIM, warp: 100 }));
   expect(must(world.get(flag, og.Cloth)).friction).toBe(0.5);
-  expect(must(world.get(cape, og.Garment)).friction).toBeCloseTo(0.207, 5);
+  expect(must(world.get(cape, og.Garment))).toMatchObject({ fabric: FABRIC_DENIM, warp: 100, weft: -1 });
   engine.destroy();
 });
 

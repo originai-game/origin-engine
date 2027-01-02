@@ -10,10 +10,6 @@ use og_ecs::{Entity, World};
 use og_render::{MeshData, Projection, Ribbon, RibbonPoint, RibbonUv, Sprite, Vertex};
 use std::sync::Arc;
 
-/// The bending of a cloth the renderer simulates (og.Cloth has no field
-/// for it; the tick's solve has no bending): enough to round its folds.
-const CLOTH_BENDING: f32 = 0.2;
-
 /// Whether a Cloth, SoftBody, Garment or Fluid3D `simulation` is visual.
 pub(crate) fn visual(simulation: crate::host::wire::Simulation) -> bool {
     simulation == crate::host::wire::Simulation::Visual
@@ -152,6 +148,8 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
                 |(min, max), p| (min.min(*p), max.max(*p)),
             );
             let blowing = physics.air_at((min + max) * 0.5);
+            let own = world.get::<og_physics::Cloth>(Entity::from_bits(e));
+            let fabric = own.unwrap_or_default().cloth();
             let body = og_render::VisualBody {
                 pinned: c.pinned.into(),
                 substeps: small_steps(row.substeps, row.iterations),
@@ -162,15 +160,14 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
                 drag: row.drag,
                 lift: row.lift,
                 density: og_physics::soaked_density(
-                    row.density,
+                    fabric.density,
                     physics.soaked(Entity::from_bits(e)),
                 )
                 .max(1e-4),
                 radius: row.radius,
-                friction: row.friction,
+                friction: fabric.friction,
                 thickness: row.thickness,
-                stiffness: 1.0,
-                bending: CLOTH_BENDING,
+                fabric,
                 plane: c.flat.then(|| c.points.first().map_or(0.0, |p| p.z)),
                 ..Default::default()
             };

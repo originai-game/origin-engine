@@ -170,7 +170,7 @@ pub(crate) fn soft(
         let state = &mut *job.0;
         let near = Near::new(colliders, job.2);
         let cloth = Cloth {
-            density: crate::soaked_density(cloth.density, water),
+            density: crate::soaked_density(cloth.cloth().density, water),
             ..*cloth
         };
         state.step(&cloth, dt, tick, gravity, position, rotation, flat2, &near);
@@ -242,7 +242,7 @@ pub(crate) fn soft(
     if !flat2 {
         for (e, garment) in &scene.garments {
             let key = e.to_bits();
-            let (Some((rig_key, rig)), Some(pose)) =
+            let (Some((rig_key, rig, sheet)), Some(pose)) =
                 (shared.garment_rigs.get(&key), poses.get(&key))
             else {
                 continue;
@@ -266,7 +266,7 @@ pub(crate) fn soft(
             if rebuild {
                 sim.ext.garments.insert(
                     key,
-                    crate::garment::GarmentState::new(garment, *rig_key, rig, pose),
+                    crate::garment::GarmentState::new(garment, *rig_key, rig, sheet, pose),
                 );
             }
             if garment.simulation == SIMULATION_VISUAL {
@@ -276,7 +276,7 @@ pub(crate) fn soft(
                     .expect("built above")
                     .hold(pose);
             } else {
-                garments.insert(key, (garment, pose, rig.triangles.as_slice()));
+                garments.insert(key, (garment, pose, &**rig, &**sheet));
             }
         }
         let mut jobs: Vec<_> = sim
@@ -287,17 +287,17 @@ pub(crate) fn soft(
             .collect();
         let work = jobs
             .iter()
-            .map(|(s, (g, _, _), _)| {
+            .map(|(s, (g, ..), _)| {
                 s.points.len()
                     * g.iterations.clamp(1, 64) as usize
                     * g.substeps.clamp(1, 16) as usize
             })
             .sum();
         soft_each(Soft::Cloths, &mut jobs, work, grains.cloth_work, |job| {
-            let (garment, pose, triangles) = job.1;
+            let (garment, pose, rig, sheet) = job.1;
             let state = &mut *job.0;
             let near = Near::new(colliders, job.2);
-            state.step(garment, pose, dt, triangles, gravity, &near);
+            state.step(garment, pose, dt, (rig, sheet), gravity, &near);
         });
         crate::garment::separate(&mut jobs, dt, scene);
     }
@@ -402,11 +402,11 @@ pub(crate) fn soft(
             }
         }
         for (&id, s) in sim.ext.garments.iter_mut() {
-            if let Some(&(g, pose, tris)) = garments.get(&id)
+            if let Some(&(g, pose, rig, _)) = garments.get(&id)
                 && g.radius > 0.
                 && g.substeps > 0
                 && pose.scale != 0.
-                && let Some(surface) = s.surface(id, g.radius * pose.scale.abs(), tris)
+                && let Some(surface) = s.surface(id, g.radius * pose.scale.abs(), &rig.triangles)
             {
                 surfaces.push(surface);
             }

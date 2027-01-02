@@ -2,6 +2,7 @@
 
 use super::SIMULATION_GAMEPLAY;
 use og_core::Reflect;
+use og_core::cloth::Fabric;
 use og_core::glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -158,21 +159,33 @@ pub struct Garment {
     /// Reset on target translations larger than this, scaled by the pose (0: off).
     #[reflect(name = "teleportDistance", min = 0, unit = "m")]
     pub teleport_distance: f32,
+    /// What it is made of (FABRIC_*); each number below 0 is the fabric's.
+    #[reflect(max = 6)]
+    pub fabric: u32,
     /// Surface mass density in kg/m² (0: fixed).
-    #[reflect(min = 0, default = 1)]
+    #[reflect(min = -1, default = -1)]
     pub density: f32,
+    /// Stiffness along the warp, along the weft and in shear, in N/m (0: off).
+    #[reflect(min = -1, default = -1, tunable)]
+    pub warp: f32,
+    #[reflect(min = -1, default = -1, tunable)]
+    pub weft: f32,
+    #[reflect(min = -1, default = -1, tunable)]
+    pub shear: f32,
+    /// Flexural rigidity bent along the warp and the weft, in N·m (0: off).
+    #[reflect(name = "bendWarp", min = -1, default = -1, tunable)]
+    pub bend_warp: f32,
+    #[reflect(name = "bendWeft", min = -1, default = -1, tunable)]
+    pub bend_weft: f32,
+    /// The strain it gives no further at.
+    #[reflect(name = "maxStretch", min = -1, default = -1, tunable)]
+    pub max_stretch: f32,
     /// Relative-air quadratic drag (0: off).
     #[reflect(min = 0, tunable)]
     pub drag: f32,
     /// Relative-air lift (0: off).
     #[reflect(min = 0, tunable)]
     pub lift: f32,
-    /// Physical XPBD edge stiffness in N/m (0: off).
-    #[reflect(min = 0, default = 100000, tunable)]
-    pub stiffness: f32,
-    /// Physical XPBD dihedral stiffness (0: off).
-    #[reflect(min = 0, default = 0.1, tunable)]
-    pub bending: f32,
     /// Constraint passes per substep.
     #[reflect(min = 1, max = 64, default = 6, tunable)]
     pub iterations: u32,
@@ -195,7 +208,7 @@ pub struct Garment {
     #[reflect(min = 0, unit = "m", tunable)]
     pub radius: f32,
     /// How much of its sliding a point touching a solid loses each step.
-    #[reflect(min = 0, max = 1, tunable)]
+    #[reflect(min = -1, max = 1, default = -1, tunable)]
     pub friction: f32,
     /// gameplay (in the tick: SIMULATION_GAMEPLAY) or visual (on the GPU, for looks only: SIMULATION_VISUAL).
     #[reflect(variants = ["gameplay", "visual"])]
@@ -216,11 +229,16 @@ impl Default for Garment {
             backstop_radius: 0.0,
             body_radius: 0.0,
             teleport_distance: 0.0,
-            density: 1.0,
+            fabric: 0,
+            density: -1.0,
+            warp: -1.0,
+            weft: -1.0,
+            shear: -1.0,
+            bend_warp: -1.0,
+            bend_weft: -1.0,
+            max_stretch: -1.0,
             drag: 0.0,
             lift: 0.0,
-            stiffness: 100000.0,
-            bending: 0.1,
             iterations: 6,
             substeps: 1,
             damping: 1.85,
@@ -228,9 +246,47 @@ impl Default for Garment {
             wind: Vec3::ZERO,
             gust: 0.6,
             radius: 0.0,
-            friction: 0.0,
+            friction: -1.0,
             simulation: SIMULATION_GAMEPLAY,
         }
+    }
+}
+
+/// A component's fabric, `own` where it names none, with each number it sets.
+macro_rules! cloth_of {
+    ($c:expr, $own:expr) => {{
+        let (c, own) = ($c, $own);
+        let kind = if c.fabric == og_core::cloth::FABRIC_OWN {
+            own
+        } else {
+            c.fabric
+        };
+        let f = Fabric::named(kind).unwrap_or_else(|| Fabric::named(0).expect("cotton"));
+        let or = |set: f32, usual: f32| if set >= 0.0 { set } else { usual };
+        Fabric {
+            density: or(c.density, f.density),
+            warp: or(c.warp, f.warp),
+            weft: or(c.weft, f.weft),
+            shear: or(c.shear, f.shear),
+            bend_warp: or(c.bend_warp, f.bend_warp),
+            bend_weft: or(c.bend_weft, f.bend_weft),
+            friction: or(c.friction, f.friction),
+            max_stretch: or(c.max_stretch, f.max_stretch),
+        }
+    }};
+}
+
+impl Garment {
+    /// What it is made of; its model's `own` fabric where it names none.
+    pub fn cloth(&self, own: u32) -> Fabric {
+        cloth_of!(self, own)
+    }
+}
+
+impl Cloth {
+    /// What it is made of.
+    pub fn cloth(&self) -> Fabric {
+        cloth_of!(self, og_core::cloth::FABRIC_OWN)
     }
 }
 
@@ -358,18 +414,30 @@ pub struct Cloth {
     /// Which points are pinned, a sum of PIN_* bits (1 top row, 2 top corners, 4 left column, 8 top rings).
     #[reflect(default = 1)]
     pub pins: u32,
-    /// XPBD stretch stiffness in N/m (0: off).
-    #[reflect(min = 0, default = 100000, tunable)]
-    pub stiffness: f32,
-    /// XPBD dihedral stiffness (0: bending off).
-    #[reflect(min = 0, tunable)]
-    pub bending: f32,
+    /// What it is made of (FABRIC_*); each number below 0 is the fabric's.
+    #[reflect(max = 6)]
+    pub fabric: u32,
+    /// Surface mass density in kg/m² (0: fixed).
+    #[reflect(min = -1, default = -1)]
+    pub density: f32,
+    /// Stiffness along the warp, along the weft and in shear, in N/m (0: off).
+    #[reflect(min = -1, default = -1, tunable)]
+    pub warp: f32,
+    #[reflect(min = -1, default = -1, tunable)]
+    pub weft: f32,
+    #[reflect(min = -1, default = -1, tunable)]
+    pub shear: f32,
+    /// Flexural rigidity bent along the warp and the weft, in N·m (0: off).
+    #[reflect(name = "bendWarp", min = -1, default = -1, tunable)]
+    pub bend_warp: f32,
+    #[reflect(name = "bendWeft", min = -1, default = -1, tunable)]
+    pub bend_weft: f32,
+    /// The strain it gives no further at.
+    #[reflect(name = "maxStretch", min = -1, default = -1, tunable)]
+    pub max_stretch: f32,
     /// Long-range attachment stiffness in N/m (0: off).
     #[reflect(min = 0, tunable)]
     pub tether: f32,
-    /// Surface mass density in kg/m² (0: fixed).
-    #[reflect(min = 0, default = 1)]
-    pub density: f32,
     /// Quadratic relative-air drag coefficient (0: off).
     #[reflect(min = 0, tunable)]
     pub drag: f32,
@@ -407,7 +475,7 @@ pub struct Cloth {
     /// How much of its sliding a point touching a solid loses each step
     /// (0: it slides freely; near 1 it sticks where it lands, so a cloth
     /// lowered onto the floor folds instead of spreading).
-    #[reflect(min = 0, max = 1, tunable)]
+    #[reflect(min = -1, max = 1, default = -1, tunable)]
     pub friction: f32,
     /// The material it is drawn with (og.render.standardMaterial); 0 is a plain cloth.
     pub material: u64,
@@ -426,10 +494,15 @@ impl Default for Cloth {
             rows: 12,
             spacing: 0.15,
             pins: PIN_TOP,
-            stiffness: 100000.0,
-            bending: 0.0,
+            fabric: 0,
+            density: -1.0,
+            warp: -1.0,
+            weft: -1.0,
+            shear: -1.0,
+            bend_warp: -1.0,
+            bend_weft: -1.0,
+            max_stretch: -1.0,
             tether: 0.0,
-            density: 1.0,
             drag: 0.0,
             lift: 0.0,
             iterations: 8,
@@ -440,7 +513,7 @@ impl Default for Cloth {
             radius: 0.04,
             thickness: 0.0,
             substeps: 1,
-            friction: 0.0,
+            friction: -1.0,
             material: 0,
             visible: true,
             simulation: SIMULATION_GAMEPLAY,

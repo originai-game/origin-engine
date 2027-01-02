@@ -88,7 +88,7 @@ export function buildFortress(world: World): void {
 function banner(world: World, x: number, y: number, z: number): void {
   const material = must(og.render.standardMaterial(world, { map: must(og.load.texture(world, "base/textures/banner-diff")), roughness: 0.9, side: "double" }));
   const e = must(world.spawn({ name: `banner-${x}`, position: { x, y, z }, quaternion: og.transform.fromHeading(Math.PI) }));
-  must(world.insert(e, og.Cloth, { columns: 10, rows: 19, spacing: 0.22, density: 1.6, drag: 0.35, lift: 0.1, bending: 0.02, radius: 0, material, simulation: "visual" }));
+  must(world.insert(e, og.Cloth, { columns: 10, rows: 19, spacing: 0.22, density: 1.6, drag: 0.35, lift: 0.1, radius: 0, material, simulation: "visual" }));
 }
 
 function bailey(world: World, rock: Material): void {

@@ -1,7 +1,7 @@
 // Contract fixture for deformable physics: og.Cloth + og.WindMotor flutter
 // (measured via og.physics.clothPoints) and og.SoftBody sphere drop and rest
 // against a static ground collider, verified deterministically across two runs.
-import { defineResource, defineSystem, f32, og, u32, type Entity, type World } from "@origingame/engine";
+import { FABRIC_DENIM, defineResource, defineSystem, f32, og, u32, type Entity, type World } from "@origingame/engine";
 
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!r.ok) throw new Error(r.reason);
@@ -67,8 +67,7 @@ function start(world: World): void {
     rows: 13,
     spacing: 0.11,
     pins: 1,
-    stiffness: 80000,
-    bending: 0.02,
+    fabric: FABRIC_DENIM,
     damping: 0.92,
     drag: 0.2,
     wind: { x: 2.2, y: 0.2, z: 0.8 },

@@ -33,35 +33,19 @@ pub use ragdoll::{
     og_physics_set_ragdoll_rig,
 };
 
-// Data: Physika 6f44e4c, cloth/python/physika_fabrics.py (MIT OR Apache-2.0,
-// Copyright (c) 2026 Nullframe, Inc., third_party/physika/LICENSE-MIT).
 pub fn og_physics_fabric(world: u32, kind: u32) -> Result<wire::Fabric, String> {
     engine(world)?;
-    // Mean directional energy at equal strain (stretch) or curvature (bend).
-    let (density, stiffness, bending, friction) = match kind {
-        0 => (
-            0.081,
-            (3726. + 1557.) / 2.,
-            (5.492e-6 + 2.158e-6) / 2.,
-            0.45,
-        ),
-        1 => (0.3536, 5810., 26.77e-6, 0.207),
-        2 => (0.1255, 2363., 0.6472e-6, 0.205),
-        3 => (
-            0.088,
-            (2582. + 1762.) / 2.,
-            (3.432e-6 + 1.177e-6) / 2.,
-            0.22,
-        ),
-        4 => (0.65, 5000., 124.55e-6, 0.4),
-        5 => (1.1, 2000., 222e-6, 0.8),
-        _ => return Err(format!("{kind} is none of og.FABRIC_*")),
-    };
+    let f = og_core::cloth::Fabric::named(kind)
+        .ok_or_else(|| format!("{kind} is none of og.FABRIC_*"))?;
     Ok(wire::Fabric {
-        density,
-        stiffness,
-        bending,
-        friction,
+        density: f.density,
+        warp: f.warp,
+        weft: f.weft,
+        shear: f.shear,
+        bend_warp: f.bend_warp,
+        bend_weft: f.bend_weft,
+        friction: f.friction,
+        max_stretch: f.max_stretch,
     })
 }
 

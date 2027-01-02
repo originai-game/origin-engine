@@ -976,7 +976,8 @@ fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
     let frame = |spacing: f32| {
         insert(
             "og.Garment",
-            json!({"mesh":0,"pinTop":0,"proxySpacing":spacing,"stiffness":0,"bending":0}),
+            json!({"mesh":0,"pinTop":0,"proxySpacing":spacing,"warp":0,"weft":0,"shear":0,
+                "bendWarp":0,"bendWeft":0,"maxStretch":10}),
         );
         assert!(og_engine_advance(engine, 4).ok);
         assert!(og_engine_frame(engine, 0.).ok);
@@ -1004,7 +1005,7 @@ fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
     insert(
         "og.Garment",
         json!({"mesh":0,"simulation":"visual","sleepDistance":100.,"pinTop":0,"proxySpacing":0.5,
-            "substeps":2,"iterations":7,"density":0.,"stiffness":350.}),
+            "substeps":2,"iterations":7,"density":0.,"fabric":5,"warp":350.}),
     );
     for (x, active) in [(0., true), (200., false), (0., true)] {
         insert("og.Transform", json!({"position":{"x":x,"y":0.,"z":0.}}));
@@ -1016,7 +1017,8 @@ fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
             assert_eq!(body.substeps, 2);
             assert_eq!(body.garment.as_ref().unwrap().iterations, 7);
             assert_eq!(body.density, 0.0);
-            assert_eq!(body.stiffness, 350.0);
+            // Leather, but for what it sets itself.
+            assert_eq!((body.fabric.warp, body.fabric.weft), (350.0, 11873.0));
         }
         assert_eq!(og_physics_garment_points(engine, e).unwrap().len(), 3);
     }

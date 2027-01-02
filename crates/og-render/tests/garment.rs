@@ -1,11 +1,10 @@
-//! A pinned unit spring stretched to twice its length. Read simulation
-//! positions, not pixels: more iterations must not advance time again.
+//! Garments on the GPU, by their positions and by their pictures.
 use glam::{Mat4, Vec3};
 use og_render::wgpu::{self, util::DeviceExt};
 
 #[test]
 #[ignore = "requires GPU"]
-fn visual_garment_preserves_compliance_across_iterations() {
+fn a_garment_keeps_its_speed_when_its_substeps_change() {
     let renderer = og_render::Renderer::new_blocking(&og_render::RenderDesc {
         width: 16,
         height: 16,
@@ -36,17 +35,12 @@ fn visual_garment_preserves_compliance_across_iterations() {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         })
     };
-    // Stiffness, mass, iterations, old and new substeps per 0.1 s tick.
+    // Density, old and new substeps per 0.1 s tick, and where it ends.
     let cases = [
-        (0., 1., 6, 1, 1),
-        (1., 1., 6, 1, 1),
-        (100., 1., 1, 1, 1),
-        (100., 1., 6, 1, 1),
-        (10000., 1., 6, 1, 1),
-        (100., 2., 6, 1, 1),
-        (100., 0., 6, 1, 1),
-        (0., 1., 6, 1, 4),
-        (0., 1., 6, 4, 1),
+        (1., 1, 1, 2.),
+        (0., 1, 1, 2.),
+        (1., 1, 4, 2.2),
+        (1., 4, 1, 2.2),
     ];
     let results = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -55,20 +49,19 @@ fn visual_garment_preserves_compliance_across_iterations() {
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    for (index, &(k, density, iterations, old, sub)) in cases.iter().enumerate() {
-        // visual_body.wgsl header, then one colour, its edge, inverse masses and reach.
+    for (index, &(density, old, sub, _)) in cases.iter().enumerate() {
+        // visual_body.wgsl's header without constraints, then inverse masses
+        // and reach.
         let mut body = [0u32; 112];
         body[..7].copy_from_slice(&[2, 3, 0, 0, 1, 0, sub]);
         body[8] = 0.1f32.to_bits();
         body[9] = 1f32.to_bits();
-        body[22] = if k > 0. { 1f32 / k } else { -1. }.to_bits();
-        body[27..30].copy_from_slice(&[1, 80, 86]);
+        body[28..30].copy_from_slice(&[85, 86]);
         body[36..38].copy_from_slice(&[u32::MAX, 88]);
         body[67] = 92;
         body[70] = f32::to_bits(density);
-        body[77] = iterations;
+        body[77] = 6;
         body[79] = (old as f32 / sub as f32).to_bits();
-        body[80..86].copy_from_slice(&[82, 1, 0, 1, 1f32.to_bits(), 0]);
         body[87] = 1f32.to_bits();
         body[89] = 2f32.to_bits();
         let mut state = [0u32; 56];
@@ -105,19 +98,12 @@ fn visual_garment_preserves_compliance_across_iterations() {
     results.slice(..).map_async(wgpu::MapMode::Read, |_| {});
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let data = results.slice(..).get_mapped_range().unwrap();
-    for (&x, (k, mass, iterations, old, sub)) in
+    for (&x, (density, old, sub, expected)) in
         bytemuck::cast_slice::<_, f32>(&data).iter().zip(cases)
     {
-        let expected = if old != sub {
-            2.2
-        } else if mass == 0. {
-            2.
-        } else {
-            1. + mass / (mass + 0.01 * k)
-        };
         assert!(
             (x - expected).abs() < 1e-5,
-            "{k} N/m, {mass} kg, {iterations} iterations, {old} -> {sub} substeps: {x} != {expected}"
+            "{density} kg/m², {old} -> {sub} substeps: {x} != {expected}"
         );
     }
 }

@@ -31,7 +31,10 @@ pub(super) fn build(
         }
         panels[usize::from(legs && rest[i].x < 0.)].push(i);
     }
-    let mut rig = og_physics::GarmentRig::default();
+    let mut rig = og_physics::GarmentRig {
+        fabric: w.rig.fabric,
+        ..Default::default()
+    };
     let mut normals = Vec::new();
     let mut skin = Vec::new();
     let mut bindings = vec![([0; 3], [0.; 3]); rest.len()];
@@ -111,6 +114,9 @@ pub(super) fn build(
                 rig.rest
                     .push(axis + n * (rest[i] - axis).dot(n).max(radius * 0.5));
                 rig.freedom.push((1. - height) * 0.18);
+                rig.warp.push(w.rig.warp.get(i).copied().unwrap_or(Vec3::Y));
+                let piece = w.rig.pieces.get(i).copied().unwrap_or_default();
+                rig.pieces.push(piece);
                 normals.push(n);
                 skin.push(w.skin[i]);
                 if y < rows {
@@ -128,6 +134,8 @@ pub(super) fn build(
     if rig.rest.is_empty() {
         rig.rest.push(rest[0]);
         rig.freedom.push(0.);
+        rig.warp.push(Vec3::Y);
+        rig.pieces.push(Default::default());
         skin.push(w.skin[0]);
         normals.push(w.normal[0]);
     }

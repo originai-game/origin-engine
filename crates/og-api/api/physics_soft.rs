@@ -1,31 +1,41 @@
 #![og::part(physics)]
 
+/// A garment: what its model says it is made of. A cloth: cotton.
+pub const FABRIC_OWN: u32 = 0;
 /// Plain cotton, sample C5 (Kuijpers, Manchester, 2017, tables 3.1 and 5.1, appendix 7).
-pub const FABRIC_COTTON: u32 = 0;
-/// Finished denim (Soni, Kolhatkar & Laddha, Fiber Fabric & Fashion Research Journal 1(2), 2021, tables 2 and 3).
-pub const FABRIC_DENIM: u32 = 1;
-/// Single jersey cotton knit (Ramaiah, Radhalakshmi & Nachane, fibre2fashion 5963, sample A, tables 2 and 3).
-pub const FABRIC_JERSEY: u32 = 2;
+pub const FABRIC_COTTON: u32 = 1;
+/// Finished denim (Soni, Kolhatkar & Laddha, Fiber Fabric & Fashion Research Journal 1(2), 2021, tables 2 and 3). One value for warp and weft.
+pub const FABRIC_DENIM: u32 = 2;
+/// Single jersey cotton knit (Ramaiah, Radhalakshmi & Nachane, fibre2fashion 5963, sample A, tables 2 and 3). One value for both ways.
+pub const FABRIC_JERSEY: u32 = 3;
 /// Silk, sample S2 (Kuijpers, Manchester, 2017, tables 3.1 and 5.1, appendix 7).
-pub const FABRIC_SILK: u32 = 3;
-/// Sheep garment leather (Materials 14, 4553, 2021, L4). Only bending and thickness were measured. Density, stretch and friction are estimates.
-pub const FABRIC_LEATHER: u32 = 4;
+pub const FABRIC_SILK: u32 = 4;
+/// Cowhide 1.2 mm thick, the mean of nine (Roh, Journal of Engineered Fibers and Fabrics 15, 2020, doi 10.1177/1558925020968825, table 3, CC BY 4.0). Its friction is an estimate.
+pub const FABRIC_LEATHER: u32 = 5;
 /// Soft rubber sheet, estimated from 1 mm thickness, 2 MPa Young's modulus and 1100 kg/m³ density. No measurements.
-pub const FABRIC_RUBBER: u32 = 5;
+pub const FABRIC_RUBBER: u32 = 6;
 
-/// Fields shared by og.Cloth and og.Garment. The solver uses one stiffness in both directions, so warp and weft contribute equally. Collision radius and self-contact spacing depend on the mesh, not the measured sheet thickness.
+/// What a fabric does, as a laboratory measures it: og.Cloth and og.Garment take the same fields. The warp runs down a cloth and up a generated garment. Every `maxStretch` is an estimate.
 pub struct Fabric {
     /// Surface mass in kg/m².
     pub density: f32,
-    /// Edge stiffness in N/m.
-    pub stiffness: f32,
-    /// Dihedral stiffness in N m.
-    pub bending: f32,
+    /// Stiffness along the warp in N/m: force over width for a strain of 1.
+    pub warp: f32,
+    /// As `warp`, along the weft.
+    pub weft: f32,
+    /// As `warp`, for a shear of 1 radian.
+    pub shear: f32,
+    /// Flexural rigidity in N m, bent along the warp: a strip that hangs over an edge bends over the cube root of this over its weight.
+    pub bendWarp: f32,
+    /// As `bendWarp`, along the weft.
+    pub bendWeft: f32,
     /// Fraction of sliding lost per contact step, approximated by the fabric's friction coefficient.
     pub friction: f32,
+    /// The strain it gives no further at.
+    pub maxStretch: f32,
 }
 
-/// Spread a FABRIC_* preset into og.Cloth or og.Garment, e.g. `{ ...must(og.physics.fabric(world, FABRIC_DENIM)), pins: PIN_LEFT }`. Override individual fields after the spread. Cotton, denim, jersey and silk use measured fabric data. Use more substeps on fine grids to limit numerical stretch.
+/// The numbers of a FABRIC_*. og.Cloth and og.Garment take the kind itself as `fabric`, and any of these fields beside it: `{ fabric: FABRIC_DENIM, pins: PIN_LEFT, bendWarp: 1e-4 }`. Points further apart than a fabric bends over (1.6 cm silk, 3.4 cm leather) fold it at every point, whatever it is.
 #[og::returns("Refused for an unknown fabric.")]
 pub fn fabric(
     /// The world.
@@ -182,23 +192,47 @@ pub struct Cloth {
     /// Which points are pinned, a sum of PIN_* bits (1 top row, 2 top corners, 4 left column, 8 top rings).
     #[og::default(1)]
     pub pins: u32,
-    /// Physical XPBD stretch stiffness in N/m (0: off).
-    #[og::default(100000)]
-    #[og::min(0)]
+    /// What it is made of, a FABRIC_*. Each number of a fabric below is the fabric's while it is -1.
+    #[og::max(6)]
+    pub fabric: u32,
+    /// Surface mass density in kg/m² (0: fixed).
+    #[og::default(-1)]
+    #[og::min(-1)]
+    pub density: f32,
+    /// Stiffness along the warp in N/m (0: it gives up to maxStretch).
+    #[og::default(-1)]
+    #[og::min(-1)]
     #[og::tunable]
-    pub stiffness: f32,
-    /// Physical XPBD dihedral stiffness (0: off).
-    #[og::min(0)]
+    pub warp: f32,
+    /// As `warp`, along the weft.
+    #[og::default(-1)]
+    #[og::min(-1)]
     #[og::tunable]
-    pub bending: f32,
+    pub weft: f32,
+    /// As `warp`, in shear (0: off).
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub shear: f32,
+    /// Flexural rigidity in N m, bent along the warp (0: off).
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub bendWarp: f32,
+    /// As `bendWarp`, along the weft.
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub bendWeft: f32,
+    /// The strain it gives no further at.
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub maxStretch: f32,
     /// Long-range attachment stiffness in N/m (0: off).
     #[og::min(0)]
     #[og::tunable]
     pub tether: f32,
-    /// Surface mass density in kg/m² (0: fixed).
-    #[og::default(1)]
-    #[og::min(0)]
-    pub density: f32,
     /// Quadratic relative-air drag coefficient (0: off).
     #[og::min(0)]
     #[og::tunable]
@@ -253,7 +287,8 @@ pub struct Cloth {
     #[og::max(16)]
     pub substeps: u32,
     /// How much of its sliding a point touching a solid loses each step (0: it slides freely; near 1 it sticks where it lands, so a cloth lowered onto the floor folds instead of spreading).
-    #[og::min(0)]
+    #[og::default(-1)]
+    #[og::min(-1)]
     #[og::max(1)]
     #[og::tunable]
     pub friction: f32,
@@ -316,10 +351,43 @@ pub struct Garment {
     #[og::min(0)]
     #[og::unit(m)]
     pub teleportDistance: f32,
+    /// What it is made of, a FABRIC_*. Each number of a fabric below is the fabric's while it is -1.
+    #[og::max(6)]
+    pub fabric: u32,
     /// Surface mass density in kg/m² (0: fixed).
-    #[og::default(1)]
-    #[og::min(0)]
+    #[og::default(-1)]
+    #[og::min(-1)]
     pub density: f32,
+    /// Stiffness along the warp in N/m (0: it gives up to maxStretch).
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub warp: f32,
+    /// As `warp`, along the weft.
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub weft: f32,
+    /// As `warp`, in shear (0: off).
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub shear: f32,
+    /// Flexural rigidity in N m, bent along the warp (0: off).
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub bendWarp: f32,
+    /// As `bendWarp`, along the weft.
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub bendWeft: f32,
+    /// The strain it gives no further at.
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::tunable]
+    pub maxStretch: f32,
     /// Quadratic relative-air drag coefficient (0: off).
     #[og::min(0)]
     #[og::tunable]
@@ -328,16 +396,6 @@ pub struct Garment {
     #[og::min(0)]
     #[og::tunable]
     pub lift: f32,
-    /// Physical XPBD edge stiffness in N/m (0: off).
-    #[og::default(100000)]
-    #[og::min(0)]
-    #[og::tunable]
-    pub stiffness: f32,
-    /// XPBD bending stiffness (0: off), as distances across shared edges.
-    #[og::default(0.1)]
-    #[og::min(0)]
-    #[og::tunable]
-    pub bending: f32,
     /// Constraint passes per substep; visual solves bending, the body and garment contact once in them.
     #[og::default(6)]
     #[og::min(1)]
@@ -378,7 +436,8 @@ pub struct Garment {
     #[og::tunable]
     pub radius: f32,
     /// How much of its sliding a point touching a solid loses each step.
-    #[og::min(0)]
+    #[og::default(-1)]
+    #[og::min(-1)]
     #[og::max(1)]
     #[og::tunable]
     pub friction: f32,

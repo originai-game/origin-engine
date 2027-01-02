@@ -12,6 +12,8 @@ mod contacts;
 mod controls;
 #[path = "../edits.rs"]
 mod edits;
+#[path = "../fabric.rs"]
+mod fabric;
 #[path = "../fast_motion.rs"]
 mod fast_motion;
 #[path = "../fluid_hold.rs"]
