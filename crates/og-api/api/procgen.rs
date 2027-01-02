@@ -4804,7 +4804,7 @@ pub enum SurfacePattern {
     ice,
     /// Rounded sediment over fine mineral grit.
     alluvium,
-    /// Broken stones of every size from grit to a fist, each turned its own way, lying apart on bare soil in crowds and alone: a stony desert, a scree, a track. Stones keep their size whatever the repeat: 2 to 4 metres with a relief of 0.04 to 0.08.
+    /// Broken stones of every size from grit to a fist, each turned its own way, lying apart on bare soil in crowds and alone: a stony desert, a scree, a track. Stones keep their size whatever the repeat: 2 to 4 metres with a relief of 0.08 to 0.1, and a terrain layer's `displacement` the same, or they look like hollows.
     stony,
     /// Cushions of moss with clustered shoots and dry tips.
     moss,

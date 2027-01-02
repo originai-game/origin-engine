@@ -11,6 +11,10 @@ use og_core::math::double::{atan2, sin_cos};
 use og_render_data::instances::{Instance, InstanceSet};
 use std::f64::consts::{PI, TAU};
 
+/// How high the stones of its level ground and of its scree stand, from the
+/// lowest soil to the top of the tallest (m): drawn as high as they are lit, or
+/// they look like hollows.
+const STONES: [f64; 2] = [0.08, 0.1];
 /// The layers of its land.
 const PAVEMENT: u32 = 0;
 const SAND: u32 = 1;
@@ -205,9 +209,15 @@ impl Wild {
             })
         };
         vec![
-            ("pavement", made("stony", 3.0, 0.04, [0.37, 0.25, 0.16], 1)),
+            (
+                "pavement",
+                made("stony", 3.0, STONES[0], [0.37, 0.25, 0.16], 1),
+            ),
             ("sand", made("sand", 2.0, 0.018, [0.5, 0.315, 0.17], 2)),
-            ("gravel", made("stony", 3.4, 0.06, [0.38, 0.235, 0.15], 3)),
+            (
+                "gravel",
+                made("stony", 3.4, STONES[1], [0.38, 0.235, 0.15], 3),
+            ),
             ("rock", made("sandstone", 5.0, 0.12, [0.37, 0.185, 0.1], 4)),
             // What its loose stones are of, near enough to see the grain.
             (
@@ -309,9 +319,9 @@ impl Wild {
             },
             "heightBlend": 0.2,
             "layers": [
-                layer("pavement", json!({"tile": 3.0, "displacement": 0.025, "cellVariation": 0.5, "macroTint": 0.5, "macroColor": [1.15, 0.95, 0.8]})),
+                layer("pavement", json!({"tile": 3.0, "displacement": STONES[0], "cellVariation": 0.5, "macroTint": 0.5, "macroColor": [1.15, 0.95, 0.8]})),
                 layer("sand", json!({"tile": 2, "directed": true, "ground": "sand", "cover": 0.6, "macroTint": 0.3, "macroRelief": 0})),
-                layer("gravel", json!({"tile": 3.4, "displacement": 0.04, "cellVariation": 0.6, "heightContrast": 0.5})),
+                layer("gravel", json!({"tile": 3.4, "displacement": STONES[1], "cellVariation": 0.6, "heightContrast": 0.5})),
                 layer("rock", json!({"tile": 5, "roughness": 0.9, "triplanar": true, "detail": 7, "detailStrength": 0.6})),
             ],
         })

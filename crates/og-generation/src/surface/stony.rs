@@ -21,33 +21,33 @@ struct Size {
 const SIZES: [Size; 5] = [
     Size {
         key: 0x51,
-        apart: 0.3,
-        share: [0.6, 0.1],
-        stand: 0.78,
+        apart: 0.22,
+        share: [0.34, 0.06],
+        stand: 0.62,
     },
     Size {
         key: 0x52,
         apart: 0.125,
         share: [0.92, 0.35],
-        stand: 0.4,
+        stand: 0.37,
     },
     Size {
         key: 0x53,
         apart: 0.055,
         share: [0.95, 0.55],
-        stand: 0.22,
+        stand: 0.15,
     },
     Size {
         key: 0x54,
         apart: 0.029,
         share: [0.92, 0.6],
-        stand: 0.12,
+        stand: 0.05,
     },
     Size {
         key: 0x55,
         apart: 0.016,
         share: [0.8, 0.6],
-        stand: 0.06,
+        stand: 0.02,
     },
 ];
 
@@ -120,7 +120,7 @@ pub(super) fn sample(
             let away = flat + (round - flat) * (0.25 + 0.3 * age) + 0.05 * fine;
             // A small one shades little.
             let dim = (0.06 + 1.7 * s.stand).min(1.0);
-            shade = shade.max(dim * (1.0 - smoothstep(0.96, 1.3, away)));
+            shade = shade.max(dim * (1.0 - smoothstep(0.96, 1.22, away)));
             let on = 1.0 - smoothstep(0.93, 1.0, away);
             if on <= 0.0 {
                 continue;
@@ -128,14 +128,17 @@ pub(super) fn sample(
             // Its top is a face too, sloping some way of its own.
             let slope = [own(lot, 6) - 0.5, own(lot, 7) - 0.5];
             let top = 0.8 + 0.5 * (slope[0] * p[0] + slope[1] * p[1]);
-            let side = 1.0 - smoothstep(0.4 + 0.3 * own(lot, 8), 1.0, away);
-            let height = s.stand * (0.5 + 1.1 * long) * (0.08 + 0.92 * side) * top;
+            // Steepest where it goes into the soil, as no mound is, but no
+            // steeper than the ground's triangles can follow.
+            let flank = ((away - 0.25 - 0.2 * own(lot, 8)) / 0.6).clamp(0.0, 1.0);
+            let side = 1.0 - flank * flank * flank;
+            let height = s.stand * (0.5 + 1.1 * long) * side * top;
             if height > over.height {
                 over = Over {
                     height,
                     on,
                     lot,
-                    grit: 1.0 - smoothstep(0.08, 0.3, s.stand),
+                    grit: 1.0 - smoothstep(0.04, 0.2, s.stand),
                 };
             }
         }
@@ -146,17 +149,17 @@ pub(super) fn sample(
         lot,
         grit,
     } = over;
-    // Stones of several rocks: most like the soil, some dark with varnish, a
-    // few pale.
+    // Stones of several rocks: most darker than the soil with varnish, or none
+    // would show with the sun behind one, and a few pale.
     let kind = own(lot, 30);
-    let dark = smoothstep(0.6, 0.72, kind) * (0.34 + 0.25 * age) * (1.0 - 0.7 * grit);
+    let dark = smoothstep(0.24, 0.9, kind) * (0.36 + 0.3 * age) * (1.0 - 0.7 * grit);
     let pale = 0.5 * (1.0 - smoothstep(0.1, 0.16, kind));
     let value = 0.64 + 0.36 * own(lot, 31) + 0.3 * grit + pale - dark + 0.1 * fine;
     let warm = 0.34 * (own(lot, 32) - 0.62) * (1.0 - 0.5 * grit);
     let stone = [value * (1.0 + warm), value, value * (1.0 - warm)];
-    let soil = (1.12 + 0.2 * loose + 0.25 * fine) * (1.0 - 0.34 * shade);
+    let soil = (1.12 + 0.2 * loose + 0.25 * fine) * (1.0 - 0.5 * shade);
     Grain {
-        height: 0.1 + 0.06 * loose + 0.02 * fine + height * on,
+        height: 0.31 + 0.03 * loose + 0.01 * fine + height * on,
         tint: stone.map(|c| soil + (c - soil) * on),
         roughness: 0.96 - 0.14 * on + 0.06 * fine,
         metal: 0.0,
