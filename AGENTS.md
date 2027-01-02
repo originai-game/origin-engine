@@ -41,7 +41,8 @@ Deterministic: rendering never feeds back into simulation.
 
 Run `scripts/check.sh` before handoff, one Cargo command at a time. Tests
 guard contracts only. One Cargo target directory per checkout: never set a
-private `CARGO_TARGET_DIR` or delete `target/`.
+private `CARGO_TARGET_DIR`. When disk runs short, clear the build caches in
+your own checkout's `target/`, never while a build or test runs there.
 
 ## Landing
 
