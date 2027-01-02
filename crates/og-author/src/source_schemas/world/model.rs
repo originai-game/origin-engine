@@ -25,6 +25,7 @@ macro_rules! input {
     };
 }
 
+pub mod outfit;
 pub mod plant;
 pub mod process;
 pub mod wear;
