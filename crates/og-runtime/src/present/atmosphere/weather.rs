@@ -65,6 +65,33 @@ impl Lies {
     }
 }
 
+/// How deep a distance fog lies over the eye (m), for what it hides of the
+/// sky: its density has no top of its own.
+const FOG_DEPTH: f32 = 150.0;
+
+/// The share of `fog` that covers the sky high up where it names none
+/// (og.Fog.sky -1): what its distance fog hides lying [`FOG_DEPTH`] deep, of
+/// what it hides over the 5 km the sky is drawn behind. Height fog ends on
+/// its own and is hidden whole by both.
+fn lying_overhead(fog: &record::Fog, eye: f32) -> f32 {
+    const FAR: f32 = 5000.0;
+    let ramp = fog.end - fog.start;
+    // A ramp's visibility is its length (`Fog::per_metre`).
+    let density = fog.density.max(0.0)
+        + if ramp > 0.0 {
+            Fog::per_metre(ramp)
+        } else {
+            0.0
+        };
+    let over = eye - fog.height;
+    let falloff = fog.falloff.max(1e-4);
+    let column = fog.height_density.max(0.0)
+        * ((-over).max(0.0) + og_core::math::exp(-falloff * over.max(0.0)) / falloff);
+    let hidden = |depth: f32| 1.0 - og_core::math::exp(-(density * depth + column));
+    // (Never 0, which would leave the horizon clear behind fogged land.)
+    (hidden(FOG_DEPTH) / hidden(FAR).max(1e-6)).clamp(0.01, 1.0)
+}
+
 /// Fog and weather into `scene`, over the sky already there.
 pub(super) fn extract(
     world: &World,
@@ -91,7 +118,11 @@ pub(super) fn extract(
             height: v.height,
             falloff: v.falloff,
             max_opacity: v.max_opacity,
-            sky: v.sky,
+            sky: if v.sky < 0.0 {
+                lying_overhead(&v, scene.frame.camera.position.y)
+            } else {
+                v.sky
+            },
             anisotropy: v.anisotropy,
             patches: [
                 og_render::FogPatches {
@@ -296,4 +327,26 @@ fn what_had_to_wait_comes_in_from_nothing_and_the_rest_is_there_at_once() {
     // And where nothing lacks it, the next snow shows from its first flake.
     assert_eq!(tenth(&mut lies, false, false), 1.0);
     assert_eq!(tenth(&mut lies, false, true), 1.0);
+}
+
+#[test]
+fn a_fog_that_names_no_share_of_the_sky_hides_it_by_how_thick_it_is() {
+    let over = |density, end, height_density, eye| {
+        let fog = record::Fog {
+            density,
+            end,
+            height_density,
+            falloff: 0.05,
+            ..Default::default()
+        };
+        assert!(fog.sky < 0.0);
+        lying_overhead(&fog, eye)
+    };
+    // Haze over a far view, by density or by a ramp, leaves the sky; a fog one sees 150 m in does not.
+    let (haze, thick) = (over(0.0007, 0.0, 0.0, 2.0), over(0.02, 0.0, 0.0, 2.0));
+    assert!(haze > 0.0 && haze < 0.15 && thick > 0.9, "{haze} {thick}");
+    assert!(over(0.0, 4000.0, 0.0, 2.0) < 0.15 && over(0.0, 150.0, 0.0, 2.0) > 0.9);
+    // Height fog has its own top: all that lies over the eye covers the sky, from in it and from above.
+    assert_eq!(over(0.0, 0.0, 0.01, 2.0), 1.0);
+    assert_eq!(over(0.0, 0.0, 0.01, 60.0), 1.0);
 }

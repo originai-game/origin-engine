@@ -61,9 +61,9 @@ pub struct Fog {
     #[og::unit(ratio)]
     #[og::tunable]
     pub maxOpacity: f32,
-    /// How much fog covers the sky and clouds high up (0: a clear sky). Towards the horizon the share closes to all of the fog, as over the farthest land and sea, unless it is 0. Below a cumulus base, or without cumulus, the lower sky stands for distant land and takes land fog. Above a cumulus base it is cloud sea and keeps this share.
-    #[og::default(1)]
-    #[og::min(0)]
+    /// How much fog covers the sky and clouds high up (0: a clear sky; 1: as much as land 5 km away). -1: as much as a fog lying 150 m deep does, so haze over a far view leaves the sky blue (density 0.0007: 10%) and a thick fog hides it (0.02: 95%). Towards the horizon the share closes to all of the fog, as over the farthest land and sea, unless it is 0. Below a cumulus base, or without cumulus, the lower sky stands for distant land and takes land fog. Above a cumulus base it is cloud sea and keeps this share.
+    #[og::default(-1)]
+    #[og::min(-1)]
     #[og::max(1)]
     #[og::unit(ratio)]
     #[og::tunable]
