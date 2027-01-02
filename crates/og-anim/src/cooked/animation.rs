@@ -62,6 +62,10 @@ pub struct SkinStream {
     pub mesh: usize,
     pub wear: Wear,
     pub hang: Option<std::sync::Arc<Hang>>,
+    /// What its mesh is made of (og-core's `FABRIC_*`), and per cooked vertex
+    /// what piece of a garment it is of (empty: cloth).
+    pub fabric: u32,
+    pub pieces: Vec<u8>,
     /// Indices into the skin's joints.
     pub joints: Vec<[u16; 4]>,
     /// Summing to 1 (cooked as unorm16 summing to 65535).
@@ -245,6 +249,9 @@ impl CookedAnimation {
                 .ok_or_else(|| bad("stream out of range".into()))
         };
         let wear = blob.raw_opt("wear").unwrap_or_default();
+        let fabric = blob.raw_opt("fabric").unwrap_or_default();
+        let pieces = blob.raw_opt("pieces").unwrap_or_default();
+        let mut first = 0;
         let hangs: Vec<_> = (Hang::read(blob)?.into_iter())
             .map(std::sync::Arc::new)
             .collect();
@@ -279,7 +286,16 @@ impl CookedAnimation {
                     v[7] as f32 / 65535.0,
                 ]);
             }
+            // Every stream's points in a row, where any is not plain cloth.
+            let own = pieces.get(first..first + n).unwrap_or_default();
+            first += n;
             skin_streams.push(SkinStream {
+                fabric: fabric.get(st.mesh as usize).map_or(0, |&f| u32::from(f)),
+                pieces: if own.iter().any(|&p| p != 0) {
+                    own.to_vec()
+                } else {
+                    Vec::new()
+                },
                 primitive: st.primitive as usize,
                 mesh: st.mesh as usize,
                 wear: match wear.get(st.mesh as usize).copied().unwrap_or(0) {

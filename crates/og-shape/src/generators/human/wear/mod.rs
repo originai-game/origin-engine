@@ -108,9 +108,9 @@ pub struct Garment {
     /// The side of the square of cloth that a repeat of its maps covers, in
     /// metres.
     pub tile: f64,
-    /// How stiff the cloth is, 0 silk to 1 board, which has no folds; `None` as its thickness and
-    /// its hang tell.
-    pub stiffness: Option<f64>,
+    /// What it is made of (og-core's `FABRIC_*`), which its folds and its swing
+    /// follow.
+    pub fabric: u32,
     /// Which folds it has fallen into.
     pub seed: u64,
 }
@@ -122,6 +122,9 @@ pub struct Worn {
     /// `cloth` and its `trim`; a shoe's `upper`, `trim`, `sole` and `laces`.
     /// Cloth is one sheet, to be drawn from both sides.
     pub parts: Vec<Part>,
+    /// For each part, what piece of a garment each of its vertices is of
+    /// (og-core's `Piece`). Shoes have none.
+    pub pieces: Vec<Vec<u8>>,
     /// The joints that weigh its own shapes as they bend.
     pub bends: Vec<Bend>,
     /// The side of the square of cloth that its uvs unroll it on, in metres;
@@ -141,9 +144,6 @@ impl Garment {
         };
         within("thickness", self.thickness, 0.0003, 0.01)?;
         within("tile", self.tile, 0.005, 5.0)?;
-        if let Some(stiffness) = self.stiffness {
-            within("stiffness", stiffness, 0.0, 1.0)?;
-        }
         match &self.kind {
             GarmentKind::Top(t) => {
                 within("length", t.length, 0.0, 1.0)?;

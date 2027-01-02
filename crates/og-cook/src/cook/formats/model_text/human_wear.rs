@@ -54,10 +54,19 @@ pub(super) fn garments(d: &[input::Garment], wearer: u64) -> Vec<Garment> {
             kind: kind(&g.input),
             thickness: g.thickness.unwrap_or(0.0009),
             tile: g.tile.unwrap_or(0.1),
-            stiffness: g.stiffness,
+            fabric: fabric(g),
             seed: g.seed.map_or_else(|| own(wearer, &g.name), u64::from),
         })
         .collect()
+}
+
+/// What a garment is made of (`FABRIC_*`).
+pub(super) fn fabric(g: &input::Garment) -> u32 {
+    let usual = match g.input {
+        input::GarmentInput::Bottom(_) => input::Fabric::Denim,
+        _ => input::Fabric::Cotton,
+    };
+    g.fabric.unwrap_or(usual).kind()
 }
 
 /// A wearer's own seed for the garment of a name (FNV-1a).

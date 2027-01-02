@@ -579,6 +579,7 @@ pub(super) fn shoes(b: &mut Body<'_>, g: &Garment, d: &Shoes) -> (Worn, Vec<bool
     let worn = Worn {
         name: g.name.clone(),
         parts,
+        pieces: Vec::new(),
         bends: Vec::new(),
         span: 0.0,
         creases: None,

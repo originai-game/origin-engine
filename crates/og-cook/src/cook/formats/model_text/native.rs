@@ -403,6 +403,9 @@ pub(crate) fn build(
                         Some(GarmentInput::Shoes(_)) | None => "rigid",
                     }
                     .into();
+                    if let Some(g) = item {
+                        mesh["extras"]["ogFabric"] = super::human_wear::fabric(g).into();
+                    }
                     let mut n = serde_json::json!({ "name": mesh["name"] });
                     n["mesh"] = meshes.len().into();
                     n["skin"] = (skins.len() - 1).into();

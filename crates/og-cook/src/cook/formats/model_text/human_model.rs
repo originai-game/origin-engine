@@ -444,10 +444,21 @@ pub(super) fn meshes(
     let mut out = Vec::new();
     for (k, (label, parts, look)) in all.into_iter().enumerate() {
         let mut primitives = Vec::with_capacity(parts.len());
-        for p in &parts {
+        let worn = k.checked_sub(3).map(|k| &grown.worn[k]);
+        for (i, p) in parts.iter().enumerate() {
             let material = look.get(p.name).copied().unwrap_or(usize::MAX);
             let mut primitive = write_primitive(bin, &p.mesh, material, None);
             bind(bin, &mut primitive, &p.joints, &p.weights);
+            if let Some(own) = worn.and_then(|w| w.pieces.get(i)) {
+                let own: Vec<f32> = own.iter().map(|&p| p.into()).collect();
+                primitive["attributes"]["_OG_PIECE"] = bin
+                    .add(
+                        bytemuck::cast_slice(&own),
+                        Some(34962),
+                        serde_json::json!({ "componentType": 5126, "count": own.len(), "type": "SCALAR" }),
+                    )
+                    .into();
+            }
             if !p.expressions.is_empty() {
                 let targets: Vec<serde_json::Value> = p
                     .expressions

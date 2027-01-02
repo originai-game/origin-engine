@@ -245,6 +245,8 @@ mod tests {
             primitive: 3,
             wear: og_anim::cooked::Wear::Painted,
             hang: None,
+            fabric: 0,
+            pieces: Vec::new(),
             joints: vec![[0; 4]; 5],
             weights: vec![[1., 0., 0., 0.]; 5],
         };

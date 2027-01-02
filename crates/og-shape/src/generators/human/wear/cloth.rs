@@ -9,6 +9,7 @@ use super::layer::Layer;
 use super::{Bottom, Garment, GarmentKind, Top, Worn};
 use crate::generators::{finish, normalize, vertex_normals};
 use glam::{DMat3, DVec3};
+use og_core::cloth::{self, Fabric};
 use og_core::math::double::{atan2, cos, exp, ln, sin};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
@@ -631,16 +632,20 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
     })
 }
 
-/// How stiff a garment's cloth is where its item does not say: twice as thick
-/// folds near twice as wide, and what hangs straight holds its shape.
+/// How stiff its folds lie: 0 creases small and often, 1 lies smooth. Cotton's
+/// is 0.27; what is twice as thick, which bends eight times as hard, folds near
+/// twice as wide. What hangs straight holds its shape.
 fn stiffness(g: &Garment) -> f64 {
     let hang = match &g.kind {
         GarmentKind::Top(t) => t.hang,
         GarmentKind::Bottom(t) => t.hang,
         GarmentKind::Shoes(_) => 1.0,
     };
-    let usual = 0.27 + 0.45 * ln(g.thickness / 0.0009) + 0.2 * (hang - 0.85);
-    g.stiffness.unwrap_or(usual).clamp(0.0, 1.0)
+    let firm = |kind| {
+        let f = Fabric::named(kind).unwrap_or_else(|| Fabric::named(0).expect("cotton"));
+        f64::from(f.bend_warp + f.bend_weft)
+    };
+    (0.27 + 0.15 * ln(firm(g.fabric) / firm(0)) + 0.2 * (hang - 0.85)).clamp(0.0, 1.0)
 }
 
 /// Where the body leaves cloth more than it needs, and what holds it.
@@ -993,10 +998,21 @@ impl Piece {
                 let c: Vec<(u32, [f64; 2])> = c.iter().map(|c| (c.0, c.2)).collect();
                 self.part(name, &c, &kept)
             })
+            .collect::<Vec<Part>>();
+        let pieces = (parts.iter())
+            .map(|p| {
+                let piece = if p.name == "trim" {
+                    cloth::Piece::Band
+                } else {
+                    cloth::Piece::Cloth
+                };
+                vec![piece as u8; p.joints.len()]
+            })
             .collect();
         Worn {
             name: self.name.clone(),
             parts,
+            pieces,
             bends,
             span,
             creases,

@@ -202,6 +202,13 @@ pub(crate) fn weld(
                     k
                 }
             };
+            if let Some(&piece) = stream.pieces.get(v) {
+                let piece = Piece::of(piece).unwrap_or_default();
+                rig.pieces.resize(rig.rest.len(), Piece::Cloth);
+                let own = &mut rig.pieces[k as usize];
+                // Where a band is sewn on, the point is the firmer's.
+                *own = (*own).max(piece);
+            }
             side.push(if n.dot(w.normal[k as usize]) < 0.0 {
                 -1.0
             } else {
@@ -228,6 +235,10 @@ pub(crate) fn weld(
         w.point_of.push(of);
         w.side.push(side);
     }
+    if !rig.pieces.is_empty() {
+        rig.pieces.resize(rig.rest.len(), Piece::Cloth);
+    }
+    rig.fabric = first.fabric;
     rig.check().ok()?;
     w.rig = rig;
     let mut palette = Vec::new();

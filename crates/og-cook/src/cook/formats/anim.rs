@@ -1536,6 +1536,7 @@ fn cook_with(
     // Per-vertex data of the cooked primitives, indexed as the model blob
     // indexes them: `primitives` are the model cook's own, in its order.
     let mut skin_streams = Vec::new();
+    let mut pieces: Vec<u8> = Vec::new();
     let mut skin_data: Vec<u8> = Vec::new();
     let mut morphs = Vec::new();
     let mut targets = Vec::new();
@@ -1571,6 +1572,7 @@ fn cook_with(
         // cook_primitive concatenates MSFT_lod vertices before welding. Use
         // exactly that address space for every deformation attribute too.
         let mut skin = Vec::new();
+        let mut piece: Vec<u8> = Vec::new();
         let mut morph: Vec<(Deltas, Option<Deltas>)> = Vec::new();
         let mut span = 0f32;
         let mut base = 0;
@@ -1625,9 +1627,17 @@ fn cook_with(
                     n.extend(dn);
                 }
             }
+            if let Some(a) = prim.get(&gltf::Semantic::Extras("OG_PIECE".into())) {
+                let of =
+                    gltf::accessor::Iter::<f32>::new(a, |b| Some(&src.buffers[b.index()].0[..]));
+                piece.resize(base, 0);
+                piece.extend(of.into_iter().flatten().map(|p| p as u8));
+            }
             base += count;
         }
         if !skin.is_empty() {
+            let of = |&s: &u32| piece.get(s as usize).copied().unwrap_or(0);
+            pieces.extend(sources.iter().map(of));
             let mut packed = Vec::with_capacity(vertex_count * 16);
             for &s in sources {
                 let (jj, ww) = skin[s as usize];
@@ -1838,6 +1848,15 @@ fn cook_with(
             .collect();
         if wear.iter().any(|&w| w != 0) {
             w.raw("wear", wear, 1);
+        }
+        let fabric: Vec<u8> = (meshes.iter())
+            .map(|m| m["extras"]["ogFabric"].as_u64().unwrap_or(0) as u8)
+            .collect();
+        if fabric.iter().any(|&f| f != 0) {
+            w.raw("fabric", fabric, 1);
+        }
+        if pieces.iter().any(|&p| p != 0) {
+            w.raw("pieces", pieces, 1);
         }
         let hang = hanging(meshes, json.as_ref().expect("its meshes"), new_index);
         if !hang.is_empty() {

@@ -14,12 +14,39 @@ input!(Garment {
     /// The side of the square of cloth that one repeat of its material's maps covers. Default 0.1.
     #[schemars(range(min = 0.005, max = 5), extend("x-og-unit" = "m"))]
     tile: Option<f64>,
-    /// How stiff the cloth is: 0 silk, which creases small and often, 0.3 cotton, 0.6 oilcloth, which folds wide and seldom, 1 board, which lies smooth. It lies in folds where the body presses it: at the elbows, the armpits, the waist, the crotch, behind the knees and over the shoes; the looser it is, the deeper, and what fits close has almost none. Default as `thickness` and `hang` tell.
-    #[schemars(range(min = 0, max = 1))]
-    stiffness: Option<f64>,
+    /// What it is made of. It lies in folds where the body presses it, small and many in silk and jersey, wide and few in denim, almost none in leather, and the looser it is the deeper; where it hangs free it swings, weighs and rubs as that fabric does (og.Garment's `fabric`, which can set each number by itself). Its bands are two layers of it. Default cotton, a bottom denim.
+    fabric: Option<Fabric>,
     /// Which folds it has fallen into. Default its wearer's own, so no two people of different build or face share them.
     seed: Option<u32>,
 });
+
+/// A fabric of og.physics.fabric.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase")]
+pub enum Fabric {
+    Cotton,
+    Denim,
+    Jersey,
+    Silk,
+    Leather,
+    Rubber,
+}
+
+impl Fabric {
+    /// Its `FABRIC_*`.
+    pub fn kind(self) -> u32 {
+        use og_core::cloth as c;
+        match self {
+            Fabric::Cotton => c::FABRIC_COTTON,
+            Fabric::Denim => c::FABRIC_DENIM,
+            Fabric::Jersey => c::FABRIC_JERSEY,
+            Fabric::Silk => c::FABRIC_SILK,
+            Fabric::Leather => c::FABRIC_LEATHER,
+            Fabric::Rubber => c::FABRIC_RUBBER,
+        }
+    }
+}
 
 /// Every measure is a share of the wearer, so the same garment fits anyone.
 #[derive(Deserialize, JsonSchema)]
