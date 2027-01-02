@@ -151,6 +151,10 @@ impl Renderer {
         }
         #[cfg(target_arch = "wasm32")]
         self.track_submission();
+        // It fades off the scene once that is whole: part of what it waits for.
+        if covers {
+            self.paint.start_fade();
+        }
         Ok(Some(stats))
     }
 }

@@ -1150,6 +1150,12 @@ impl PaintRenderer {
         }
     }
 
+    /// Start what a group that fades is drawn with, before one does.
+    pub fn start_fade(&self) {
+        og_gpu::deferred::Start::start(&self.layer_pipelines[0]);
+        self.fx.borrow().filters.warm();
+    }
+
     /// Asks for the pipelines of `materials` (the scene's UI materials) it
     /// has not made, in the background: a pack loads its materials before
     /// a page draws through them. A material is drawn over a layer, so the
