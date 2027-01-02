@@ -2,7 +2,7 @@
 // - og.rig: each view's camera controller and projection, and where `rig.move` moves a hero
 // - og.systems.climb: what it climbs, where its hands are, and what it gives back, also when cut short
 // - og.systems.reaction: who flinches, falls and gets up, and what it gives back
-// - og.systems.swim: who floats, crawls and dives, and what it gives back
+// - og.systems.swim: who floats, crawls and dives, on a swell too, and what it gives back
 // - og.nav.gridFromBoxes and og.nav.slideBox
 // - og.abilities.statValue, og.abilities.view and og.abilities.statuses
 // - useRecord, useResource and useRead: the world as a component reads it for each frame drawn
@@ -514,6 +514,58 @@ test("og.systems.swim floats a person with the head out where it cannot stand, t
       } finally { engine.destroy(); }
     };
     expect(play()).toEqual(play());
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 120_000);
+
+test("a swimmer rides a swell with the head at the surface, whichever way it goes", () => {
+  const root = testTempDir("swell-");
+  try {
+    everyday(root, ["walk", "run", "swim"]);
+    const ways = [0, 1, -1], people: { motor: Entity; actor: Entity; way: number; states: Set<string>; depth: number[] }[] = [];
+    const drive = defineSystem("Drive", { reads: [], writes: [og.Transform, og.AnimationGraph, og.Skeleton, og.CharacterController] }, (_q: unknown, time: { scaledDt: number }, w: World) => {
+      for (const { motor, actor, way } of people) {
+        const { heading, velocity } = must(og.anim.travel(w, actor, {
+          heading: og.transform.heading(must(w.get(motor, og.Transform)).quaternion), velocity: { x: way * 1.6, y: 0, z: 0 }, dt: time.scaledDt,
+        }));
+        must(w.set(motor, og.Transform, { quaternion: og.transform.fromHeading(heading) }));
+        must(w.set(motor, og.CharacterController, { move: velocity }));
+      }
+    });
+    const engine = must(createEngine(og.game({ tick: 60, systems: [drive, ...og.systems.swim] }) as unknown as GameToken, { root }));
+    try {
+      const w = engine.world, sea = must(w.spawn({}));
+      must(w.insert(sea, og.Water, { depth: 50 }));
+      must(w.insert(sea, og.Sea, { wind: { x: 1, y: 0 }, swellHeight: 1.5, swellPeriod: 8, swellDirection: { x: 1, y: 0 } }));
+      const { skeleton } = must(og.load.animation(w, "base/woman"));
+      const clip = (id: string) => must(og.anim.libraryClip(w, { id: `base/anim/everyday/${id}`, target: skeleton }));
+      const graph = must(og.anim.graph(w, og.anim.stride({
+        still: clip("walk#still"), start: clip("walk#start"), walk: clip("walk#walk"), run: clip("run#run"),
+        stop: clip("walk#stop"), turnLeft: clip("walk#turnLeft"), turnRight: clip("walk#turnRight"),
+      })));
+      ways.forEach((way, i) => {
+        const motor = must(w.spawn({ position: { x: 0, y: -1.3, z: i * 8 } })), actor = must(w.spawn({ parent: motor }));
+        must(w.insert(motor, og.Collider, { shape: "capsule", radius: 0.27, height: 1.04, offset: { x: 0, y: 0.81, z: 0 } }));
+        must(w.insert(motor, og.CharacterController, { waterSpeed: 0.7 }));
+        must(w.insert(motor, og.Swimmer, { body: actor }));
+        must(w.insert(actor, og.Skeleton, { asset: skeleton }));
+        must(w.insert(actor, og.AnimationGraph, { asset: graph }));
+        people.push({ motor, actor, way, states: new Set(), depth: [] });
+      });
+      const level: number[] = [];
+      for (let i = 0; i < 14 * 60; i++) {
+        must(engine.advance(1));
+        if (i < 4 * 60) continue;
+        for (const p of people) {
+          const { x, y, z } = must(w.get(p.motor, og.Transform)).position, height = must(og.physics.waterHeight(w, sea, x, z)), { state, under } = must(w.get(p.motor, og.Swimmer));
+          p.states.add(under ? `${state} under` : state);
+          p.depth.push(height - y);
+          level.push(height);
+        }
+      }
+      expect(Math.max(...level) - Math.min(...level), "the swell lifts them").toBeGreaterThan(0.8);
+      expect(people.map(p => [...p.states])).toEqual([["tread"], ["swim"], ["swim"]]);
+      for (const p of people) expect(Math.max(...p.depth) - Math.min(...p.depth), `going ${p.way}`).toBeLessThan(0.45);
+    } finally { engine.destroy(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 120_000);
 
