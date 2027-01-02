@@ -8,7 +8,7 @@
 // GameDesc.systems instead of og.systems.climb.
 
 import { NAV_ON_LINK } from "../generated/consts.ts";
-import type { Climber, ClipInfo, Entity, Ladder, Quaternion, RaycastHit, Transform, Vector3, World } from "@origingame/engine";
+import type { Climber, Climbing, ClipInfo, Entity, Ladder, Quaternion, RaycastHit, Transform, Vector3, World } from "@origingame/engine";
 import { og } from "../index.ts";
 import { atan2, math, quat, vec3 } from "../math.ts";
 import { defineSystem, BUILTINS, type SystemToken, type Token } from "../runtime.ts";
@@ -275,7 +275,7 @@ function nearLadder(world: World, c: Climber, at: Vector3, facing: number, to: V
   return best;
 }
 
-function begin(world: World, e: Entity, c: Climber, p: Person): boolean {
+function begin(world: World, e: Entity, c: Climber, g: Climbing, p: Person): boolean {
   const agent = maybe(world.get(e, og.NavAgent));
   const link = agent !== null && agent.status === NAV_ON_LINK && agent.activeLinkKind <= 1;
   if (!c.climb && !link) return false;
@@ -311,14 +311,14 @@ function begin(world: World, e: Entity, c: Climber, p: Person): boolean {
   // A move begun while the last one still fades out finds the body its own again already.
   must(world.set(e, og.Climber, {
     ...fields, since: 0, release: false, off: vec3.sub(at, first), turned: wrap(og.transform.heading(pose.quaternion) - started.heading),
-    collides: collider?.mask ?? 0, gravity: controller?.gravityScale ?? 1, footLock: controller?.footLock ?? true,
+  }));
+  // An agent that does not drive leaves its link at once.
+  const held = g.held || (link && !agent.drive);
+  must(world.set(e, og.Climbing, {
+    taken: true, collides: collider?.mask ?? 0, gravity: controller?.gravityScale ?? 1, footLock: controller?.footLock ?? true, held,
   }));
   if (collider) must(world.set(e, og.Collider, { mask: 0 }));
-  // An agent that does not drive leaves its link at once.
-  if (link && !agent.drive) {
-    must(world.set(e, og.NavAgent, { drive: true }));
-    must(world.set(e, og.Climber, { held: true }));
-  }
+  if (link && !agent.drive) must(world.set(e, og.NavAgent, { drive: true }));
   return true;
 }
 
@@ -332,44 +332,81 @@ function onWay(world: World, c: Climber, p: Person): Vector3 {
   return ahead(c.foot, c.heading, 0, Math.max(0, climbed(r, c.rungs)), -STAND * p.k);
 }
 
-/** Gives the body back to the game, carried on at `velocity`. */
-function finish(world: World, e: Entity, c: Climber, velocity: Vector3): void {
-  if (world.has(e, og.Collider)) must(world.set(e, og.Collider, { mask: c.collides }));
+/** Gives the body back to the game, carried on at `velocity`. An agent's crossing is over, or given up if the move was cut short. */
+function giveBack(world: World, e: Entity, g: Climbing, velocity: Vector3, cut: boolean): void {
+  if (world.has(e, og.Collider)) must(world.set(e, og.Collider, { mask: g.collides }));
   if (world.has(e, og.CharacterController))
-    must(world.set(e, og.CharacterController, { move: velocity, gravityScale: c.gravity, footLock: c.footLock }));
-  must(world.set(e, og.Climber, { move: "none", ladder: NONE, release: false }));
+    must(world.set(e, og.CharacterController, { move: velocity, gravityScale: g.gravity, footLock: g.footLock }));
+  must(world.set(e, og.Climbing, { taken: false }));
   const agent = maybe(world.get(e, og.NavAgent));
-  if (agent && agent.status === NAV_ON_LINK) og.nav.finishLink(world, e);
+  if (agent && agent.status === NAV_ON_LINK) (cut ? og.nav.cancelLink : og.nav.finishLink)(world, e);
 }
 
-function step(world: World, e: Entity, dt: number): void {
+function finish(world: World, e: Entity, g: Climbing, velocity: Vector3): void {
+  giveBack(world, e, g, velocity, false);
+  must(world.set(e, og.Climber, { move: "none", ladder: NONE, release: false }));
+}
+
+/** Ends a move half way: the body falls from where it is, clear of the wall it was passing. */
+function letGo(world: World, e: Entity, c: Climber, g: Climbing): void {
+  const t = must(world.get(e, og.Transform)), d = vec3.sub(t.position, c.foot), on = ahead(ZERO, c.heading, 0, 0, 1);
+  const r = (maybe(world.get(e, og.Collider))?.radius ?? 0.3) + 0.02, z = vec3.dot(d, on);
+  if (c.move !== "ladder" && d.y < c.height - 0.02 && z > -r) {
+    const beyond = c.move === "vault" && z > c.depth / 2, to = beyond ? Math.max(z, c.depth + r) : -r;
+    must(world.set(e, og.Transform, { position: vec3.add(t.position, vec3.scale(on, to - z)) }));
+  }
+  giveBack(world, e, g, ZERO, true);
+  must(world.set(e, og.Climber, { move: "none", ladder: NONE, release: false }));
+}
+
+/** The og.Climber is gone: the body is the game's again, and what the move still shows fades out. */
+function leave(world: World, e: Entity, dt: number): void {
+  const g = must(world.get(e, og.Climbing));
+  if (g.taken) giveBack(world, e, g, ZERO, true);
+  if (g.held && world.has(e, og.NavAgent)) must(world.set(e, og.NavAgent, { drive: false }));
+  for (const limb of LIMBS) hold(world, g[limb], null, dt);
+  const player = maybe(world.get(g.body, og.AnimationPlayer)), graph = world.has(g.body, og.AnimationGraph);
+  const ours = player !== null && player.speed === 0, weight = ours && graph ? Math.max(0, player.weight - dt / LEAVE) : 0;
+  if (weight > 0) must(world.set(g.body, og.AnimationPlayer, { weight }));
+  else if (ours) must(world.set(g.body, og.AnimationPlayer, { speed: 1, loop: true, weight: graph ? 0 : 1 }));
+  if (weight > 0 || LIMBS.some(l => (maybe(world.get(g[l], og.IkChain))?.weight ?? 0) > 0)) {
+    must(world.set(e, og.Climbing, { held: false }));
+    return;
+  }
+  for (const limb of LIMBS) if (world.has(g[limb], og.IkChain)) must(world.despawn(g[limb]));
+  must(world.remove(e, og.Climbing));
+}
+
+function step(world: World, e: Entity, dt: number, tick: number): void {
   let c = must(world.get(e, og.Climber));
   const body = c.body || e;
   if (!world.has(body, og.Skeleton)) return;
   const p = person(world, body);
-  if (!c.rightHand) {
+  let g = maybe(world.get(e, og.Climbing));
+  if (!g) {
     const chains = Object.fromEntries(LIMBS.map(limb => {
       const chain = must(world.spawn({ parent: e }));
       must(world.insert(chain, og.IkChain, { skeleton: body, bone: limb, solver: "twoBone", space: "world", weight: 0 }));
       return [limb, chain];
     }));
-    must(world.set(e, og.Climber, chains));
+    must(world.insert(e, og.Climbing, { body, ...chains }));
     if (!world.has(body, og.AnimationPlayer)) must(world.insert(body, og.AnimationPlayer, { weight: world.has(body, og.AnimationGraph) ? 0 : 1, fade: FADE }));
     // What is made now is there from the next tick on.
     return;
   }
-  if (c.move === "none" && c.held) {
+  if (c.move === "none" && g.held) {
     // og.nav has ended the crossing: the game steers again.
     if (world.has(e, og.NavAgent)) must(world.set(e, og.NavAgent, { drive: false }));
-    must(world.set(e, og.Climber, { held: false }));
-    c = must(world.get(e, og.Climber));
+    must(world.set(e, og.Climbing, { held: false }));
+    g = { ...g, held: false };
   }
-  if (c.move === "none" && !begin(world, e, c, p)) {
-    if (c.since > 0) fadeOut(world, e, body, c, dt);
+  const struck = maybe(world.get(e, og.Health))?.dead === true || tick < (maybe(world.get(e, og.Hurt))?.staggeredUntil ?? 0);
+  if (c.move === "none" && (struck || !begin(world, e, c, g, p))) {
+    if (c.since > 0) fadeOut(world, e, body, c, g, dt);
     return;
   }
   c = must(world.get(e, og.Climber));
-  if (c.release || (c.ladder && !world.has(c.ladder, og.Ladder))) return finish(world, e, c, ZERO);
+  if (struck || c.release || (c.ladder && !world.has(c.ladder, og.Ladder))) return letGo(world, e, c, g);
 
   // Time, or the height climbed, moves on.
   const since = c.since + dt;
@@ -418,7 +455,7 @@ function step(world: World, e: Entity, dt: number): void {
   must(world.set(e, og.Climber, { ...changed, time, rungs: turns, since: changed.since === 0 ? 0 : since, off, turned }));
   must(world.set(e, og.Transform, { position: at, quaternion: og.transform.fromHeading(now.heading + turned * left) }));
   if (world.has(e, og.CharacterController))
-    must(world.set(e, og.CharacterController, { move: ZERO, addVelocity: ZERO, jump: false, gravityScale: 0, footLock: c.footLock && onGround(now, p) }));
+    must(world.set(e, og.CharacterController, { move: ZERO, addVelocity: ZERO, jump: false, gravityScale: 0, footLock: must(world.get(e, og.Climbing)).footLock && onGround(now, p) }));
   const player = must(world.get(body, og.AnimationPlayer));
   must(world.set(body, og.AnimationPlayer, {
     clip: p.clips[clip]!.clip, time, speed: 0, loop: clip === LADDER, fade: player.weight > 0 ? FADE : 0, weight: Math.min(1, player.weight + dt / FADE),
@@ -426,14 +463,14 @@ function step(world: World, e: Entity, dt: number): void {
   reachOut(world, e, now, p, dt);
   if (over) {
     const d = vec3.scale(vec3.sub(onWay(world, now, p), before), dt > 0 ? 1 / dt : 0);
-    finish(world, e, now, c.move === "vault" ? { x: d.x, y: 0, z: d.z } : ZERO);
+    finish(world, e, must(world.get(e, og.Climbing)), c.move === "vault" ? { x: d.x, y: 0, z: d.z } : ZERO);
   }
 }
 
 /** Sends each hand and foot to what the move has it hold. */
 function reachOut(world: World, e: Entity, c: Climber, p: Person, dt: number): void {
   const { k, ankle } = p;
-  const chains = must(world.get(e, og.Climber));
+  const chains = must(world.get(e, og.Climbing));
   if (c.move === "ladder") {
     const r = rungs(must(world.get(c.ladder, og.Ladder)), k);
     for (const limb of LIMBS) {
@@ -483,8 +520,8 @@ function reachOut(world: World, e: Entity, c: Climber, p: Person, dt: number): v
 }
 
 /** After a move the clip plays out under the walk coming back. */
-function fadeOut(world: World, e: Entity, body: Entity, c: Climber, dt: number): void {
-  for (const limb of LIMBS) hold(world, c[limb], null, dt);
+function fadeOut(world: World, e: Entity, body: Entity, c: Climber, g: Climbing, dt: number): void {
+  for (const limb of LIMBS) hold(world, g[limb], null, dt);
   const player = maybe(world.get(body, og.AnimationPlayer));
   const clip = person(world, body).clips[c.clip]!;
   const ours = player !== null && player.clip === clip.clip && player.speed === 0;
@@ -493,19 +530,20 @@ function fadeOut(world: World, e: Entity, body: Entity, c: Climber, dt: number):
   const done = !ours || !graph || weight === 0;
   const time = Math.min(clip.duration, c.time + dt * Math.max(0, c.move === "none" && c.clip !== LADDER ? c.rate : 0));
   if (ours) must(world.set(body, og.AnimationPlayer, done ? { time, speed: 1, loop: true, weight: graph ? 0 : 1 } : { time, weight }));
-  must(world.set(e, og.Climber, { time, since: done && LIMBS.every(l => maybe(world.get(c[l], og.IkChain))?.weight === 0) ? 0 : c.since }));
+  must(world.set(e, og.Climber, { time, since: done && LIMBS.every(l => maybe(world.get(g[l], og.IkChain))?.weight === 0) ? 0 : c.since }));
 }
 
 /** og.climb: each og.Climber in entity order (unbounded). */
 export const climbStep = defineSystem(
   "og.climb",
   {
-    reads: [T.Skeleton!, T.Ladder!, T.AnimationGraph!],
-    writes: [T.Climber!, T.Transform!, T.Collider!, T.CharacterController!, T.AnimationPlayer!, T.IkChain!, T.NavAgent!, T.Parent!],
+    reads: [T.Skeleton!, T.Ladder!, T.AnimationGraph!, T.Health!, T.Hurt!],
+    writes: [T.Climber!, T.Climbing!, T.Transform!, T.Collider!, T.CharacterController!, T.AnimationPlayer!, T.IkChain!, T.NavAgent!, T.Parent!],
   },
-  (_q: unknown, time: { scaledDt: number }, world: World) => {
+  (_q: unknown, time: { tick: number; scaledDt: number }, world: World) => {
     if (!(time.scaledDt > 0)) return;
-    for (const e of must(og.play.entitiesWith(world, "og.Climber"))) step(world, e, time.scaledDt);
+    for (const e of must(og.play.entitiesWith(world, "og.Climber"))) step(world, e, time.scaledDt, time.tick);
+    for (const e of must(og.play.entitiesWith(world, "og.Climbing"))) if (!world.has(e, og.Climber)) leave(world, e, time.scaledDt);
   },
 );
 

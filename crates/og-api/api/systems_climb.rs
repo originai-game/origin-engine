@@ -104,7 +104,7 @@ pub struct Climber {
     #[og::min(-1)]
     #[og::max(1)]
     pub along: f32,
-    /// Let go of a ladder: it falls.
+    /// Let go of what it is on: it falls. A blow that staggers it (og.Hurt.staggeredUntil) and its death (og.Health.dead) make it let go too, and it takes nothing until the stagger ends.
     pub release: bool,
     /// The entity with the og.Skeleton, a child of this one; 0 is this one.
     pub body: Entity,
@@ -214,32 +214,44 @@ pub struct Climber {
     #[og::unit(rad)]
     #[og::readonly]
     pub turned: f32,
-    /// Written: the og.IkChain entities of its hands and feet.
+}
+
+/// Written by og.systems.climb beside an og.Climber: the limbs it reaches with, and what a move has taken from the body until it is over. Whatever ends a move gives it back, and so does removing the og.Climber half way.
+#[og::component]
+pub struct Climbing {
+    /// The entity whose og.Skeleton it moves.
+    #[og::weak]
+    #[og::readonly]
+    pub body: Entity,
+    /// The og.IkChain entity of its right hand.
     #[og::weak]
     #[og::readonly]
     pub rightHand: Entity,
-    /// Written: see rightHand.
+    /// See rightHand.
     #[og::weak]
     #[og::readonly]
     pub leftHand: Entity,
-    /// Written: see rightHand.
+    /// See rightHand.
     #[og::weak]
     #[og::readonly]
     pub rightFoot: Entity,
-    /// Written: see rightHand.
+    /// See rightHand.
     #[og::weak]
     #[og::readonly]
     pub leftFoot: Entity,
-    /// Written: its og.Collider.mask from before, given back at the end: on the way it passes through what it climbs, and is still hit.
+    /// A move has the body: what follows is what it was before.
+    #[og::readonly]
+    pub taken: bool,
+    /// Its og.Collider.mask: on the way it passes through what it climbs, and is still hit.
     #[og::readonly]
     pub collides: u32,
-    /// Written: its og.CharacterController.gravityScale from before.
+    /// Its og.CharacterController.gravityScale.
     #[og::readonly]
     pub gravity: f32,
-    /// Written: its og.CharacterController.footLock from before.
+    /// Its og.CharacterController.footLock.
     #[og::readonly]
     pub footLock: bool,
-    /// Written: it holds an og.NavAgent with `drive` false on its link: `drive` is true until the move is over.
+    /// It holds an og.NavAgent with `drive` false on its link: `drive` is true until the move is over.
     #[og::readonly]
     pub held: bool,
 }

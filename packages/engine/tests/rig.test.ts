@@ -1,6 +1,6 @@
 // Contracts of the mechanisms a game takes from the engine instead of copying:
 // - og.rig: each view's camera controller and projection, and where `rig.move` moves a hero
-// - og.systems.climb: what it climbs, where its hands are, and what it gives back
+// - og.systems.climb: what it climbs, where its hands are, and what it gives back, also when cut short
 // - og.nav.gridFromBoxes and og.nav.slideBox
 // - og.abilities.statValue, og.abilities.view and og.abilities.statuses
 // - useRecord, useResource and useRead: the world as a component reads it for each frame drawn
@@ -298,6 +298,57 @@ test("og.systems.climb takes a player over a wall and onto a ledge and an agent 
       } finally { engine.destroy(); }
     };
     expect(play()).toEqual(play());
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 120_000);
+
+test("a climb cut short by a blow, a death or the loss of its og.Climber gives the body back where it is", () => {
+  const root = testTempDir("climb-cut-");
+  try {
+    everyday(root, ["climb"]);
+    const engine = must(createEngine(og.game({ tick: 60, systems: [...og.systems.combat, ...og.systems.climb] }) as unknown as GameToken, { root }));
+    try {
+      const w = engine.world;
+      const ground = must(w.spawn({ position: { x: 0, y: -0.25, z: 0 } }));
+      must(w.insert(ground, og.Collider, { shape: "box", size: { x: 100, y: 0.5, z: 100 } }));
+      const { skeleton } = must(og.load.animation(w, "base/woman"));
+      const cuts = {
+        hit: (e: Entity) => must(og.combat.damage(w, { target: e, amount: 1 })),
+        killed: (e: Entity) => must(og.combat.damage(w, { target: e, amount: 1000 })),
+        removed: (e: Entity) => must(w.remove(e, og.Climber)),
+      };
+      // Each cut on the way up a wall, over the wall's edge, and on a ladder.
+      const people = Object.keys(cuts).flatMap((cut, i) => [0.5, 0.95, 2].map((after, j) => {
+        const x = (i * 3 + j) * 4, high = j < 2 ? 1.4 : 3;
+        const wall = must(w.spawn({ position: { x, y: high / 2, z: 4 } }));
+        must(w.insert(wall, og.Collider, { shape: "box", size: { x: 2, y: high, z: 4 } }));
+        if (j === 2) must(w.insert(must(w.spawn({ position: { x, y: 0, z: 1.94 }, quaternion: og.transform.fromHeading(Math.PI) })), og.Ladder, { height: high }));
+        const motor = must(w.spawn({ position: { x, y: 0, z: 1.2 } })), actor = must(w.spawn({ parent: motor }));
+        must(w.insert(motor, og.Collider, { shape: "capsule", radius: 0.27, height: 1.04, offset: { x: 0, y: 0.81, z: 0 } }));
+        must(w.insert(motor, og.CharacterController, {}));
+        must(w.insert(motor, og.Health, { value: 100, max: 100 }));
+        must(w.insert(motor, og.Hurt, { staggerTicks: 20 }));
+        must(w.insert(motor, og.Climber, { body: actor, climb: true, along: 1 }));
+        must(w.insert(actor, og.Skeleton, { asset: skeleton }));
+        // Over the edge it stays on top; else it falls to the ground.
+        return { name: `${cut} ${after} s`, cut: cut as keyof typeof cuts, after, motor, actor, y: j === 1 ? high : 0 };
+      }));
+      for (let i = 0; i < 150; i++) {
+        for (const p of people) if (i === Math.round(p.after * 60)) {
+          expect(must(w.get(p.motor, og.Climber)).move, p.name).not.toBe("none");
+          must(w.set(p.motor, og.Climber, { climb: false }));
+          cuts[p.cut](p.motor);
+        }
+        must(engine.advance(1));
+      }
+      must(engine.advance(60));
+      for (const { name, motor, actor, y } of people) {
+        expect(must(w.get(motor, og.Transform)).position.y, name).toBeCloseTo(y, 1);
+        expect(must(w.get(motor, og.Collider)).mask, name).not.toBe(0);
+        expect(must(w.get(motor, og.CharacterController)), name).toMatchObject({ gravityScale: 1, footLock: true, grounded: true });
+        expect(must(w.get(actor, og.AnimationPlayer)).speed, name).toBe(1);
+      }
+      for (const chain of must(og.play.entitiesWith(w, "og.IkChain"))) expect(must(w.get(chain, og.IkChain)).weight).toBe(0);
+    } finally { engine.destroy(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 120_000);
 
