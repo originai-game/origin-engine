@@ -152,6 +152,27 @@ impl<'a> Layer<'a> {
     /// Lifts `cloth` out of what is under it, both as shape `k` and the bones
     /// of its pose have them.
     pub fn clear(&self, k: usize, pose: &[(DQuat, DVec3)], cloth: &mut [DVec3]) {
+        if self.under.is_empty() {
+            return;
+        }
+        // Each joint's shape is added independently. Smoothing can carry a
+        // trace of one arm's turn to the other sleeve. Don't let each layer
+        // turn that trace into another full clearance there.
+        let suit = self.body.suit;
+        let turns = |i: usize| {
+            suit.joints[i]
+                .iter()
+                .zip(suit.weights[i])
+                .any(|(&j, w)| w > 0.0 && pose[usize::from(j)].0 != DQuat::IDENTITY)
+        };
+        let mut moving = Vec::new();
+        for (i, near) in &self.over {
+            if turns(*i) || self.body.near[*i].iter().any(|&j| turns(j as usize)) {
+                moving.push((*i, near));
+            } else {
+                cloth[*i] = self.rest[*i];
+            }
+        }
         let under = self.posed(k, pose);
         // At rest it was laid clear.
         let still = |&u: &usize| under[u].distance_squared(self.body.over[u]) < 1e-12;
@@ -159,6 +180,21 @@ impl<'a> Layer<'a> {
             return;
         }
         let out = vertex_normals(&under, self.faces.as_flattened());
+        // A sleeve is open along the ray used to test the trunk. Both
+        // sleeves turn together, so measure the gap at the same point on
+        // the inner sleeve instead of lifting across an open cuff.
+        let arm = ["leftLowerArm", "rightLowerArm"]
+            .iter()
+            .any(|b| pose[usize::from(self.body.bone(b))].0 != DQuat::IDENTITY);
+        if arm {
+            for (i, _) in moving {
+                if self.body.clad[i].is_some() && !self.edge[i] {
+                    let gap = (cloth[i] - under[i]).dot(out[i]);
+                    cloth[i] += out[i] * (GAP - gap).max(0.0);
+                }
+            }
+            return;
+        }
         // Where a bend folds the cloth into itself, what the fold swallows is
         // no outside to lie on.
         let volume = Volume::new(&under, &self.faces);
@@ -166,7 +202,11 @@ impl<'a> Layer<'a> {
         for &u in &self.under {
             shows[u] = !self.edge[u] && !volume.holds(under[u] + out[u] * 0.001);
         }
-        if let Some(drape) = &self.drape {
+        if let Some(drape) = &self.drape
+            && ["leftUpperLeg", "rightUpperLeg"]
+                .iter()
+                .any(|b| pose[usize::from(self.body.bone(b))].0 != DQuat::IDENTITY)
+        {
             let more: Vec<f64> = (0..under.len())
                 .map(|i| under[i].distance(self.body.over[i]) * CLEAR)
                 .collect();
@@ -221,17 +261,17 @@ impl<'a> Layer<'a> {
         };
         let mut push = vec![DVec3::ZERO; cloth.len()];
         for _ in 0..SPREAD {
-            let next = self.over.iter().map(|(i, near)| {
+            let next = moving.iter().map(|(i, near)| {
                 let even = (push[*i] + self.body.mean(&push, *i)) * 0.5;
                 even + lift(near, cloth[*i] + even)
             });
             let next: Vec<DVec3> = next.collect();
-            for ((i, _), p) in self.over.iter().zip(next) {
+            for ((i, _), p) in moving.iter().zip(next) {
                 push[*i] = p;
             }
         }
-        for (i, _) in &self.over {
-            cloth[*i] += push[*i];
+        for (i, _) in moving {
+            cloth[i] += push[i];
         }
     }
 }

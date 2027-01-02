@@ -496,3 +496,49 @@ fn offsets(bin: &mut Bin, v: &[[f32; 3]]) -> usize {
         }),
     )
 }
+
+#[test]
+fn left_limbs_do_not_lift_the_right_sleeve_of_a_layered_top() {
+    let top = |name: &str, sleeve: f64, chest: f64| {
+        serde_json::json!({
+            "name": name, "input": {"kind":"top", "desc": {
+                "sleeve": sleeve, "chest": chest, "cuffBand": 0.035
+            }}
+        })
+    };
+    let desc = serde_json::from_value(serde_json::json!({
+        "height": 1.79, "wear": [top("shirt", 0.97, 0.09),
+            top("jacket", 0.38, 0.17), top("vest", 0.14, 0.25)]
+    }))
+    .unwrap();
+    let person = grow("guard", &desc).unwrap();
+    for layer in &person.worn[1..] {
+        for name in ["cloth", "trim"] {
+            let part = layer.parts.iter().find(|p| p.name == name).unwrap();
+            let mut left = 0f32;
+            let mut right = 0f32;
+            for (i, p) in part.mesh.positions.iter().enumerate() {
+                if p[0] >= -0.12 || p[1] <= 1.28 {
+                    continue;
+                }
+                for bend in &layer.bends {
+                    let bone = &person.bones[bend.bone].name;
+                    let count = match &bend.samples {
+                        Samples::Angles { at, .. } => at.len(),
+                        Samples::Directions { at, .. } => at.len(),
+                    };
+                    for shape in &part.expressions[bend.first..bend.first + count] {
+                        let distance = glam::Vec3::from_array(shape.positions[i]).length();
+                        if bone.starts_with("left") {
+                            left = left.max(distance);
+                        } else if bone == "rightUpperArm" {
+                            right = right.max(distance);
+                        }
+                    }
+                }
+            }
+            assert_eq!(left, 0.0, "{} {name} moved with the other side", layer.name);
+            assert!(right > 0.001, "{} {name} follows the right arm", layer.name);
+        }
+    }
+}
