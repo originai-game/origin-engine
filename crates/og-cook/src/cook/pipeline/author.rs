@@ -633,7 +633,7 @@ pub(crate) fn sources(
                 source.strings = Some(strings::declaration(source.input()?)?);
                 Ok(BTreeMap::new())
             }
-            "effect-texture" => effect_texture::derived(content.data()),
+            "effect-texture" => effect_texture::derived(source.input()?),
             "surface" => Ok(surface::derived()),
             "sound" => audio::derived(content.data()),
             "texture-array" => texture_array::derived(content.data()),
@@ -819,6 +819,15 @@ pub(crate) fn sources(
                 let own = district_outputs.entry(id).or_default();
                 own.extend(maps);
                 own.insert(suffix.to_owned(), "texture".into());
+            }
+            if source.kind == &effect_texture::TEXTURE {
+                let sheets = source.input().and_then(effect_texture::derived);
+                let sheets = sheets.map_err(|e| CookError(format!("{}: {e}", source.rel)))?;
+                (district_outputs.entry(id).or_default()).extend(
+                    sheets
+                        .into_iter()
+                        .map(|(s, kind)| (format!("{suffix}#{s}"), kind)),
+                );
             }
             // A place's spots: a mistake in them is its declaration's.
             if source.kind == &table::TABLE {

@@ -101,15 +101,17 @@ fn panes_name_the_rooms_behind_them(
 fn a_place_is_whole_from_its_use_alone() {
     let root = crate::temp::TempDir::new("places");
     crate::init_project(&root);
-    for (use_, goals) in [
+    for (use_, fires, goals) in [
         (
             "tavern",
+            true,
             &["counter-1", "stool-1", "hearth-1", "stove-1", "bed-5"][..],
         ),
-        ("house", &["chair-1", "hearth-1", "stove-1", "bed-1"]),
-        ("shop", &["counter-1"]),
+        ("house", false, &["chair-1", "hearth-1", "stove-1", "bed-1"]),
+        ("shop", true, &["counter-1"]),
     ] {
-        cook(&root, &format!("{{use:'{use_}',seed:3}}")).unwrap_or_else(|e| panic!("{use_}: {e}"));
+        cook(&root, &format!("{{use:'{use_}',seed:3,fires:{fires}}}"))
+            .unwrap_or_else(|e| panic!("{use_}: {e}"));
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
         let scene = bundle.load_scene("base/inn").unwrap();
         for thing in goals {
@@ -118,6 +120,20 @@ fn a_place_is_whole_from_its_use_alone() {
                 scene.entities.iter().any(|e| e.name == name),
                 "{use_}: {name}"
             );
+        }
+        // A hearth's fire is an effect that plays from the start or waits to
+        // be lit, with no light beside it.
+        let named = |n: &str| scene.entities.iter().position(|e| e.name == n);
+        assert!(named("base/inn/hearth-1/light-0").is_none(), "{use_}");
+        if let Some(fire) = named("base/inn/hearth-1/fire") {
+            let vfx = scene.components.iter().find(|c| c.name == "og.Vfx");
+            let vfx = vfx.unwrap();
+            let start = vfx.schema.field_index("startTick").unwrap();
+            let start = og_core::Layout::of(&vfx.schema).range(start);
+            let start = u32::from_le_bytes(vfx.get(fire).unwrap()[start].try_into().unwrap());
+            assert_eq!(start, if fires { 0 } else { u32::MAX }, "{use_}");
+        } else {
+            assert_eq!(use_, "shop", "its hearth has no fire");
         }
         let bytes = bundle.read("base/inn#nav").unwrap();
         let (meta, tiles) = bundle.navmesh("base/inn#nav", &bytes).unwrap();

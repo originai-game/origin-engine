@@ -1,6 +1,7 @@
 //! The effects, asserted on frames: particles (determinism of a 600-tick
 //! run on both paths).
 
+use og_render::particles::ParticlePath;
 use og_render::{
     FrameStats, ParticleSimulation, RenderDesc, RenderScene, RenderTarget, Renderer, RgbaImage,
 };
@@ -85,6 +86,30 @@ fn particles_are_deterministic(path: ParticleSimulation) {
     let (a, sa) = capture(&mut particles_scene(), 181, stepped);
     let (b, _) = capture(&mut particles_scene(), 181, stepped);
     let (c, _) = capture(&mut particles_scene(), 1, |s, _| tick_all(s, 180));
+    // Looking away over ticks 100 to 169: what nothing sees stands still.
+    let mut scene = particles_scene();
+    let (at, home) = (scene.frame.camera.position, scene.frame.camera.target);
+    let mut renderer = Renderer::new_blocking(&desc).expect("renderer");
+    for f in 0..181 {
+        tick_all(&mut scene, f);
+        let away = (100..170).contains(&f);
+        scene.frame.camera.target = if away { at * 2.0 - home } else { home };
+        (renderer.render(&scene, &RenderTarget::Offscreen)).expect("render");
+        if f == 169 && renderer.info().caps.contains(og_render::Caps::COMPUTE) {
+            let counts = renderer.particle_counts();
+            let still = (counts.iter())
+                .filter(|c| c.path == ParticlePath::Gpu && c.draws == Some(0))
+                .count();
+            assert!(still >= 2 || path == ParticleSimulation::Cpu, "{counts:?}");
+        }
+    }
+    (renderer.render_capture(&scene, &RenderTarget::Offscreen)).expect("render capture");
+    let d = renderer.read_offscreen().expect("capture");
+    drop(renderer);
+    assert_eq!(
+        a.pixels, d.pixels,
+        "looking away and back differs from looking on ({path:?})"
+    );
     save("og-effects", &format!("particles-180-{path:?}"), &a);
     assert!(sa.particle_systems >= 6, "{} systems", sa.particle_systems);
     let lit = a
@@ -119,7 +144,6 @@ fn a_600_tick_cpu_particle_run_is_deterministic() {
 fn a_particle_enters_a_vortex_then_coasts_when_it_stops() {
     use glam::{Mat4, Vec3, Vec4};
     use og_env::air::{Air, Motor, MotorKind};
-    use og_render::particles::ParticlePath;
     use og_render::{
         Burst, EmitterShape, ParticleEmitter, ParticleRender, ParticleSystem, SimulationSpace,
     };

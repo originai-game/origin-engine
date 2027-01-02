@@ -286,6 +286,7 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
             intensity,
             distance,
             exposure_weight,
+            cast_shadow: _,
         } => {
             if !distance.is_finite() || *distance < 0.0 {
                 Some("a negative distance: write 0 or more metres")

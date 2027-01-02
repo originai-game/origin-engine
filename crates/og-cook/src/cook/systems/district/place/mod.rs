@@ -80,6 +80,8 @@ pub(super) struct Output {
     pub scenes: Vec<(String, SceneInput)>,
     pub streets: terrain::Lines,
     pub models: Vec<(String, Vec<u8>)>,
+    /// Whether a fire burns in it, or can ([`fire`]).
+    pub fires: bool,
     pub warnings: Vec<String>,
     /// Its props' models, as `file.model` takes them.
     pub props: Vec<(String, Value)>,
@@ -91,6 +93,24 @@ pub(super) struct Output {
     /// `#instances`: what grows there.
     pub instances: Option<og_render_data::instances::InstanceSet>,
 }
+
+/// Whether its hearths and stoves burn.
+fn lit(d: &PlaceInput) -> bool {
+    d.fires.unwrap_or(true)
+}
+
+/// A hearth's fire (`#fire`) and the texture of its flames (`#flames`), as
+/// `file.vfx` and `file.effect-texture` take them: the camp fire of `og api
+/// show file:vfx`, its smoke gone up the flue, its light kept in by the walls.
+/// At a scale of 1 it is some [`FIRE`] metres wide and high.
+pub(super) fn fire(rel: &str) -> Result<[Value; 2], String> {
+    let text =
+        include_str!("fire.json").replace("base/textures/campfire#", &format!("{rel}#flames#"));
+    let mut all: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    Ok(["fire", "flames"].map(|k| all[k].take()))
+}
+
+const FIRE: [f64; 2] = [1.0, 1.7];
 
 /// The surfaces of a place that names no library.
 pub(super) fn materials(form: Form) -> Result<Vec<Material>, String> {
@@ -573,6 +593,10 @@ struct Stand<'a> {
     materials: &'a [Material],
     raiser: Raiser<'a>,
     props: BTreeMap<String, Value>,
+    /// Whether its fires burn.
+    lit: bool,
+    /// Whether it has any.
+    fires: bool,
 }
 
 impl<'a> Stand<'a> {
@@ -583,6 +607,8 @@ impl<'a> Stand<'a> {
             materials,
             raiser: Raiser::new(materials, rel),
             props: BTreeMap::new(),
+            lit: lit(d),
+            fires: false,
         }
     }
 
@@ -684,7 +710,17 @@ impl<'a> Stand<'a> {
     /// is in a body's way, and what opens as og.Door children.
     fn thing(&mut self, name: &str, thing: &Thing, position: DVec3, yaw: f64) -> Value {
         let own = self.own.get(thing.name).map(|m| m.id.as_str());
-        entity_of(self.rel, name, thing, position, yaw, own, &mut self.props)
+        self.fires |= thing.fire().is_some();
+        let lit = self.lit;
+        entity_of(
+            self.rel,
+            name,
+            thing,
+            position,
+            yaw,
+            (own, lit),
+            &mut self.props,
+        )
     }
 
     /// The place, its spots `rows` and what one must be able to walk to.
@@ -700,6 +736,7 @@ impl<'a> Stand<'a> {
             streets: Vec::new(),
             warnings,
             models: self.raiser.models,
+            fires: self.fires,
             props: self.props.into_iter().collect(),
             nav: json!({
                 "scene": {"$ogRef": self.rel}, "agents": [{"radius": RADIUS, "climb": CLIMB}],
@@ -767,7 +804,7 @@ pub(super) fn build(
     };
     let mut w = uses::wanted(&one, d.size.unwrap_or(usual), [YARD; 2], Look::default());
     let seed = d.seed.unwrap_or(0);
-    let kit = Kit::new(w.make, seed, w.density, "")?;
+    let kit = Kit::new(w.make, seed, w.density, lit(d), "")?;
     let house = format!("{rel}/building");
     let ((desc, made, spots), warning) =
         settle_down(&mut w, &kit, seed, &house, d.storeys.is_some(), None, form)?;
@@ -780,14 +817,15 @@ pub(super) fn build(
 }
 
 /// [`Stand::thing`]: `own` is the author's model in its place; the models it
-/// wants of its own go into `props`.
+/// wants of its own go into `props`. Its fire is its child `fire`, which waits
+/// to be lit unless `lit`.
 fn entity_of(
     rel: &str,
     name: &str,
     thing: &Thing,
     position: DVec3,
     yaw: f64,
-    own: Option<&str>,
+    (own, lit): (Option<&str>, bool),
     props: &mut BTreeMap<String, Value>,
 ) -> Value {
     let made = &thing.made;
@@ -811,13 +849,29 @@ fn entity_of(
             "components": {"og.Transform": {}, "og.Collider": collider(c, DVec3::ZERO, DQuat::IDENTITY)},
         }));
     }
+    let fire = thing.fire();
+    if let Some(f) = fire {
+        let scale = (f.size.x / FIRE[0]).min(f.size.y / FIRE[1]);
+        let mut burns = json!({
+            "asset": {"$ogRef": format!("{rel}#fire")}, "scale": scale,
+            "seed": og_core::hash::hash_bytes(name.as_bytes()) as u32,
+        });
+        if lit {
+            burns["startTick"] = json!(0);
+        }
+        children.push(json!({
+            "name": format!("{name}/fire"),
+            "components": {"og.Transform": {"position": f.position.to_array()}, "og.Vfx": burns},
+        }));
+    }
     // What lights a room casts shadows; a flame by a wall or on a table lights
     // what is round it, and the mantel under one shuts nothing off.
     let wide = thing.solid || matches!(thing.name, "chandelier" | "corona" | "pendant" | "torch");
-    for (n, l) in crate::cook::model_text::prop_lights(made)
-        .iter()
-        .enumerate()
-    {
+    let lights = match fire {
+        Some(_) => Vec::new(),
+        None => crate::cook::model_text::prop_lights(made),
+    };
+    for (n, l) in lights.iter().enumerate() {
         children.push(json!({
             "name": format!("{name}/light-{n}"),
             "components": {
