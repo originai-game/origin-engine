@@ -6,6 +6,8 @@
 //!
 //! - the ring is convex, so every wall is in sight of the towers at its ends
 //!   and the walk goes round through them and over the gate;
+//! - where the ward is too small, what else stands in it is left out, then
+//!   the second flight; a castle has its keep, its well and a way up;
 //! - the flights climb along the inner faces of two walls apart from one
 //!   another, so the walk has two ways down;
 //! - the keep stands behind the middle, its door to the gate; the others
@@ -86,7 +88,8 @@ pub(super) struct Plan {
     pub gate: Block,
     pub flights: Vec<Flight>,
     pub keep: Block,
-    pub others: Vec<Block>,
+    /// None: the ward has no room for it.
+    pub others: Vec<Option<Block>>,
     pub well: DVec2,
 }
 
@@ -165,19 +168,31 @@ pub(super) fn run() -> f64 {
     (WALK / STEP[0]).round() * STEP[1]
 }
 
-/// The castle `seed` draws.
+/// The castle `seed` draws: one that holds all that is asked, else the one
+/// that holds most.
 pub(super) fn plan(seed: u32, asked: &Asked) -> Result<Plan, String> {
     let mut nearest = (0, String::new());
-    for n in 0..LAYOUTS {
-        match lay_out(&mut Rng::new(seed).fork(&format!("castle-{n}")), asked) {
-            Ok(plan) => return Ok(plan),
-            Err(e) if e.0 >= nearest.0 => nearest = e,
-            Err(_) => {}
+    let held = |p: &Plan| p.others.iter().flatten().count();
+    for (flights, whole) in [(2, true), (2, false), (1, false)] {
+        let mut most: Option<Plan> = None;
+        for n in 0..LAYOUTS {
+            let mut rng = Rng::new(seed).fork(&format!("castle-{n}"));
+            match lay_out(&mut rng, asked, flights, whole) {
+                Ok(plan) if whole => return Ok(plan),
+                Ok(plan) if most.as_ref().is_none_or(|m| held(m) < held(&plan)) => {
+                    most = Some(plan);
+                }
+                Err(e) if e.0 >= nearest.0 => nearest = e,
+                _ => {}
+            }
+        }
+        if let Some(plan) = most {
+            return Ok(plan);
         }
     }
     let [x, z] = asked.ward;
     Err(format!(
-        "{} within {x} by {z} m and {} towers; give it a wider ward or fewer towers",
+        "{} within {x} by {z} m and {} towers; give it a wider ward",
         nearest.1, asked.towers
     ))
 }
@@ -210,8 +225,14 @@ fn ring(rng: &mut Rng, asked: &Asked) -> Vec<Tower> {
         .collect()
 }
 
-/// A layout; else how far it came and what found no place.
-fn lay_out(rng: &mut Rng, asked: &Asked) -> Result<Plan, (usize, String)> {
+/// A layout with so many `flights`, all that is asked for in it if `whole`;
+/// else how far it came and what found no place.
+fn lay_out(
+    rng: &mut Rng,
+    asked: &Asked,
+    flights: usize,
+    whole: bool,
+) -> Result<Plan, (usize, String)> {
     let towers = ring(rng, asked);
     let n = towers.len();
     let way = |i: usize| (towers[(i + 1) % n].at - towers[i].at).normalize();
@@ -247,7 +268,7 @@ fn lay_out(rng: &mut Rng, asked: &Asked) -> Result<Plan, (usize, String)> {
         },
     ];
 
-    // Two walls a flight fits along, as far apart round the ring as may be.
+    // The walls a flight fits along; two as far apart round the ring as may be.
     let room = |i: usize| {
         let ends = towers[i].radius + towers[(i + 1) % n].radius + 1.0;
         long(i) - ends - run() - 2.0 * LANDING
@@ -260,10 +281,12 @@ fn lay_out(rng: &mut Rng, asked: &Asked) -> Result<Plan, (usize, String)> {
             pairs.push((apart, rng.next_u32(), [a, b]));
         }
     }
-    let Some((.., pair)) = pairs.into_iter().max() else {
-        return Err((2, "no two walls are long enough for the steps up".into()));
+    let on = match flights {
+        2 => pairs.into_iter().max().map(|(.., pair)| pair.to_vec()),
+        _ => fit.first().map(|i| vec![*i]),
     };
-    let flights: Vec<Flight> = (pair.into_iter())
+    let on = on.ok_or((2, "no wall is long enough for the steps up".to_string()))?;
+    let flights: Vec<Flight> = (on.into_iter())
         .map(|i| {
             let (e, out) = (way(i), outwards(way(i)));
             let first = towers[i].radius + 0.5 + LANDING + rng.range(0.0, 1.0) * room(i);
@@ -311,12 +334,12 @@ fn lay_out(rng: &mut Rng, asked: &Asked) -> Result<Plan, (usize, String)> {
                     yaw: double::atan2(inwards.x, inwards.y),
                 }
             })
-            .find(|b| clear(b, &taken, PASS))
-            .ok_or_else(|| {
-                let what = format!("a building of {} by {} m finds no place", size[0], size[1]);
-                (4 + others.len(), what)
-            })?;
-        taken.push(b.with_front(DOOR));
+            .find(|b| clear(b, &taken, PASS));
+        if whole && b.is_none() {
+            let what = format!("a building of {} by {} m finds no place", size[0], size[1]);
+            return Err((4 + others.len(), what));
+        }
+        taken.extend(b.map(|b| b.with_front(DOOR)));
         others.push(b);
     }
     let well = (0..PLACES)

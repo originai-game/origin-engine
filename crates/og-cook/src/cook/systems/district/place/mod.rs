@@ -14,12 +14,14 @@
 //! the place naming what is wrong. The navmesh's own bake proves the walk again, with whatever
 //! models the author put in the furniture's place ([`navmesh::Reach`]).
 
+mod castle;
 mod dress;
 mod dungeon;
 mod gear;
 mod hewn;
 mod kit;
 mod outhouse;
+mod rampart;
 mod settlement;
 mod spawns;
 mod town;
@@ -707,11 +709,14 @@ pub(super) fn build(
     if d.r#use == Use::Dungeon {
         return hewn::build(rel, d, materials, form);
     }
+    if d.r#use == Use::Castle {
+        return rampart::build(rel, d, materials, form);
+    }
     let Some((usual, ..)) = uses::usual(d.r#use) else {
         return town::build(rel, d, materials, form);
     };
     if d.plan.is_some() {
-        return Err("plan: only a street, a village or a dungeon has one".into());
+        return Err("plan: only a street, a village, a dungeon or a castle has one".into());
     }
     let one = Building {
         r#use: d.r#use,

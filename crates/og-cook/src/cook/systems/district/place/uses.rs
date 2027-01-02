@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 /// The outer walls' thickness.
 const WALL: f64 = 0.35;
+/// Theirs where they are laid of stone.
+const THICK: f64 = 0.7;
 /// How deep a ceiling's beams are.
 const BEAM: f64 = 0.16;
 
@@ -27,6 +29,8 @@ pub(super) struct Look {
     pub porch: bool,
     pub canopy: bool,
     pub blank: bool,
+    /// Its outer walls are laid of stone, its flat roof behind a parapet.
+    pub stone: bool,
 }
 
 impl Default for Look {
@@ -40,6 +44,7 @@ impl Default for Look {
             porch: false,
             canopy: false,
             blank: false,
+            stone: false,
         }
     }
 }
@@ -62,7 +67,7 @@ pub(super) struct Wanted {
 /// A use's size, storeys and ground floor when nothing is said of them.
 type Usual = ([f64; 2], u32, &'static [(Purpose, f64)]);
 
-/// None: a street, a village or a dungeon, which is no building.
+/// None: a street, a village, a dungeon or a castle, which is no building.
 pub(super) fn usual(of: Use) -> Option<Usual> {
     use Purpose::*;
     Some(match of {
@@ -73,7 +78,7 @@ pub(super) fn usual(of: Use) -> Option<Usual> {
         ),
         Use::House => ([10.0, 8.0], 2, &[(Living, 2.0), (Kitchen, 1.2)]),
         Use::Shop => ([9.0, 8.0], 1, &[(Shop, 2.6), (Store, 1.0)]),
-        Use::Street | Use::Village | Use::Dungeon => return None,
+        Use::Street | Use::Village | Use::Dungeon | Use::Castle => return None,
     })
 }
 
@@ -216,6 +221,23 @@ fn rules(w: &Wanted, kit: &Kit, purpose: Purpose, area: f64) -> Vec<Rule> {
             alone("barrel", "wall", more(2.0)),
             alone("crate", "wall", more(2.0)),
         ],
+        // Long tables down a hall, the fire in its wall.
+        Purpose::Hall => vec![
+            lamp("chandelier", 28.0),
+            rule("hearth", "wall", 1.0, 0.8, json!([]), true),
+            rule("trestle", "middle", 1.0, 0.6, seats("bench", &[0.0]), true),
+            rule(
+                "trestle",
+                "middle",
+                more(area / 20.0),
+                0.6,
+                seats("bench", &[0.0]),
+                false,
+            ),
+            alone("sconce", "wall", (area / 20.0).ceil()),
+            alone("chest", "wall", more(1.5)),
+            alone("barrel", "corner", more(2.0)),
+        ],
         Purpose::Shop => vec![
             lamp("pendant", 16.0),
             rule("shelf", "wall", 1.0, 0.5, bar(), true),
@@ -330,7 +352,7 @@ pub(super) fn building(w: &Wanted, kit: &Kit, t: Try) -> (Value, Vec<bool>) {
                 .map(|(i, r)| r * (0.8 + 0.4 * f64::from(hash::unit24_of64(own(i)))))
                 .collect();
             json!({
-                "height": if k == 0 { 3.1 } else { 2.8 }, "inset": 0, "slab": if k == 0 { 0.0 } else { 0.25 },
+                "height": if k > 0 { 2.8 } else if w.look.stone { 4.2 } else { 3.1 }, "inset": 0, "slab": if k == 0 { 0.0 } else { 0.25 },
                 "rooms": rooms,
             })
         })
@@ -349,7 +371,7 @@ pub(super) fn building(w: &Wanted, kit: &Kit, t: Try) -> (Value, Vec<bool>) {
     if look.blank {
         on.push(json!({ "facade": 2, "from": 0, "to": 0, "sides": "sides" }));
     }
-    let desc = json!({
+    let mut desc = json!({
         "footprint": corners.map(|[x, z]| json!({ "x": x, "y": z })),
         "seed": t.seed,
         "foundation": { "level": "fixed", "height": 0, "plinth": 0.34, "depth": 0.6 },
@@ -367,5 +389,16 @@ pub(super) fn building(w: &Wanted, kit: &Kit, t: Try) -> (Value, Vec<bool>) {
         "steps": { "riser": 0.17, "tread": 0.3, "margin": 0.25 },
         "courses": [{ "label": "plinth", "from": 0, "to": 0, "bottom": -0.34, "height": 0.6, "projection": 0.05 }],
     });
+    if look.stone {
+        let m = &super::rampart::BLOCKS;
+        desc["wall"] = json!(THICK);
+        desc["roof"]["parapet"] = json!(1.1);
+        desc["courses"] = json!([]);
+        desc["stonework"] = json!({"ring": 0.3, "masonry": {
+            "course": m.course, "length": m.length, "vary": m.vary, "bed": m.bed, "joint": m.joint,
+            "recess": m.recess, "ease": m.ease, "rough": m.rough, "relief": m.relief, "chip": m.chip,
+            "chipSize": m.chip_size, "snap": m.snap, "bite": m.bite, "tone": m.tone, "hue": m.hue, "turn": m.turn,
+        }});
+    }
     (desc, needed)
 }

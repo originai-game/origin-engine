@@ -107,11 +107,19 @@ pub(super) fn block(lo: DVec3, hi: DVec3) -> Mesh {
 }
 
 impl Mass {
-    fn add(&mut self, label: &'static str, m: &Mesh, solid: bool) {
+    pub fn add(&mut self, label: &'static str, m: &Mesh, solid: bool) {
         join(self.parts.entry(label).or_default(), m);
         if solid {
             join(&mut self.solid, m);
         }
+    }
+
+    /// A wall as masonry laid it.
+    pub fn laid(&mut self, wall: &masonry::Laid) {
+        self.add("masonry", &wall.stones, false);
+        self.add("break", &wall.breaks, false);
+        self.add("mortar", &wall.core, false);
+        join(&mut self.solid, &wall.collision);
     }
 
     /// Walls round `cells`, whose room they face, from under its floor up to
@@ -201,10 +209,7 @@ impl Mass {
         let levels = masonry::courses(&faces, [-DEPTH - SLAB, top], &BLOCKS, seed)?;
         for (n, f) in faces.iter().enumerate() {
             let laid = masonry::lay(f, WALL, &levels, &BLOCKS, seed ^ ((n as u64) << 40))?;
-            self.add("masonry", &laid.stones, false);
-            self.add("break", &laid.breaks, false);
-            self.add("mortar", &laid.core, false);
-            join(&mut self.solid, &laid.collision);
+            self.laid(&laid);
         }
         Ok(())
     }
@@ -307,12 +312,12 @@ fn between_walls(at: &Frame, [mut lo, mut hi]: [DVec2; 2], gap: &[Cell]) -> [DVe
 }
 
 /// A floor's flags and a ceiling's slabs.
-const FLAGS: Set = Set {
+pub(super) const FLAGS: Set = Set {
     joint: 0.01,
     ease: 0.008,
     deep: 0.03,
 };
-const FLAG: [f64; 2] = [0.95, 0.66];
+pub(super) const FLAG: [f64; 2] = [0.95, 0.66];
 const SLABS: [f64; 2] = [1.5, 0.95];
 /// How far beside the way between two doors a floor is trodden smooth.
 const TRODDEN: f64 = 0.75;
@@ -446,11 +451,17 @@ fn stairs(plan: &Plan, at: &Frame) -> Result<(Mass, DVec2, DVec2), String> {
 
 impl Stand<'_> {
     /// What `mass` is, as entity `<rel>/<name>` about `origin`.
-    fn mass(&mut self, name: &str, mass: &Mass, origin: DVec3, seed: u64) -> Result<Value, String> {
+    pub(super) fn mass(
+        &mut self,
+        name: &str,
+        mass: &Mass,
+        origin: DVec3,
+        seed: u64,
+    ) -> Result<Value, String> {
         let mut acc = build::Acc::new();
         for (label, m) in &mass.parts {
             if !m.indices.is_empty() {
-                let look = self.raiser.library.draw(label, seed, "a dungeon")?;
+                let look = self.raiser.library.draw(label, seed, "it")?;
                 build::add_mesh(&mut acc, &look, m, origin);
             }
         }
