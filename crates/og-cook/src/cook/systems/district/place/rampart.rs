@@ -348,9 +348,12 @@ fn flight(f: &castle::Flight, seed: u64) -> Mass {
     mass
 }
 
-/// What stands in the ward: its name, a street's building of its size, and
-/// whether its walls are laid of stone. The keep is the first.
-fn ward() -> Result<Vec<(&'static str, Building, [f64; 2], bool)>, String> {
+/// A building of the ward: its name, what a street would have it be, its size,
+/// and whether its walls are laid of stone.
+type Kind = (&'static str, Building, [f64; 2], bool);
+
+/// What stands in the ward, the keep first.
+fn ward() -> Result<Vec<Kind>, String> {
     let keep = json!({"use": "house", "make": "rustic", "storeys": 2, "rooms": [
         {"purpose": "hall", "share": 3.2}, {"purpose": "kitchen"}, {"purpose": "store", "share": 0.8},
     ]});
