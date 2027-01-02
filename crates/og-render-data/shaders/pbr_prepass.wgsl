@@ -181,12 +181,13 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   let detail = u32(round(clamp(material.uv[3].z, 0.0, 1.0) * 127.0)) | (((in.object >> 8u) & 1u) << 7u);
   o.depth = vec4<f32>(dot(in.world_pos - frame.view_pos.xyz, frame.view_forward.xyz), prepass_material(reflectivity + 65536.0 * f32(detail), colour_moves()), 0.0, 1.0);
   // The material style's outline distance (style_line_width), never for
-  // an unstyled material: mode bit 8.
+  // an unstyled material: mode bit 8. A crown is a clump, as a scattered
+  // one is (scatter.wgsl).
   var width = material.outline.w;
   if ((u32(material.flags.w) & 8u) == 0u) {
-    width = style_line_width(width, in.world_pos, false);
+    width = style_line_width(width, in.world_pos, leaf_lit());
   }
-  o.outline = outline_bytes(u32(material.outline.x), width, in.object & 255u, false);
+  o.outline = outline_bytes(u32(material.outline.x), width, in.object & 255u, leaf_lit());
   // How its foot blends into the ground: its share (`outline_object`) of the
   // material's width. In those bits a thing with its own weather
   // (`worn_prepass`, the tangent's w past 2) holds its snow.

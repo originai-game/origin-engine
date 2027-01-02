@@ -562,6 +562,7 @@ pub(super) fn stylise(
                 wire::OutlinePlace::Both => og_render::OutlinePlace::Both,
                 wire::OutlinePlace::Inside => og_render::OutlinePlace::Inside,
             },
+            outline_folds: m.outline_folds,
             wireframe: m.wireframe,
             wireframe_angle: m.wireframe_angle,
             wireframe_color: rgb(&m.wireframe_color),

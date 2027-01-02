@@ -185,6 +185,19 @@ impl Renderer {
                     None => [0.0, 0.04, 0.4, place],
                 }
             },
+            lines: {
+                let m = &scene.look.stylise.material;
+                [
+                    m.outline_folds.clamp(0.0, 1.0),
+                    if cam.orthographic {
+                        0.0
+                    } else {
+                        m.outline_distance.max(0.0)
+                    },
+                    m.outline_width.clamp(0.0, 31.0),
+                    0.0,
+                ]
+            },
             dof: dof.map_or([0.0; 4], |d| {
                 [
                     d.focus_distance,

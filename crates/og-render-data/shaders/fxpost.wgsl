@@ -597,6 +597,11 @@ fn fs_outline_seed(in: VsOut) -> @location(0) vec4<f32> {
   }
   if (width <= 0.0) { return none; }
   let clump = line_clump(packed);
+  if (fxp.lines.x > 0.0) {
+    let w = drawn_line(px, d0, id, clump, width);
+    if (w <= 0.0) { return none; }
+    return vec4<f32>(jfa_pack(vec2<i32>(0)), jfa_line(packed, w), d0, d0);
+  }
   var silhouette = false;
   for (var i = 0; i < 4; i++) {
     let o = select(select(vec2<i32>(0, -1), vec2<i32>(0, 1), i == 2), select(vec2<i32>(-1, 0), vec2<i32>(1, 0), i == 0), i < 2);
@@ -611,8 +616,126 @@ fn fs_outline_seed(in: VsOut) -> @location(0) vec4<f32> {
     if (is_sky(d) || (!clump && d > ahead * (1.0 + fxp.outline.y)) || (d > d0 && outline_texel(q).w != id.w)) { silhouette = true; }
   }
   if (!silhouette) { return none; }
-  let line = f32(packed) + 65536.0 * round(clamp(width, 0.0, 31.875) * 8.0);
-  return vec4<f32>(jfa_pack(vec2<i32>(0)), line, d0, d0);
+  return vec4<f32>(jfa_pack(vec2<i32>(0)), jfa_line(packed, width), d0, d0);
+}
+
+// A seed's line: its row and clump bit, and its width.
+fn jfa_line(packed: u32, width: f32) -> f32 {
+  return f32(packed) + 65536.0 * round(clamp(width, 0.0, 31.875) * 8.0);
+}
+
+// With MaterialStyle.outlineFolds the flood draws every line, an object's
+// own folds and steps as well as its silhouette, all centred on their edge
+// and all before TAA: the jitter moves a seed by a part of a pixel and the
+// resolve averages it, so a line is anti-aliased and holds still. (Lines
+// told pixel by pixel after TAA, from depths TAA never resolved, broke into
+// dashes along window frames and crawled.)
+//
+// A line is told over six pixels across it, three each side of the pair it
+// runs between, and never from that pair alone: a bevel turns by halves, and
+// a side a pixel wide is there in one row and gone in the next, so each
+// broke the line into dashes. The pair with the sharpest change holds it; a
+// change spread evenly over the six is a rounded shoulder and draws none.
+//
+// The width of the line at the pixel, 0 for none. What stands far before
+// what is behind it takes the whole width, a shallow step (a frame on its
+// wall) or a fold `lines.x` of it, and that thins with distance to nothing
+// where a silhouette keeps its pixel: a far facade is not filled with ink.
+fn drawn_line(px: vec2<i32>, d0: f32, id: vec4<u32>, clump: bool, width: f32) -> f32 {
+  // The least step that is an edge: a centimetre, and what a pixel spans
+  // far off; and the one that is a silhouette.
+  let least = 0.012 + 2.0 * d0 / (fxp.proj[1][1] * fxp.screen.y);
+  let most = d0 * fxp.outline.y;
+  var far = 1.0;
+  if (fxp.lines.y > 0.0) { far = min(fxp.lines.z * fxp.lines.y / (d0 * width), 1.0); }
+  let fold = width * fxp.lines.x * far;
+  var w = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let o = select(select(vec2<i32>(0, -1), vec2<i32>(0, 1), i == 2), select(vec2<i32>(-1, 0), vec2<i32>(1, 0), i == 0), i < 2);
+    let q = px + o;
+    let d = depth_at(q);
+    let sky = is_sky(d);
+    let ahead = surface_ahead(d0, depth_at(px - o));
+    if (clump) {
+      // Round the crown, never round the sky between its leaves; and the
+      // ground's own ridges (the ground is clump 0).
+      if (((sky || (outline_texel(q).w != id.w && d > d0 + most)) && !clump_gap(px, vec2<f32>(o), id.w))
+          || (id.w == 0u && !sky && d > ahead * (1.0 + 2.0 * fxp.outline.y))) {
+        w = max(w, line_room(px, o, d0, width));
+      }
+      continue;
+    }
+    if (sky || d > ahead + most) {
+      w = max(w, line_room(px, o, d0, width));
+      continue;
+    }
+    // 1/depth falls evenly along a plane: what it falls beyond the pace of
+    // the near side is the step.
+    var inv: array<f32, 6>;
+    for (var k = 0; k < 6; k++) { inv[k] = 1.0 / depth_at(px + (k - 2) * o); }
+    let near = inv[0] - inv[1];
+    let here = inv[2] - inv[3];
+    let beyond = inv[4] - inv[5];
+    let fall = inv[0] - inv[5];
+    let gap = d0 * d0 * (fall - 5.0 * near);
+    let rise = d0 * d0 * (5.0 * beyond - fall);
+    if (gap > least && here > near && here > inv[1] - inv[2] && here >= inv[3] - inv[4] && here >= beyond) {
+      let sharp = smoothstep(0.28, 0.45, (here - near) / max(fall - 5.0 * near, 1e-9));
+      w = max(w, sharp * mix(fold * smoothstep(least, least * 1.5, gap), width, smoothstep(0.5 * most, most, gap)));
+    }
+    // One side of the fold alone holds its line.
+    if (i % 2 == 0 && max(gap, rise) < least * 1.5 && !line_clump((outline_texel(q).x << 8u) | outline_texel(q).y)) {
+      w = max(w, fold * fold_at(px, o));
+    }
+  }
+  return w;
+}
+
+// How sharply the surface folds between `px` and its neighbour along `o`, 0
+// to 1: where it turns the most of the six pixels across, and past the
+// threshold over them. The shape turns with its normals, as in line_turned.
+fn fold_at(px: vec2<i32>, o: vec2<i32>) -> f32 {
+  let b = gbuffer_normal(px);
+  let c = gbuffer_normal(px + o);
+  let turn = dot(b, c);
+  if (turn >= 0.9) { return 0.0; }
+  let far_a = gbuffer_normal(px - 2 * o);
+  let a = gbuffer_normal(px - o);
+  let e = gbuffer_normal(px + 2 * o);
+  let far_e = gbuffer_normal(px + 3 * o);
+  if (1.0 - dot(far_a, far_e) <= fxp.outline.z) { return 0.0; }
+  if (turn >= dot(far_a, a) || turn >= dot(a, b) || turn > dot(c, e) || turn > dot(e, far_e)) { return 0.0; }
+  let size = vec2<i32>(textureDimensions(tex_depth));
+  let from_shape = shape_normal(tex_depth, fxp.inv_proj, prepass_px(px - 2 * o, size));
+  let to_shape = shape_normal(tex_depth, fxp.inv_proj, prepass_px(px + 3 * o, size));
+  if (1.0 - dot(from_shape, to_shape) <= 0.1 * fxp.outline.z) { return 0.0; }
+  return smoothstep(0.1, 0.28, 1.0 - turn);
+}
+
+// `width` where the thing under `px` leaves room for it behind its edge
+// towards `o`: a bar or a petal a few pixels wide keeps its colour between
+// its two lines.
+fn line_room(px: vec2<i32>, o: vec2<i32>, d0: f32, width: f32) -> f32 {
+  for (var k = 1; k < 7; k++) {
+    if (depth_at(px - k * o) > d0 * (1.0 + fxp.outline.y)) { return min(width, max(0.6 * f32(k), 0.7)); }
+  }
+  return width;
+}
+
+// The stroke over the field of `drawn_line`: half the width each side of
+// the edge, over nothing that stands before it.
+fn drawn_stroke(c: vec4<f32>, r: vec4<f32>, o: vec2<i32>) -> vec4<f32> {
+  if (r.w < r.z * (1.0 - fxp.outline.y)) { return c; }
+  let line = u32(r.y);
+  let width = f32(line >> 16u) / 8.0;
+  let k = min(width, 1.0) * clamp(0.5 * max(width, 1.0) - length(vec2<f32>(o)) + 0.5, 0.0, 1.0);
+  return vec4<f32>(mix(c.rgb, drawn(line_color(line & 65535u)), k), c.a);
+}
+
+// How near a seed at `o` lies: to the edge of its stroke where lines of
+// several widths meet (drawn_line), so a thin one cuts none out of a wide.
+fn jfa_distance(o: vec2<i32>, line: f32) -> f32 {
+  return length(vec2<f32>(o)) - select(0.0, floor(line / 65536.0) / 16.0, fxp.lines.x > 0.0);
 }
 
 // One jump of `k` pixels: the nearest seed among the pixel's own and its
@@ -622,7 +745,7 @@ fn jfa_step(px: vec2<i32>, k: i32) -> vec4<f32> {
   let here = jfa_field(px);
   var best = here;
   var best_d = 1e9;
-  if (here.x >= 0.0) { best_d = length(vec2<f32>(jfa_unpack(here.x))); }
+  if (here.x >= 0.0) { best_d = jfa_distance(jfa_unpack(here.x), here.y); }
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       if (x == 0 && y == 0) { continue; }
@@ -633,7 +756,7 @@ fn jfa_step(px: vec2<i32>, k: i32) -> vec4<f32> {
       if (r.x < 0.0) { continue; }
       let o = jfa_unpack(r.x) + step;
       if (any(abs(o) > vec2<i32>(63))) { continue; }
-      let d = length(vec2<f32>(o));
+      let d = jfa_distance(o, r.y);
       if (d < best_d) {
         best_d = d;
         best = vec4<f32>(jfa_pack(o), r.y, r.z, here.w);
@@ -664,6 +787,7 @@ fn fs_outline_wide(in: VsOut) -> @location(0) vec4<f32> {
   let r = jfa_field(px);
   if (r.x < 0.0) { return c; }
   let o = jfa_unpack(r.x);
+  if (fxp.lines.x > 0.0) { return drawn_stroke(c, r, o); }
   if (o.x == 0 && o.y == 0) { return c; }
   // Behind the seed: the sky, farther past the threshold, or another object
   // (as fs_outline_seed: the seed lies at px + o).

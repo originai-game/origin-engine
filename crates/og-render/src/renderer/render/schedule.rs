@@ -261,6 +261,8 @@ pub(crate) struct PassDecisions<'a> {
     pub outline: bool,
     /// Lines outside the silhouettes too (the jump flood).
     pub outline_outside: bool,
+    /// Lines on folds too: the jump flood draws every line.
+    pub outline_folds: bool,
     /// The widest line the frame can draw, in pixels: how far the jump
     /// flood reaches (`post::jfa_first`).
     pub outline_widest: f32,
@@ -433,9 +435,12 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         push(FramePass::Glow);
     }
     if d.outline {
-        push(FramePass::Outline);
+        // The flood draws the folds' lines and the silhouettes' together.
+        if !d.outline_folds {
+            push(FramePass::Outline);
+        }
         // Lines outside the silhouettes: the jump flood (fxpost.wgsl).
-        if d.outline_outside {
+        if d.outline_outside || d.outline_folds {
             push(FramePass::OutlineSeed);
             for i in post::jfa_first(d.outline_widest)..post::JFA_STEPS.len() as u32 {
                 push(FramePass::OutlineJump(i));

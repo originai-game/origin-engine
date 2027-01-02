@@ -207,13 +207,14 @@ fn outline_bytes(line: u32, width: f32, object: u32, clump: bool) -> vec4<f32> {
 // times its width), farther it thins in proportion (never for an
 // orthographic camera). Never under a
 // pixel, where a far silhouette wants ink (inked-comic-3d's hills), unless
-// `thin` (foliage): its line never grows past its width and fades out by
-// coverage far off, so a wood is not filled with ink near or far.
+// `thin` (foliage): its line never grows past its width, and once it would
+// be an eighth of a pixel it fades out by coverage, so a far wood keeps its
+// trees' outlines and the farthest is not filled with ink.
 fn style_line_width(width: f32, p: vec3<f32>, thin: bool) -> f32 {
   if (frame.outline_style.x <= 0.0 || frame.view_pos.w >= 0.5 || width <= 0.0) { return width; }
   let depth = max(dot(p - frame.view_pos.xyz, frame.view_forward.xyz), 0.01);
   let w = width * frame.outline_style.x / depth;
-  if (thin) { return min(w, width); }
+  if (thin) { return min(max(w, min(1.0, 8.0 * w)), width); }
   return clamp(w, 1.0, max(min(31.0, width * frame.outline_style.w), 1.0));
 }
 

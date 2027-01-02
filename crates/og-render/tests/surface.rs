@@ -3,12 +3,13 @@
 //! takes its bumps (its normal bent in the mesh's own space) instead of
 //! drawing as the plain material. And a physical material's maps, bound as
 //! they came or packed, with near detail over them or none. And the debug
-//! views of a surface's light, in the frame's exposure.
+//! views of a surface's light, in the frame's exposure. And the style's line
+//! along a wall's corner.
 
 use glam::{Mat4, Vec3};
 use og_render::{
-    Camera, ColorSpace, DebugView, Exposure, Material, MaterialStyle, MaterialSurface, Mips,
-    RenderDesc, RenderScene, StandardMaterial, TextureData, render_to_rgba, shapes,
+    Camera, ColorSpace, DebugView, Exposure, Material, MaterialStyle, MaterialSurface, MeshData,
+    Mips, RenderDesc, RenderScene, StandardMaterial, TextureData, Vertex, render_to_rgba, shapes,
 };
 
 fn ball(style: MaterialStyle) -> RenderScene {
@@ -330,4 +331,82 @@ fn a_cars_mud_lies_on_its_tail_and_not_on_its_nose() {
         share(tail.0, even.0) < 0.8 * share(tail.1, even.1),
         "tail {tail:?}, without wheels {even:?}"
     );
+}
+
+/// Of a room's corner that leans across the picture, its two walls joined by
+/// `turns` flat strips over `across` metres: the rows, of those it crosses,
+/// that show a line along it.
+fn lined_rows(turns: u32, across: f32) -> (usize, usize) {
+    let mut scene = RenderScene::new();
+    scene.lighting.environment.background = og_render::Background::Color(Vec3::ONE);
+    scene.look.post.tonemap = og_render::Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.stylise.material = MaterialStyle {
+        outline_width: 3.0,
+        outline_folds: 1.0,
+        ..Default::default()
+    };
+    // The corner seen from above: along x, round the arc, then towards the eye.
+    let arc = |k: u32| {
+        let a = k as f32 / turns as f32 * std::f32::consts::FRAC_PI_2;
+        Vec3::new(across * a.sin(), 0.0, across * (1.0 - a.cos()))
+    };
+    let mut profile = vec![Vec3::X * -2.0];
+    profile.extend((0..=turns).map(arc));
+    profile.push(Vec3::new(across, 0.0, 2.0));
+    let mut walls = MeshData {
+        vertices: Vec::new(),
+        indices: Vec::new(),
+    };
+    for side in profile.windows(2) {
+        let along = (side[1] - side[0]).normalize();
+        let first = walls.vertices.len() as u32;
+        for (at, y) in [(0, -2.0), (1, -2.0), (1, 2.0), (0, 2.0)] {
+            walls.vertices.push(Vertex {
+                tangent: [0.0; 4],
+                position: (side[at] + Vec3::Y * y).to_array(),
+                normal: along.cross(Vec3::Y).to_array(),
+                uv: [0.0; 2],
+                color: [1.0; 4],
+            });
+        }
+        walls.indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+    }
+    let walls = scene.add_mesh(walls);
+    let white = scene.add_material(Material {
+        base_color: [1.0; 4],
+        roughness: 1.0,
+        ..Default::default()
+    });
+    scene.add_instance(walls, white, Mat4::from_rotation_z(0.15));
+    scene.frame.camera = Camera {
+        position: Vec3::new(-1.6, 0.0, 2.6),
+        target: Vec3::ZERO,
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    let desc = RenderDesc {
+        width: 320,
+        height: 240,
+        ..Default::default()
+    };
+    let image = render_to_rgba(&desc, &scene).expect("renders");
+    let pixels = image.pixels.as_chunks::<4>().0;
+    let rows: Vec<_> = pixels.chunks(320).skip(40).take(160).collect();
+    let inked = |row: &&&[[u8; 4]]| row[80..240].iter().any(|p| p[1] < 40);
+    (rows.iter().filter(inked).count(), rows.len())
+}
+
+/// A corner keeps its line in every row whether its walls meet sharply or
+/// over a bevel about a pixel wide, which a row samples or misses; one
+/// rounded over many pixels has none.
+#[test]
+#[ignore = "requires GPU"]
+fn a_corners_line_is_unbroken_and_a_rounded_one_has_none() {
+    for (turns, across) in [(1, 0.0001), (1, 0.008), (1, 0.014), (2, 0.014)] {
+        let (inked, rows) = lined_rows(turns, across);
+        assert_eq!(inked, rows, "{turns} strips over {across} m broke the line");
+    }
+    let (inked, _) = lined_rows(24, 0.6);
+    assert_eq!(inked, 0, "a rounded corner drew a line");
 }

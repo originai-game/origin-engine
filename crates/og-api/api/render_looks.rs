@@ -459,7 +459,7 @@ pub struct MaterialStyle {
     #[og::max(31)]
     #[og::tunable]
     pub outlineWidth: f32,
-    /// Distance in metres at which outlines have their base width. Nearer they grow up to outlineNearCap times that width (default 4); farther they thin proportionally. 0 keeps a constant width. Foliage never grows beyond its base width and fades below a pixel.
+    /// Distance in metres at which outlines have their base width. Nearer they grow up to outlineNearCap times that width (default 4); farther they thin proportionally. 0 keeps a constant width. Foliage never grows beyond its base width, keeps a pixel far off and fades once it would be an eighth of one.
     #[og::min(0)]
     #[og::unit(m)]
     pub outlineDistance: f32,
@@ -507,6 +507,12 @@ pub struct MaterialStyle {
     #[og::group("Outline placement")]
     /// Where outlines lie against an object's silhouette: inside (the zero value, its own edge pixels), outside (round it, at any width, anti-aliased) or both. Creases between objects stay inside.
     pub outlinePlace: OutlinePlace,
+    /// Lines along an object's own folds and steps too (a window's frame, a wall's corner), this share of its outline's width; 0 is none. They thin with outlineDistance down to nothing, so a far facade does not fill with ink. Above 0 every line lies centred on its edge, whatever outlinePlace says.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub outlineFolds: f32,
     #[og::group("Wireframe")]
     /// Draw every lit material's feature edges over its faces (StandardMaterialDesc.wireframe's; this style's angle and colour where it sets none), in the colour the surface shows along each edge or wireframeColor; the faces hide the edges behind them. A material's own wireframe draws its edges alone.
     pub wireframe: bool,

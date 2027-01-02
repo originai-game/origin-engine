@@ -732,6 +732,10 @@ pub struct MaterialStyle {
     /// Where outlines lie against the shape (the outline pass, and
     /// `ArtLine.place`).
     pub outline_place: OutlinePlace,
+    /// The width of the lines along an object's own folds and steps, as a
+    /// share of its outline's (0: none). Above 0 every line is centred on
+    /// its edge, whatever `outline_place` says.
+    pub outline_folds: f32,
     /// Every lit material's feature edges (`wireframe_angle`) drawn over
     /// its faces, in the colour its surface shows along them (its colour
     /// and maps plus its emissive light) or `wireframe_color`, the faces hiding
@@ -800,6 +804,7 @@ impl Default for MaterialStyle {
             toon_softness: DEFAULT_TOON_SOFTNESS,
             toon_blend: 0.0,
             outline_place: OutlinePlace::Inside,
+            outline_folds: 0.0,
             wireframe: false,
             wireframe_angle: DEFAULT_WIREFRAME_ANGLE,
             wireframe_color: [0.0; 3],

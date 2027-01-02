@@ -222,6 +222,9 @@ pub(crate) struct FxPostUniform {
     pub ao2: [f32; 4],
     pub outline_color: [f32; 4],
     pub outline: [f32; 4],
+    /// The style's lines on folds: x their share of its line's width (0:
+    /// none), y its outline distance, z its line's width.
+    pub lines: [f32; 4],
     pub dof: [f32; 4],
     pub dof2: [f32; 4],
     pub mb: [f32; 4],

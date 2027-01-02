@@ -109,7 +109,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 key,
                 PassKind::Raster,
                 &[
-                    GraphTarget::HdrOutline,
+                    targets.thin_lined,
                     GraphTarget::OutlineJfaA,
                     GraphTarget::GBuffer,
                 ],

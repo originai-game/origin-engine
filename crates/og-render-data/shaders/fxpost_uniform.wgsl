@@ -11,6 +11,7 @@ struct FxPost {
   ao2: vec4<f32>,             // x: radius per metre of depth (0: fixed), y: 1 screen method, z: the scale GTAO's raw term is stored over (fs_gtao)
   outline_color: vec4<f32>,   // the scene's outline (linear rgb, coverage)
   outline: vec4<f32>,         // x: scene width (0: none), y: depth threshold, z: normal threshold
+  lines: vec4<f32>,           // the style's lines on folds: x: their share of its line's width (0: none), y: its outline distance (0: constant), z: its line's width
   dof: vec4<f32>,             // x: focus distance, y: focus range, z: max blur (full-res px), w: falloff
   dof2: vec4<f32>,            // x: taps, y: tilt-shift band (0 by depth), z: 1 when the lit image's alpha is the tone-mapped fraction (drawn-as-given pixels stay sharp)
   mb: vec4<f32>,              // x: shutter, y: samples, z: max px, w: as dof2.z

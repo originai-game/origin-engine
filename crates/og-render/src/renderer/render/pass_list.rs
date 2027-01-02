@@ -127,6 +127,7 @@ impl Renderer {
                 outline: effects.outline,
                 outline_outside: scene.look.stylise.material.outline_place
                     != crate::OutlinePlace::Inside,
+                outline_folds: scene.look.stylise.material.outline_folds > 0.0,
                 outline_widest: effects.outline_widest,
                 taa,
                 dof: effects.dof.is_some(),

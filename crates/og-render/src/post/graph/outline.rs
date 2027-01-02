@@ -20,7 +20,7 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
         }
         FramePass::OutlineWide => cx.pair(|_| {
             cx.fx_ao(
-                cx.view(GraphTarget::HdrOutline),
+                cx.view(cx.targets.thin_lined),
                 cx.view(GraphTarget::OutlineJfaA),
                 colors,
                 black,

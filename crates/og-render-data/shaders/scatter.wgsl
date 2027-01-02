@@ -410,14 +410,14 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> PrepassTarg
     o.gbuffer = vec4<f32>(oct_encode(n), md.xy);
   }
   o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), prepass_material(reflectivity, colour_moves()), 0.0, 1.0);
-  // The material's outline (the style's, material.rs), as a clump: round
-  // the copy, never between its leaves; an unstyled material's (mode bit
-  // 8) keeps its width at any distance.
+  // The material's outline (the style's, material.rs), a leaf's as a clump:
+  // round the copy, never between its leaves; an unstyled material's (mode
+  // bit 8) keeps its width at any distance.
   var width = material.outline.w;
   if ((u32(material.flags.w) & 8u) == 0u) {
-    width = style_line_width(width, in.world, true);
+    width = style_line_width(width, in.world, leaf_lit());
   }
-  o.outline = outline_bytes(u32(material.outline.x), width, in.object, true);
+  o.outline = outline_bytes(u32(material.outline.x), width, in.object, leaf_lit());
   if (OG_SEAM && scatter.tint.w > 0.0 && width <= 0.0) {
     o.outline = seam_bytes(scatter.tint.z, scatter.tint.w, in.object, true, join_bits(scatter.moved.w));
   }

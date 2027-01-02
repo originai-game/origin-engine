@@ -9,6 +9,9 @@ use crate::graph::GraphTarget;
 pub(in crate::post) struct LitTargets {
     pub(in crate::post) banded: GraphTarget,
     pub(in crate::post) lit: GraphTarget,
+    /// What the jump flood's lines are drawn over: the thin outlines where
+    /// they are drawn.
+    pub(in crate::post) thin_lined: GraphTarget,
     pub(in crate::post) main: GraphTarget,
     /// `None` when TAA writes the history.
     pub(in crate::post) aa: Option<GraphTarget>,
@@ -36,12 +39,15 @@ pub(in crate::post) fn lit_targets(passes: &[FramePass]) -> LitTargets {
     } else {
         banded
     };
-    let main = if has(FramePass::OutlineWide) {
-        GraphTarget::HdrWide
-    } else if has(FramePass::Outline) {
+    let thin_lined = if has(FramePass::Outline) {
         GraphTarget::HdrOutline
     } else {
         lit
+    };
+    let main = if has(FramePass::OutlineWide) {
+        GraphTarget::HdrWide
+    } else {
+        thin_lined
     };
     let aa = (!has(FramePass::Taa)).then_some(main);
     let after_dof = if has(FramePass::DofComposite) {
@@ -75,6 +81,7 @@ pub(in crate::post) fn lit_targets(passes: &[FramePass]) -> LitTargets {
     LitTargets {
         banded,
         lit,
+        thin_lined,
         main,
         aa,
         after_dof,
