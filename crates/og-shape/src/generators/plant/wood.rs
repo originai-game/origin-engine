@@ -3,10 +3,10 @@
 //! the joint reads as grown rather than pushed in), the trunk's root flare,
 //! bark coordinates that keep the bark's texels square on every limb.
 
-use super::desc::{Bark, Plant};
+use super::desc::{Bark, BarkPattern, Plant};
 use super::grow::{Limb, Section, Skeleton};
 use super::textures::{LICHEN, bark_size};
-use super::{PlantMesh, wind_of};
+use super::{PlantMesh, ribs, wind_of};
 use crate::generators::Mesh;
 
 use glam::{DQuat, DVec3};
@@ -22,6 +22,7 @@ pub(super) struct Wrap {
     /// Metres of wood its texture runs up, in [`BARK_TILE`]s.
     tall: f64,
     upper: Option<Upper>,
+    ribbed: bool,
 }
 
 /// Its younger bark, the right half of the texture: the heights it begins at
@@ -40,6 +41,7 @@ impl Wrap {
         let top = trunk.map_or(0.0, |s| s.origin.y);
         Wrap {
             tall: bark_size(b).1,
+            ribbed: b.pattern == BarkPattern::Ribbed,
             upper: b.upper.map(|u| Upper {
                 from: u.from * top,
                 to: (u.from + u.fade) * top,
@@ -159,6 +161,9 @@ pub(super) fn wood(
     detail: f64,
     wrap: &Wrap,
 ) {
+    if wrap.ribbed {
+        return ribs::flesh(out, limb, parent, stride, detail);
+    }
     let segments = ((f64::from(limb.segments) * detail).round() as usize).max(3);
     let last = limb.sections.len() - 1;
     let mut picked: Vec<usize> = (0..=last).step_by(stride).collect();

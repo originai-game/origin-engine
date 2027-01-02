@@ -251,6 +251,7 @@ pub enum BarkPattern {
     Plates,
     Peeling,
     Ringed,
+    Ribbed,
 }
 
 input!(LeafOutline {

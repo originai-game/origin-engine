@@ -38,6 +38,7 @@ mod levels;
 mod masses;
 mod outline;
 mod raster;
+mod ribs;
 mod skeleton;
 mod textures;
 mod wood;

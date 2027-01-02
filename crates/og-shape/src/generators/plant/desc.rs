@@ -197,6 +197,9 @@ pub enum BarkPattern {
     Peeling,
     /// Rings round the stem: a bamboo, a palm, a cherry.
     Ringed,
+    /// No bark but green flesh in ribs set with spines, round at its end: a
+    /// column cactus.
+    Ribbed,
 }
 
 /// The wood's surface.

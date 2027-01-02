@@ -123,6 +123,10 @@ pub(super) fn chain(
             } else {
                 let mut bare = wood_of(sk, &p.bark, |_| true, 2, 0.5);
                 bare.error = sk.limbs.iter().map(|l| l.base_radius).fold(0.0, f64::max) * 0.1;
+                if p.leaves.is_none() {
+                    // Its flowers are all it bears: it keeps them.
+                    bare.take_leaves(full.clone());
+                }
                 levels.push(bare);
             }
         }

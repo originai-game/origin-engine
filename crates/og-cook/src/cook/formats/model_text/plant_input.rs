@@ -154,6 +154,7 @@ pub(super) fn plant(
                 input::BarkPattern::Plates => BarkPattern::Plates,
                 input::BarkPattern::Peeling => BarkPattern::Peeling,
                 input::BarkPattern::Ringed => BarkPattern::Ringed,
+                input::BarkPattern::Ribbed => BarkPattern::Ribbed,
             }),
             plate_length: b.plate_length.unwrap_or(p.bark.plate_length),
             lichen: b.lichen.unwrap_or(p.bark.lichen),

@@ -683,7 +683,7 @@ impl Tiled {
 
 /// Octaves of [`Tiled`] noise over the unit square, `cells` lattice cells
 /// across x and down y at the first octave: its value (0..1) at a point.
-fn fbm(seed: u32, cells: [i64; 2], octaves: u32) -> impl Fn(f64, f64) -> f64 {
+pub(super) fn fbm(seed: u32, cells: [i64; 2], octaves: u32) -> impl Fn(f64, f64) -> f64 {
     let of: Vec<Tiled> = (0..octaves)
         .map(|o| Tiled::new(seed.wrapping_add(o * 0x9e37), cells.map(|c| c << o)))
         .collect();
@@ -758,7 +758,8 @@ fn bark_at(pattern: BarkPattern) -> Box<dyn Fn(f64, f64) -> (f64, f64)> {
             })
         }
         // Its plates are as long as the bark says ([`plates`]).
-        BarkPattern::Plates => Box::new(|_, _| (0.0, 0.0)),
+        // And flesh is [`super::ribs::skin`].
+        BarkPattern::Plates | BarkPattern::Ribbed => Box::new(|_, _| (0.0, 0.0)),
         BarkPattern::Peeling => {
             // Pale bark with dark lenticels across the stem and patches
             // peeled back to darker wood.
@@ -791,12 +792,12 @@ fn bark_at(pattern: BarkPattern) -> Box<dyn Fn(f64, f64) -> (f64, f64)> {
 /// A point of a bark: how high it stands, in texels, the multiplier on its
 /// colour, and how far that turns to the red of fresh wood under it.
 #[derive(Clone, Copy, Default)]
-struct Scale {
-    height: f64,
-    shade: f64,
-    fresh: f64,
+pub(super) struct Scale {
+    pub height: f64,
+    pub shade: f64,
+    pub fresh: f64,
     /// How far weather has paled and greyed it.
-    grey: f64,
+    pub grey: f64,
 }
 
 /// Cells `wide` across a tile and `long` up two, pushed about by `loose` of a
@@ -998,12 +999,13 @@ pub fn bark_texture(p: &Plant) -> (Vec<u8>, Vec<u8>, [u32; 2]) {
     );
     // How many texels of height the deepest crack is.
     let depth = match b.pattern {
-        BarkPattern::Smooth => 1.0,
+        BarkPattern::Smooth | BarkPattern::Ribbed => 1.0,
         BarkPattern::Peeling | BarkPattern::Ringed => 2.0,
         BarkPattern::Furrowed | BarkPattern::Plates => 5.0,
     };
     let own: Box<dyn Fn(f64, f64) -> Scale> = match b.pattern {
         BarkPattern::Plates => Box::new(plates(b.plate_length)),
+        BarkPattern::Ribbed => Box::new(super::ribs::skin()),
         BarkPattern::Furrowed if p.form.is_life() => Box::new(furrows()),
         pattern => {
             let at = bark_at(pattern);

@@ -4139,6 +4139,8 @@ pub enum PlantBarkPattern {
     peeling,
     /// Rings round the stem: a bamboo, a palm, a cherry.
     ringed,
+    /// Green flesh in ribs set with spines, round at its end: a column cactus.
+    ribbed,
 }
 
 /// Thin flakes of young bark over the top of a trunk whose foot has grown another, and on every limb, which is of the colour the trunk has where it leaves: an old pine's orange above its grey slabs.

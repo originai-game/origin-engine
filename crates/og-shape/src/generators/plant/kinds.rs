@@ -527,7 +527,7 @@ impl Kind {
                     2,
                     1,
                     0.12,
-                    bark([0.09, 0.24, 0.07], BarkPattern::Smooth),
+                    bark([0.125, 0.15, 0.092], BarkPattern::Ribbed),
                     [
                         lv(2.6, 0.17, 14, 10, 0.12, 0.008, 0.0, 3, 0.0, 0.0),
                         lv(1.2, 0.62, 12, 8, 0.12, 0.01, 0.0, 3, 88.0, 0.35),
@@ -537,14 +537,14 @@ impl Kind {
                 );
                 p.crown = OPEN;
                 p.flowers = Some(Flowers {
-                    share: 0.8,
-                    petals: 9,
-                    size: 0.07,
+                    share: 0.4,
+                    petals: 12,
+                    size: 0.06,
                     width: 0.4,
                     cup: 35.0,
-                    color: [0.9, 0.15, 0.35],
-                    color2: [0.9, 0.15, 0.35],
-                    center_color: [1.0, 0.8, 0.1],
+                    color: [0.78, 0.74, 0.6],
+                    color2: [0.78, 0.74, 0.6],
+                    center_color: [0.8, 0.6, 0.12],
                     ..Flowers::default()
                 });
                 (p, PlantLook::default())

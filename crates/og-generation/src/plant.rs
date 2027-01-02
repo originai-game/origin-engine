@@ -249,6 +249,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 wire::PlantBarkPattern::Plates => BarkPattern::Plates,
                 wire::PlantBarkPattern::Peeling => BarkPattern::Peeling,
                 wire::PlantBarkPattern::Ringed => BarkPattern::Ringed,
+                wire::PlantBarkPattern::Ribbed => BarkPattern::Ribbed,
             },
             plate_length: f64::from(d.bark.plate_length),
             lichen: f64::from(d.bark.lichen),
