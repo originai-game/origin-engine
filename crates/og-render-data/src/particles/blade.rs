@@ -37,6 +37,9 @@ const STEPS: f32 = 12.0;
 const WINDS: f32 = 0.35;
 /// The shortest and longest it lies before it is gone (s).
 pub const LIES: [f32; 2] = [4.0, 8.0];
+/// How far off the ground the middle of one that lies is, a share of its size:
+/// it is bent, and rests on its ends or its edges.
+const RISES: f32 = 0.1;
 /// How fast one that has come off what it lay on starts to turn again.
 const STIRS: f32 = 0.5;
 
@@ -50,7 +53,7 @@ fn heading(random: f32, up: f32) -> Vec3 {
 /// One tick of a blade `chord` across and `weight` of a leaf's weight for its
 /// face at `vel` in air moving at `air`, which
 /// gravity pulls down at `g`: how far it comes. One that lies (it does not
-/// turn) only leans on the ground.
+/// turn) only leans on the ground, from as high as it stands on a slope.
 pub(super) fn fall(
     (chord, weight): (f32, f32),
     p: &mut ParticleState,
@@ -59,10 +62,10 @@ pub(super) fn fall(
     g: f32,
     dt: f32,
 ) -> (Vec3, Vec3) {
-    let [_, mut turn, mut spin, random] = p.misc;
+    let [size, mut turn, mut spin, random] = p.misc;
     if spin == 0.0 {
         let rests = Vec3::new(0.0, -1.0, 0.0);
-        return (rests * dt, rests);
+        return (rests * (dt + 2.0 * RISES * size), rests);
     }
     let b = 0.5 * chord;
     let per = AIR / (weight * (MASS[0] + (MASS[1] - MASS[0]) * (random * 91.17).fract()));
@@ -114,7 +117,7 @@ pub(super) fn fall(
 /// What a tick's end leaves of a blade's turning: one that met ground it can
 /// lie on, `normal` its normal, settles on it and has its time to lie left.
 pub(super) fn land(p: &mut ParticleState, up: f32, normal: Option<Vec3>) {
-    let [_, turn, spin, random] = p.misc;
+    let [size, turn, spin, random] = p.misc;
     let Some(n) = normal.filter(|n| n.y > 0.5) else {
         if spin == 0.0 {
             p.misc[2] = STIRS;
@@ -125,6 +128,9 @@ pub(super) fn land(p: &mut ParticleState, up: f32, normal: Option<Vec3>) {
     let half = std::f32::consts::PI;
     let flat = lies + half * ((turn - lies) / half).round();
     (p.misc[1], p.misc[2]) = (turn + 0.3 * (flat - turn), 0.0);
+    for (at, n) in p.pos_age.iter_mut().zip(n.to_array()) {
+        *at += RISES * size * n;
+    }
     let left = LIES[0] + (LIES[1] - LIES[0]) * (random * 17.31).fract();
     if spin != 0.0 {
         p.vel_life[3] = p.vel_life[3].min(p.pos_age[3] + left);

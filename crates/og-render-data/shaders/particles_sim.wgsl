@@ -529,13 +529,14 @@ const BLADE_WAKE: f32 = 0.1;
 const BLADE_STEP: f32 = 0.0028;
 const BLADE_STEPS: f32 = 12.0;
 const BLADE_LIES: vec2<f32> = vec2<f32>(4.0, 8.0);
+const BLADE_RISES: f32 = 0.1;
 const BLADE_STIRS: f32 = 0.5;
 
 fn blade_fall(ei: u32, p: Particle, v0: vec3<f32>, air: vec3<f32>, dt: f32) -> Step {
   let at = p.pos_age.xyz;
   if (p.misc.z == 0.0) {
     let rests = vec3<f32>(0.0, -1.0, 0.0);
-    return Step(at, at + rests * dt, rests, dt, p.misc.yz);
+    return Step(at, at + rests * (dt + 2.0 * BLADE_RISES * p.misc.x), rests, dt, p.misc.yz);
   }
   let g = -sim_entries[ei].forces.y;
   let b = 0.5 * sim_entries[ei].attract_axis.w;
@@ -600,6 +601,7 @@ fn blade_land(ei: u32, p0: Particle, b: Bounce) -> Particle {
   let lies = -atan(dot(b.n, blade_heading(p.misc.w, p.pos_age.y - sim_entries[ei].transform[3].y)) / b.n.y);
   let flat = lies + PI * round((p.misc.y - lies) / PI);
   p.misc.y += 0.3 * (flat - p.misc.y);
+  p.pos_age = vec4<f32>(p.pos_age.xyz + b.n * (BLADE_RISES * p.misc.x), p.pos_age.w);
   if (p.misc.z != 0.0) {
     p.vel_life.w = min(p.vel_life.w, p.pos_age.w + mix(BLADE_LIES.x, BLADE_LIES.y, fract(p.misc.w * 17.31)));
   }

@@ -1441,6 +1441,11 @@ fn a_blade_falls_as_a_leaf_does_and_lies_where_it_lands() {
             let (since, lay) = *landed[i].get_or_insert((t, at));
             let lies = (t - since) as f32 / rate;
             assert!(lay.distance(at) < 0.05 && lies <= LIES[1] + 0.1);
+            // Bent, it would be half in the ground with its middle on it.
+            assert!(
+                (at.dot(slope) - 0.1 * p.misc[0]).abs() < 2e-3,
+                "leaf {i}: {at}"
+            );
             if lies > 1.0 {
                 let up = 12.0 - at.y;
                 let a = std::f32::consts::TAU * (p.misc[3] * 43.758).fract() - 0.35 * up;
