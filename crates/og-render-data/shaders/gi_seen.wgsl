@@ -43,6 +43,7 @@ fn gi_gather_seen(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, open: f32, eye: vec3
   var s = gi_gather(p + eye * reach.y, n, v, max(open - reach.y, 0.0), true);
   if (reach.x >= 1.0 || s.w <= 0.0) { return s; }
   let roofed = 1.0 - smoothstep(0.1, 0.3, gi_open_over(s, intensity));
-  s.w *= max(reach.x, roofed * (1.0 - smoothstep(0.75 * GI_ROUND, GI_ROUND, far)));
+  // (Whole: a room's capture point may itself stand where the field fades out.)
+  s.w = max(s.w * reach.x, roofed * (1.0 - smoothstep(0.75 * GI_ROUND, GI_ROUND, far)));
   return s;
 }
