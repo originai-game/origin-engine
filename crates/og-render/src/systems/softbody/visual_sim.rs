@@ -1282,6 +1282,12 @@ mod tests {
             / columns as f32
     }
 
+    /// Is it more than a twentieth from what it should be, or no number?
+    fn off(is: f32, should: f32) -> bool {
+        let by = (is / should - 1.0).abs();
+        by.is_nan() || by >= 0.05
+    }
+
     /// The laws og-physics' tests/fabric.rs holds the solver on the CPU to.
     #[test]
     #[ignore = "requires GPU"]
@@ -1300,7 +1306,7 @@ mod tests {
         };
         let mut wrong = Vec::new();
         for (length, spacing) in [(0.06f32, 0.02f32), (0.06, 0.01), (0.1, 0.02)] {
-            let bend = 0.5 * 9.81 * length.powi(3);
+            let bend = 0.5 * 9.81 * length * length * length;
             let fabric = Fabric {
                 bend_warp: bend,
                 bend_weft: 8.0 * bend,
@@ -1313,11 +1319,12 @@ mod tests {
             };
             let half = spacing * 0.5;
             let tip = tip(&renderer, Vec3::X, 2.0 * length, spacing, body) + Vec3::X * half;
-            let angle = (-tip.y).atan2(tip.x);
-            let share = ((angle * 0.5).cos() / (8.0 * angle.tan())).cbrt();
+            let angle = og_core::math::atan2(-tip.y, tip.x);
+            let share = og_core::math::cos(angle * 0.5) / (8.0 * -tip.y / tip.x);
+            let share = og_core::math::cbrt(share);
             let what = (length, spacing, (2.0 * length + half) * share);
             println!("bending length, spacing, measured: {what:?}");
-            if !((what.2 / length - 1.0).abs() < 0.05) {
+            if off(what.2, length) {
                 wrong.push(what);
             }
         }
@@ -1335,7 +1342,7 @@ mod tests {
             let should = 9.81 * 5.0 * 0.4 * 0.4 / (2.0 * warp);
             let by = -tip(&renderer, Vec3::NEG_Y, 0.4, spacing, body).y - 0.4;
             println!("{warp} N/m at {spacing}: {by} of {should}");
-            if !((by / should - 1.0).abs() < 0.05) {
+            if off(by, should) {
                 wrong.push((warp, should, by));
             }
         }

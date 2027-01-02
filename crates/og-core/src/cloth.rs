@@ -175,8 +175,10 @@ impl Sheet {
                 .unwrap_or(Vec3::X)
                 .normalize()
         };
+        /// What an edge has on one side: a triangle's third point, its warp and its area.
+        type Side = (u32, Vec3, f32);
         let mut sheet = Sheet::default();
-        let mut edges: BTreeMap<(u32, u32), Vec<(u32, Vec3, f32)>> = BTreeMap::new();
+        let mut edges: BTreeMap<(u32, u32), Vec<Side>> = BTreeMap::new();
         for &ids in triangles {
             let [a, b, c] = ids.map(at);
             let normal = (b - a).cross(c - a);

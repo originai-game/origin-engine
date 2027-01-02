@@ -9,9 +9,16 @@ use crate::support;
 
 use og_core::cloth::FABRIC_COTTON;
 use og_core::glam::Vec3;
+use og_core::math::{atan2, cbrt, cos};
 use og_physics::*;
 
 const GRAVITY: f32 = 9.81;
+
+/// Is it more than a twentieth from what it should be, or no number?
+fn off(is: f32, should: f32) -> bool {
+    let by = (is / should - 1.0).abs();
+    by.is_nan() || by >= 0.05
+}
 
 /// A strip `long` by `wide`, its points `spacing` apart, that runs from the
 /// origin along `along`, held up to there and `back` rows behind it.
@@ -101,7 +108,7 @@ fn a_strip_bends_over_an_edge_as_its_rigidity_says_at_any_spacing() {
         (0.1, 0.02, false),
         (0.1, 0.02, true),
     ] {
-        let bending = density * GRAVITY * length.powi(3);
+        let bending = density * GRAVITY * length * length * length;
         let rig = strip(Vec3::X, 2.0 * length, 0.04, spacing, 2);
         // The other way bends eight times as hard, to twice the length.
         let (rig, bend_warp, bend_weft) = if weft {
@@ -121,13 +128,13 @@ fn a_strip_bends_over_an_edge_as_its_rigidity_says_at_any_spacing() {
         // What an edge bends is the cloth half a spacing to each side of it,
         // so the last held row holds the strip from half a spacing behind it.
         let tip = tip(&rig, garment) + Vec3::X * (spacing * 0.5);
-        let angle = (-tip.y).atan2(tip.x);
+        let angle = atan2(-tip.y, tip.x);
         let long = 2.0 * length + spacing * 0.5;
-        let measured = long * ((angle * 0.5).cos() / (8.0 * angle.tan())).cbrt();
+        let measured = long * cbrt(cos(angle * 0.5) / (8.0 * -tip.y / tip.x));
         let what =
             format!("a bending length of {length} m is {measured} m at {spacing} m, weft {weft}");
         println!("{what}");
-        if !((measured / length - 1.0).abs() < 0.05) {
+        if off(measured, length) {
             wrong.push(what);
         }
     }
@@ -164,7 +171,7 @@ fn a_strip_stretches_under_its_weight_as_its_stiffness_says() {
         let what =
             format!("{stiffness} N/m gives {by} m of {should} m at {spacing} m, weft {weft}");
         println!("{what}");
-        if !((by / should - 1.0).abs() < 0.05) {
+        if off(by, should) {
             wrong.push(what);
         }
     }
