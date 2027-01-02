@@ -1356,13 +1356,22 @@ pub(crate) fn field(
             None => None,
         };
         let mut recipe = og_generation::terrain_recipe(d, heights, preserve)?;
-        // Splice district streets before materials so both untiled and tiled
-        // terrains natively compose with districts (eliminating Tiled+District
-        // rejection).
+        // District streets go in where a recipe's own corridors stand: before
+        // the geology built on the ground they leave, and the materials.
         let at = recipe
             .steps
             .iter()
-            .position(|s| matches!(s, og_worldgen::terrain::Step::Materials(_)))
+            .position(|s| {
+                use og_worldgen::terrain::Step;
+                matches!(
+                    s,
+                    Step::Cliffs(..)
+                        | Step::Slopes(_)
+                        | Step::Volumes(_)
+                        | Step::Caves(_)
+                        | Step::Materials(_)
+                )
+            })
             .unwrap_or(recipe.steps.len());
         recipe
             .steps
