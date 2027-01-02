@@ -357,7 +357,7 @@ struct Made {
     dependencies: Vec<PathBuf>,
 }
 
-/// Every model is made a glb and loaded (vox, FBX and OBJ, text models,
+/// Every model is made a glb and loaded (vox, FBX, text models,
 /// fracture), and every source hashed. Independent sources import in
 /// parallel; modelGeometry consumers wait for their imported operands.
 pub(crate) fn import(
@@ -820,6 +820,19 @@ fn import_source(
     }
     type Imported = (Vec<(String, Vec<u8>)>, Vec<String>);
     let mut imported: Option<Imported> = None;
+    if s.kind == &crate::cook::model::MODEL {
+        match foreign::to_glb(&s.bytes, &s.path, &read) {
+            Ok(None) => {}
+            Ok(Some(made)) => {
+                s.bytes = made.glb;
+                imported = Some((made.read, made.notes));
+            }
+            Err(e) => {
+                s.error = Some(e);
+                return None;
+            }
+        }
+    }
     // Checked declarations write native geometry directly to glTF.
     if let Some(model) = &authored {
         match model.glb(0, og_shape::generators::Canopy::Leaves, texture_cache) {

@@ -1,4 +1,4 @@
-//! Import a GLB or glTF mesh, resolving external buffers and images
+//! Import a GLB, glTF or FBX mesh, resolving external buffers and images
 //! beside it through the same [`Files`].
 
 use std::path::{Path, PathBuf};
@@ -191,7 +191,7 @@ fn is_confined_relative_uri(uri: &str) -> bool {
 }
 
 /// The extensions read as meshes.
-pub const MESH_EXTENSIONS: [&str; 2] = ["glb", "gltf"];
+pub const MESH_EXTENSIONS: [&str; 3] = ["glb", "gltf", "fbx"];
 
 /// A path's extension, lower case ("" if none).
 pub fn extension(p: &Path) -> String {
@@ -211,7 +211,7 @@ pub fn is_mesh(p: &Path) -> bool {
 pub struct Mesh {
     /// The file's stem: the name outputs get.
     pub name: String,
-    /// The format, by the file's extension (`glb`, `gltf`).
+    /// The format, by the file's extension (`glb`, `gltf`, `fbx`).
     pub format: String,
     /// What the importer read.
     pub imported: Imported,
@@ -222,6 +222,7 @@ pub fn load_mesh(files: &dyn Files, input: &Path, d: &Import) -> Result<Mesh, Fa
     mesh_bytes(files, input, read_mesh(files, input)?, d)
 }
 
+/// A mesh file as glTF: other formats are converted as the cook does.
 pub(super) fn read_mesh(files: &dyn Files, input: &Path) -> Result<Vec<u8>, Failure> {
     if !is_mesh(input) {
         return Err(Failure::Usage(format!(
@@ -229,7 +230,9 @@ pub(super) fn read_mesh(files: &dyn Files, input: &Path) -> Result<Vec<u8>, Fail
             MESH_EXTENSIONS.join(", ")
         )));
     }
-    files.read(input)
+    let bytes = files.read(input)?;
+    let made = og_cook::cook::foreign::to_glb(&bytes, input, &resolver(files, input));
+    Ok(made.map_err(failed)?.map_or(bytes, |m| m.glb))
 }
 
 /// Both importers resolve resources under the same model directory.
