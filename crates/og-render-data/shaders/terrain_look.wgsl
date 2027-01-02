@@ -164,20 +164,23 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
     let plane = proj.planes[k];
     // The taps here (the normal's too), then, for the albedo, on the
     // unfolded wall, in one loop (one copy of the taps' code: DXC inlines
-    // every call).
+    // every call). In from a wall its stone is higher: a read that comes
+    // out lower went past a small stone into the ground beyond it, whose
+    // colour then stood on the stone in triangles.
     var m: PlaneSample;
     var a = vec4<f32>(0.0);
     // (Its bound read, not a constant: NVIDIA's compiler unrolls a
     // constant one, and copies of the taps' code cost it compile time.)
     let reads = select(1u, 2u, has_albedo && !(at.wall <= 0.0));
     for (var j = 0u; j < reads; j++) {
-      let share = select(at.wall, 1.0 - at.wall, j == 0u);
       let here = j == 0u;
-      let color = has_albedo && share > 0.0;
-      if (!color && !(here && has_normal)) { continue; }
-      let taps = plane_taps(i, plane, select(at.p, p, here), select(at.dpx, dpx, here), select(at.dpy, dpy, here), color, here && has_normal, tilt);
-      if (here) { m = taps; }
-      if (color) { a += taps.albedo * share; }
+      let taps = plane_taps(i, plane, select(at.p, p, here), select(at.dpx, dpx, here), select(at.dpy, dpy, here), has_albedo, here && has_normal, tilt);
+      if (here) {
+        m = taps;
+        a = taps.albedo;
+      } else {
+        a = mix(a, taps.albedo, at.wall * smoothstep(0.0, 0.08, taps.albedo.a - a.a));
+      }
     }
     if (has_albedo) { albedo += a * proj.w[k]; }
     if (has_normal) {
