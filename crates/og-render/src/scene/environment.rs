@@ -894,6 +894,9 @@ pub struct ExposureMeter {
     /// surfaces are sampled. The frame meter takes over where emitters
     /// outshine a white scene and its background. Default 0.7.
     pub incident: f32,
+    /// How far the day seen from under a roof is brought down to the room
+    /// (0 to 1: glare.wgsl). Default 1.
+    pub outside: f32,
 }
 
 impl Default for ExposureMeter {
@@ -903,6 +906,7 @@ impl Default for ExposureMeter {
             high: 0.95,
             centre: 0.5,
             incident: 0.7,
+            outside: 1.0,
         }
     }
 }

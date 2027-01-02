@@ -11,6 +11,7 @@ use crate::deferred::Deferred;
 use crate::frame::FrameUniform;
 
 const LABEL: &str = "air under a roof";
+pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
 /// The pass's module (`super::shader_sources` validates it).
 pub(super) fn source() -> String {
@@ -37,7 +38,7 @@ impl Roof {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Float,
+            format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
             texture_binding_view_dimension: None,
@@ -63,7 +64,7 @@ impl Roof {
                 crate::deferred::AsModule::module(&module),
                 "fs_air_roof",
                 &layout,
-                wgpu::TextureFormat::Rgba32Float,
+                FORMAT,
                 None,
                 &[],
             );
@@ -76,6 +77,16 @@ impl Roof {
             staging,
             pipeline,
         }
+    }
+
+    /// Keeps what [`Self::encode`] last took in `to`, a texel of its own: other
+    /// views take theirs before the frame's exposure reads it.
+    pub(crate) fn keep(&self, encoder: &mut crate::Encoder, to: &wgpu::Texture) {
+        encoder.copy_texture_to_texture(
+            self.texture.as_image_copy(),
+            to.as_image_copy(),
+            self.texture.size(),
+        );
     }
 
     /// Takes it at the eye of `group`, a view's frame group, into `uniforms`:

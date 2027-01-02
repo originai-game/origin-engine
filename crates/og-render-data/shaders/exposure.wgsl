@@ -25,13 +25,14 @@
 struct Adapt {
   speed: vec4<f32>,     // x: seconds since the previous adapted frame, y: up EV/s, z: down EV/s, w: 1 snaps to the target
   meter: vec4<f32>,     // x: compensation, y: min ev, z: max ev, w: the ease (EV)
-  incident: vec4<f32>,  // x: the incident meter's share (0: the frame's own alone)
+  incident: vec4<f32>,  // x: the incident meter's share (0: the frame's own alone), y: how far the day outside is brought down (0: not at all)
 };
 @group(0) @binding(0) var metered: texture_2d<f32>;
 @group(0) @binding(1) var previous: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> adapt: Adapt;
 @group(0) @binding(3) var incident: texture_2d<f32>;
 @group(0) @binding(4) var pre_exposure: texture_2d<f32>;
+@group(0) @binding(5) var outside: texture_2d<f32>; // air_roof.wgsl
 
 // The brightest a surface shows under the incident light, as a
 // reflectance: a white of 1 (fresh snow is 0.9).
@@ -83,8 +84,41 @@ fn shown(ev: f32, avg: f32) -> f32 {
   return min(ev, key + GLARE_ROOM - avg);
 }
 
+// Where the glare of a day seen from under a roof starts and where a grey
+// card out in that day is shown (exposed luminances): past a lit room's
+// walls, and bright, with the tone curve's last stops left for the sky.
+const GLARE_START: f32 = 0.5;
+const GLARE_DAY: f32 = 1.0;
+// How much of it the eye takes on a second as it goes in or out.
+const GLARE_PACE: f32 = 2.0;
+
+// The glare's row (glare.wgsl `glare_row`) of a frame shown with `show`. A
+// night has none, nor a room as bright as its day; nor a porch, a street or
+// a wood, which a roof hides too little of the sky from. z: how far under a
+// roof the eye has come to be.
+fn glare(show: f32) -> vec4<f32> {
+  let start = log2(GLARE_START);
+  let seen = textureLoad(outside, vec2<i32>(0), 0).xy;
+  var under = adapt.incident.y * finite_or(smoothstep(0.7, 0.9, seen.x), 0.0);
+  if (adapt.speed.w < 0.5) {
+    let before = finite_or(textureLoad(previous, vec2<i32>(1, 0), 0).z, under);
+    let step = adapt.speed.x * GLARE_PACE;
+    under = clamp(under, before - step, before + step);
+  }
+  let room = log2(GLARE_DAY) - start;
+  let day = max(finite_or(seen.y + show, start) - start, room);
+  return vec4<f32>(start, mix(1.0, room / day, under), under, 0.0);
+}
+
+// The first texel the exposures, the second the glare's row.
 @fragment
 fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
+  let e = exposures();
+  if (in.pos.x >= 1.0) { return glare(e.b); }
+  return e;
+}
+
+fn exposures() -> vec4<f32> {
   let stored = textureLoad(pre_exposure, vec2<i32>(0), 0);
   let pre = finite_or(log2(stored.x), 0.0);
   let seen = incident_log(incident).xy;

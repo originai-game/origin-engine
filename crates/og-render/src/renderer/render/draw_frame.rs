@@ -475,9 +475,10 @@ impl Renderer {
                     )
                     .ahead(),
             !air || self.aerial.fill_pipeline(&self.device).ahead(),
-            !crate::aerial::wanted(scene) || self.aerial.roof.pipeline.ahead(),
+            !(auto || crate::aerial::wanted(scene)) || self.aerial.roof.pipeline.ahead(),
             !quality.bloom || post.bloom.is_none() || self.post.bloom_spd.ahead(),
             !auto || self.post.exposure_hist.ahead(),
+            !auto || self.post.glare_ahead(),
             !quality.contact_shadows || !self.reach.world || self.post.contact.ahead(),
             !depth_mips || self.post.depth_mips.ahead(),
             !quality.global_illumination || post.gi.is_none() || self.post.probe_light.ahead(),

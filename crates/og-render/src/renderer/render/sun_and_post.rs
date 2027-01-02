@@ -128,6 +128,10 @@ impl Renderer {
             lens_flare.as_ref().map(|f| (f, flare_turn)),
             hdr_curve,
         );
+        let outside = match self.air_roof(scene) {
+            Some(_) => scene.look.post.exposure_meter.outside.clamp(0.0, 1.0),
+            None => 0.0,
+        };
         self.post.advance_exposure(
             &self.queue,
             camera.exposure,
@@ -136,6 +140,7 @@ impl Renderer {
                 _ => 0.0,
             },
             crate::post::incident::weight(scene, submerged),
+            outside,
             scene.frame.tick,
             scene.frame.tick_rate,
             scene.frame.frame_dt_s,

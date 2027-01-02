@@ -124,6 +124,8 @@ impl PostPasses {
                 ),
                 // The lens flare (`flare.rs`), black without one.
                 layout_entry(6, float_texture(true)),
+                // The light about the frame's bright parts (glare.wgsl).
+                layout_entry(7, float_texture(true)),
             ],
         });
         let fx_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -323,6 +325,7 @@ impl PostPasses {
                 layout_entry(2, UNIFORM),
                 layout_entry(3, float_texture(false)),
                 layout_entry(4, float_texture(false)),
+                layout_entry(5, float_texture(false)),
             ],
         });
         let adapt = deferred_fullscreen(
@@ -355,25 +358,43 @@ impl PostPasses {
             })
         };
         let textures = [
-            exposure_texture("adapted exposure", 1),
-            exposure_texture("adapted exposure", 1),
+            exposure_texture("adapted exposure", EXPOSURE_TEXELS),
+            exposure_texture("adapted exposure", EXPOSURE_TEXELS),
         ];
         let views = [
             textures[0].create_view(&Default::default()),
             textures[1].create_view(&Default::default()),
         ];
         let incident = super::incident::IncidentMeter::new(device);
+        let outside = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("day over a roof"),
+            size: wgpu::Extent3d::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: crate::media::roof::FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
         let exposure = ExposureState {
+            outside_view: outside.create_view(&Default::default()),
+            outside,
             pre: super::pre_exposure::PreExposure::new(device, &views, &incident.view),
             views,
             textures,
-            saves: exposure_texture("adapted exposure saves", EXPOSURE_SAVES),
+            saves: exposure_texture("adapted exposure saves", EXPOSURE_SAVES * EXPOSURE_TEXELS),
             ring: vec![None; EXPOSURE_SAVES as usize],
             next_id: 1,
             last: None,
             drawn: None,
             incident,
         };
+        let glare =
+            [("glare", "fs_glare"), ("glare spread", "fs_glare_spread")].map(|(label, entry)| {
+                let format = super::GLARE_FORMAT;
+                deferred_fullscreen(device, label, &post_shader, entry, &post_pl, format, None)
+            });
         let prefilter = deferred_fullscreen(
             device,
             "bloom prefilter",
@@ -641,6 +662,7 @@ impl PostPasses {
             adapt,
             adapt_buffer: uniform("exposure adapt", std::mem::size_of::<AdaptUniform>()),
             exposure,
+            glare,
             prefilter,
             down,
             up,

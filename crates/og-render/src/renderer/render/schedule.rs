@@ -273,6 +273,8 @@ pub(crate) struct PassDecisions<'a> {
     pub lens_rain: bool,
     pub custom_posts: u32,
     pub auto_exposure: bool,
+    /// The frame may see the day from under a roof (glare.wgsl).
+    pub glare: bool,
     /// Development-only one-shot telemetry histogram meter pass when manual
     /// exposure is active (`#[cfg(not(feature = "publish"))]`).
     #[cfg(not(feature = "publish"))]
@@ -479,6 +481,10 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         // Every auto exposure adapts (at once at speed 0), which the next
         // frame's TAA reads as its pre-exposure.
         push(FramePass::Adapt);
+        if d.glare {
+            push(FramePass::Glare);
+            push(FramePass::GlareSpread);
+        }
     } else {
         #[cfg(not(feature = "publish"))]
         if d.telemetry_meter && caps.contains(Caps::COMPUTE) {

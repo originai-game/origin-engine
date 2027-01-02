@@ -136,6 +136,8 @@ impl Renderer {
                 lens_rain: effects.lens_rain.is_some(),
                 custom_posts: effects.custom_posts.len() as u32,
                 auto_exposure,
+                glare: scene.look.post.exposure_meter.outside > 0.0
+                    && self.air_roof(scene).is_some(),
                 #[cfg(not(feature = "publish"))]
                 telemetry_meter: self.post.exposure_hist.telemetry_requested(),
                 bloom,

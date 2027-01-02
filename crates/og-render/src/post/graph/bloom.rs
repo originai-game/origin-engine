@@ -28,6 +28,7 @@ impl Bloom {
             };
         }
         let glow = cx.view_of(FramePass::Glow, GraphTarget::Glow);
+        let glare = cx.view_of(FramePass::Glare, GraphTarget::Glare);
         if let Some(spd) = cx.graph.bloom_spd() {
             let prefilter = cx.pair(|slot| {
                 cx.passes.bloom_spd.bind_prefilter(
@@ -37,6 +38,7 @@ impl Bloom {
                     cx.source(slot),
                     cx.lum(slot),
                     glow,
+                    glare,
                     spd,
                 )
             });
@@ -75,15 +77,20 @@ impl Bloom {
             .count() as u32
             + 1;
         let level = |label: &str, i: u32| {
-            cx.post_group(label, cx.view(GraphTarget::Bloom(i as u8)), black, 0, black)
+            cx.post_group(
+                label,
+                cx.view(GraphTarget::Bloom(i as u8)),
+                black,
+                0,
+                black,
+                black,
+            )
         };
         Bloom {
             compute: None,
-            prefilter: Some(
-                cx.pair(|slot| {
-                    cx.post_group("bloom prefilter", cx.source(slot), glow, slot, black)
-                }),
-            ),
+            prefilter: Some(cx.pair(|slot| {
+                cx.post_group("bloom prefilter", cx.source(slot), glow, slot, black, glare)
+            })),
             down: (0..levels - 1).map(|i| level("bloom down", i)).collect(),
             up: (1..levels).map(|i| level("bloom up", i)).collect(),
         }

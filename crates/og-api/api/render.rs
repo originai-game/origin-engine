@@ -1039,6 +1039,13 @@ pub struct RenderSettings {
     #[og::unit(ratio)]
     #[og::tunable]
     pub autoExposureIncident: f32,
+    /// How far auto exposure brings the day outside down to a room seen with it, 0 to 1. Under a roof that hides most of the sky, by day, what stands outside the windows and doors is shown a little brighter than the room, its sky and scenery with their own contrast, and the room as it is without; the eye takes half a second to it as it goes in or out, and none at a camera cut. 1, the default, does so whole; 0 gives the frame one exposure, and a window far brighter than its room is white with a wide glow. Nothing changes out of doors, at night, or without the light field of og.GlobalIllumination, which tells a roof.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub autoExposureOutside: f32,
     /// How fast auto exposure rises when the view gets darker, in EV per second of game time: each drawn frame moves it by at most the speed times the ticks since the last drawn frame, never by the wall clock, easing in over the last 1.5 EV (exponentially, so it settles without a visible stop); 0 is instant. Snapshots and probe sweeps carry the adapted exposure.
     #[og::default(1)]
     #[og::min(0)]

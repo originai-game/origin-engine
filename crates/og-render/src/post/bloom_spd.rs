@@ -9,6 +9,7 @@ use crate::deferred::Deferred;
 const WGSL: &str = concat!(
     wgsl_library!("fullscreen.wgsl"),
     wgsl!("bloom_chain.wgsl"),
+    wgsl!("glare.wgsl"),
     wgsl!("bloom_spd.wgsl"),
 );
 
@@ -157,6 +158,7 @@ impl BloomSpdPass {
                 (3, B::Tex(false)),
                 (4, B::Tex(true)),
                 (5, B::Storage(BLOOM_SPD_FORMAT)),
+                (6, B::Tex(true)),
             ],
         );
         let down_layout = make_layout(
@@ -216,7 +218,7 @@ impl BloomSpdPass {
     }
 
     /// The prefilter's group: the lit image `source` under the exposure of
-    /// `luminance`, with the 2D `glow`, into level 0.
+    /// `luminance`, its `glare` taken down, with the 2D `glow`, into level 0.
     #[allow(clippy::too_many_arguments)]
     pub fn bind_prefilter(
         &self,
@@ -226,6 +228,7 @@ impl BloomSpdPass {
         source: &wgpu::TextureView,
         luminance: &wgpu::TextureView,
         glow: &wgpu::TextureView,
+        glare: &wgpu::TextureView,
         spd: &BloomSpd,
     ) -> wgpu::BindGroup {
         crate::volumetric::bind_at(
@@ -239,6 +242,7 @@ impl BloomSpdPass {
                 (3, wgpu::BindingResource::TextureView(luminance)),
                 (4, wgpu::BindingResource::TextureView(glow)),
                 (5, wgpu::BindingResource::TextureView(spd.down_view(0))),
+                (6, wgpu::BindingResource::TextureView(glare)),
             ],
         )
     }

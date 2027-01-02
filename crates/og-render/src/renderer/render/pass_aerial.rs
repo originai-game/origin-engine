@@ -61,10 +61,12 @@ impl Pass for AerialPass {
 }
 
 impl Renderer {
-    /// What a roof hides of the sky from a view's eye, for a frame whose views
-    /// have the air and a field that tells it.
+    /// What a roof hides of the sky from a view's eye, for a frame with a field
+    /// that tells it: for its air, and for the day its exposure meets outside
+    /// (glare.wgsl).
     pub(super) fn air_roof(&self, scene: &RenderScene) -> Option<&crate::media::roof::Roof> {
-        (crate::aerial::wanted(scene) && self.lights.field.has_probes())
+        let auto = matches!(scene.frame.camera.exposure, crate::Exposure::Auto { .. });
+        ((crate::aerial::wanted(scene) || auto) && self.lights.field.has_probes())
             .then_some(&self.aerial.roof)
     }
 }

@@ -19,10 +19,17 @@ impl PostPasses {
         }
     }
 
+    /// Asks for the glare's pipelines; whether they are made.
+    pub fn glare_ahead(&self) -> bool {
+        let made = [self.glare[0].ahead(), self.glare[1].ahead()];
+        made.iter().all(|&m| m)
+    }
+
     /// Advances the adapted exposure's clock to this frame's tick and writes
     /// the adaptation's and the pre-exposure's uniforms. `slot` is the
     /// texture this frame writes; `incident` is the incident meter's share
-    /// of the metered luminance (`incident::weight`). The frame's
+    /// of the metered luminance (`incident::weight`), `outside`
+    /// `ExposureMeter::outside` (0 without this frame's `ExposureState::outside`). The frame's
     /// pre-exposure and adapt passes do the rest. Auto exposure adapts (at
     /// once in a direction whose speed is 0, [`Exposure::adaptation`]); a
     /// manual one starts the next auto frame afresh. `at_once`: it reaches
@@ -36,6 +43,7 @@ impl PostPasses {
         exposure: Exposure,
         background_luma: f32,
         incident: f32,
+        outside: f32,
         tick: u64,
         tick_rate: f32,
         frame_dt_s: f32,
@@ -92,7 +100,7 @@ impl PostPasses {
                 max_ev.max(min_ev),
                 crate::scene::ADAPT_EASE_EV,
             ],
-            incident: [incident, 0.0, 0.0, 0.0],
+            incident: [incident, outside, 0.0, 0.0],
         };
         crate::traffic::write_buffer(queue, &self.adapt_buffer, 0, bytemuck::bytes_of(&u));
     }
@@ -106,7 +114,7 @@ impl PostPasses {
         self.exposure.pre.set_manual(None);
     }
 
-    fn texel_copy(
+    fn texels_copy(
         encoder: &mut crate::Encoder,
         from: &wgpu::Texture,
         from_x: u32,
@@ -135,7 +143,7 @@ impl PostPasses {
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::Extent3d {
-                width: 1,
+                width: EXPOSURE_TEXELS,
                 height: 1,
                 depth_or_array_layers: 1,
             },
@@ -151,12 +159,12 @@ impl PostPasses {
         self.exposure.next_id += 1;
         let at = (id % EXPOSURE_SAVES as u64) as u32;
         if let Some((written, _)) = self.exposure.drawn {
-            Self::texel_copy(
+            Self::texels_copy(
                 encoder,
                 &self.exposure.textures[written],
                 0,
                 &self.exposure.saves,
-                at,
+                at * EXPOSURE_TEXELS,
             );
         }
         self.exposure.ring[at as usize] = Some(ExposureSave {
@@ -177,7 +185,8 @@ impl PostPasses {
         let kept = entry.filter(|s| s.drawn);
         if kept.is_some() {
             for t in &self.exposure.textures {
-                Self::texel_copy(encoder, &self.exposure.saves, at as u32, t, 0);
+                let from = at as u32 * EXPOSURE_TEXELS;
+                Self::texels_copy(encoder, &self.exposure.saves, from, t, 0);
             }
         }
         // Both textures hold them: whichever the next frame reads.

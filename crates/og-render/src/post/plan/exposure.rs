@@ -35,6 +35,14 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         FramePass::Adapt => {
             g.pass(key, PassKind::Raster, &[metered], &[GraphTarget::Exposure]);
         }
+        FramePass::Glare => {
+            let reads = [cx.lit, cx.lum];
+            g.pass(key, PassKind::Raster, &reads, &[GraphTarget::GlareRaw]);
+        }
+        FramePass::GlareSpread => {
+            let reads = [GraphTarget::GlareRaw, cx.lum];
+            g.pass(key, PassKind::Raster, &reads, &[GraphTarget::Glare]);
+        }
         _ => unreachable!("{p:?} is not an exposure pass"),
     }
 }

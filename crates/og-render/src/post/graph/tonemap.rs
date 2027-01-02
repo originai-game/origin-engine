@@ -16,6 +16,7 @@ impl BindCx<'_> {
         bloom: &wgpu::TextureView,
         slot: usize,
         flare: &wgpu::TextureView,
+        glare: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         self.group(
             label,
@@ -28,6 +29,7 @@ impl BindCx<'_> {
                 tex(bloom),
                 tex(self.lut),
                 tex(flare),
+                tex(glare),
             ],
         )
     }
@@ -45,8 +47,10 @@ impl Tonemap {
             None => cx.view_of(FramePass::BloomPrefilter, GraphTarget::Bloom(0)),
         };
         let flare = cx.view_of(FramePass::FlareBlurY, GraphTarget::Flare);
+        let glare = cx.view_of(FramePass::Glare, GraphTarget::Glare);
         Tonemap {
-            groups: cx.pair(|slot| cx.post_group("post", cx.source(slot), bloom, slot, flare)),
+            groups: cx
+                .pair(|slot| cx.post_group("post", cx.source(slot), bloom, slot, flare, glare)),
         }
     }
 

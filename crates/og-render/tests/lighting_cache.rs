@@ -1711,6 +1711,107 @@ fn the_air_in_a_cave_takes_none_of_the_sky() {
     assert!(reflected < 0.0001, "{reflected} reflected");
 }
 
+/// A room a window hardly lights, by day, seen as auto exposure shows it: the
+/// room, and through the window the sky and what stands before it, neither
+/// burnt out nor spread over the wall round it. The day is as bright from out
+/// there as it ever was.
+#[test]
+#[ignore = "requires GPU"]
+fn the_day_shows_through_a_rooms_window() {
+    const SIZE: u32 = 256;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.lighting.environment.background = Background::Procedural;
+    scene.look.post.gi = Some(og_render::GlobalIllumination::default());
+    scene.look.post.bloom = Some(og_render::Bloom::default());
+    let mut board = |albedo: f32| {
+        scene.add_material(Material {
+            base_color: [albedo, albedo, albedo, 1.0],
+            roughness: 1.0,
+            ..Default::default()
+        })
+    };
+    let (wall, post) = (board(0.4), board(0.02));
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+    // 8 by 4 by 8 m, with a window 2 m wide and 1.5 m high, on a plain, and a
+    // post out before it.
+    for (at, size, material) in [
+        (
+            Vec3::new(0.0, -0.25, 0.0),
+            Vec3::new(400.0, 0.5, 400.0),
+            wall,
+        ),
+        (Vec3::new(0.0, 4.25, 0.0), Vec3::new(9.0, 0.5, 9.0), wall),
+        (Vec3::new(4.25, 2.0, 0.0), Vec3::new(0.5, 4.0, 9.0), wall),
+        (Vec3::new(-4.25, 2.0, 0.0), Vec3::new(0.5, 4.0, 9.0), wall),
+        (Vec3::new(0.0, 2.0, 4.25), Vec3::new(9.0, 4.0, 0.5), wall),
+        (Vec3::new(2.75, 2.0, -4.25), Vec3::new(3.5, 4.0, 0.5), wall),
+        (Vec3::new(-2.75, 2.0, -4.25), Vec3::new(3.5, 4.0, 0.5), wall),
+        (Vec3::new(0.0, 0.5, -4.25), Vec3::new(2.0, 1.0, 0.5), wall),
+        (Vec3::new(0.0, 3.25, -4.25), Vec3::new(2.0, 1.5, 0.5), wall),
+        (Vec3::new(0.3, 2.0, -7.0), Vec3::new(0.4, 4.0, 0.4), post),
+    ] {
+        let at = Mat4::from_translation(at) * Mat4::from_scale(size);
+        scene.add_instance(slab, material, at);
+    }
+    let mut view = |eye: Vec3, bloom: bool, outside: f32| {
+        scene.look.post.exposure_meter.outside = outside;
+        scene.look.post.bloom = bloom.then(og_render::Bloom::default);
+        scene.frame.camera = Camera {
+            position: eye,
+            target: eye - Vec3::Z,
+            projection: Projection::Perspective {
+                fov_y_degrees: 60.0,
+            },
+            exposure: Exposure::Auto {
+                compensation: 0.0,
+                min_ev: -20.0,
+                max_ev: 20.0,
+                adapt_speed_up: 0.0,
+                adapt_speed_down: 0.0,
+            },
+            ..Default::default()
+        };
+        for f in 0..240 {
+            scene.frame.camera_cut = f == 0;
+            scene.frame.tick += 1;
+            renderer
+                .render(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        let image = renderer.read_offscreen().expect("frame");
+        // The shade of the frame where the world's point `p` is.
+        move |p: Vec3| {
+            let to = p - eye;
+            let half = SIZE as f32 / 2.0;
+            let at = |along: f32| half * (1.0 + along / -to.z / 30f32.to_radians().tan());
+            let (x, y) = (at(to.x) as usize, at(-to.y) as usize);
+            i32::from(image.pixels.as_chunks::<4>().0[y * SIZE as usize + x][1])
+        }
+    };
+    let eye = Vec3::new(0.0, 1.6, 2.5);
+    let (sky, stands) = (Vec3::new(-0.6, 2.3, -4.0), Vec3::new(0.18, 1.75, -4.0));
+    let beside = Vec3::new(1.25, 1.75, -4.0);
+    let room = view(eye, true, 1.0);
+    let plain = view(eye, false, 1.0);
+    let (day, dark) = (room(sky), room(stands));
+    let burnt = view(eye, true, 0.0)(sky);
+    let (glow, bare) = (room(beside), plain(beside));
+    println!(
+        "through the window: the sky {day}, a post {dark}; the wall beside it {glow}, {bare} without bloom"
+    );
+    assert!(
+        day < 250 && day > dark + 25 && dark > bare && glow < bare + 20,
+        "the sky {day}, a post before it {dark}, the wall by the window {glow}, {bare} without bloom"
+    );
+    assert!(burnt > 250, "with one exposure the sky is {burnt}");
+}
+
 /// Two houses stand 0.3 m apart, less than the probes: every one near is in a
 /// house, and none sees between them. An eye does, and the day comes in there.
 #[test]

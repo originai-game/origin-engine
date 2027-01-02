@@ -29,6 +29,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     GraphTarget::Bloom(0)
                 });
             }
+            if has(FramePass::Glare) {
+                reads.push(GraphTarget::Glare);
+            }
             if has(FramePass::FlareBlurY) {
                 reads.push(GraphTarget::Flare);
             }

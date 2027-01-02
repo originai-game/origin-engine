@@ -29,6 +29,7 @@ struct Post {
 @group(0) @binding(3) var aux_tex: texture_2d<f32>;
 @group(0) @binding(4) var glow_tex: texture_2d<f32>;    // 2D glow (prefilter)
 @group(0) @binding(5) var level: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(6) var glare_tex: texture_2d<f32>;   // glare.wgsl (prefilter)
 
 fn bloom_source_size() -> vec2<f32> {
   return vec2<f32>(textureDimensions(source));
@@ -57,7 +58,8 @@ fn cs_bloom_prefilter(@builtin(global_invocation_id) id: vec3<u32>) {
   let exp_gain = exposure_from(post.exposure, aux_tex);
   var out = vec3<f32>(0.0);
   if (post.mode.z > 0.5) {
-    out = bloom_threshold(downsample13_karis(uv, exp_gain) * exp_gain, post.bloom.x, post.bloom.y);
+    let c = downsample13_karis(uv, exp_gain) * exp_gain;
+    out = bloom_threshold(c * glare_gain(c, uv, post.exposure, aux_tex), post.bloom.x, post.bloom.y);
   }
   if (post.mode.w > 0.0) {
     out += max(finite_half3(textureSampleLevel(glow_tex, linear_sampler, uv, 0.0).rgb), vec3<f32>(0.0)) * exp_gain * post.mode.w;

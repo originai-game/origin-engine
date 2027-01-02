@@ -15,6 +15,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if auto {
                 reads.push(lum);
             }
+            if has(FramePass::Glare) {
+                reads.push(GraphTarget::Glare);
+            }
             if has(FramePass::Glow) {
                 reads.push(GraphTarget::Glow);
             }

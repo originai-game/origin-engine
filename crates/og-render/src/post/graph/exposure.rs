@@ -8,6 +8,7 @@ pub(super) struct Exposure {
     meter: Option<(Pair, u32)>,
     reduce: Vec<wgpu::BindGroup>,
     adapt: Option<Pair>,
+    glare: Option<[Pair; 2]>,
 }
 
 impl Exposure {
@@ -59,15 +60,27 @@ impl Exposure {
                         passes.adapt_buffer.as_entire_binding(),
                         tex(&passes.exposure.incident.view),
                         tex(&passes.exposure.pre.view),
+                        tex(&passes.exposure.outside_view),
                     ],
                 )
             })
+        });
+        let black = &passes.black;
+        let glare = cx.has(FramePass::Glare).then(|| {
+            [
+                cx.pair(|slot| cx.post_group("glare", cx.source(slot), black, slot, black, black)),
+                cx.pair(|slot| {
+                    let raw = cx.view(GraphTarget::GlareRaw);
+                    cx.post_group("glare spread", raw, black, slot, black, black)
+                }),
+            ]
         });
         Exposure {
             hist,
             meter,
             reduce,
             adapt,
+            glare,
         }
     }
 
@@ -123,6 +136,18 @@ impl Exposure {
                 passes.adapt.get(),
                 &self.adapt.as_ref().expect("adaptation bound")[cx.slot],
             ),
+            FramePass::Glare | FramePass::GlareSpread => {
+                let n = usize::from(pass == FramePass::GlareSpread);
+                fullscreen_pass(
+                    encoder,
+                    &pass.name(),
+                    cx.graph
+                        .view([GraphTarget::GlareRaw, GraphTarget::Glare][n]),
+                    CLEAR,
+                    passes.glare[n].get(),
+                    &self.glare.as_ref().expect("glare bound")[n][cx.slot],
+                );
+            }
             _ => return None,
         }
         Some(1)

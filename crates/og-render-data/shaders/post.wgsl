@@ -29,6 +29,7 @@ struct Post {
 @group(0) @binding(4) var bloom_tex: texture_2d<f32>;
 @group(0) @binding(5) var grade_lut: texture_3d<f32>;
 @group(0) @binding(6) var flare_tex: texture_2d<f32>;
+@group(0) @binding(7) var glare_tex: texture_2d<f32>; // glare.wgsl
 
 fn exposure() -> f32 {
   return exposure_from(post.exposure, luminance);
@@ -142,7 +143,8 @@ fn curve(uv: vec2<f32>) -> vec3<f32> {
   } else {
     lit = sample_exact(source, linear_sampler, uv).rgb;
   }
-  var c = night_vision(finite_pos3(lit) * exposure());
+  var c = finite_pos3(lit) * exposure();
+  c = night_vision(c * glare_gain(c, uv, post.exposure, luminance));
   if (post.bloom.z > 0.0) {
     c += max(finite_half3(textureSampleLevel(bloom_tex, linear_sampler, uv, 0.0).rgb), vec3<f32>(0.0)) * post.bloom.z;
   }
@@ -273,7 +275,7 @@ fn fs_bloom_prefilter(in: VsOut) -> @location(0) vec4<f32> {
     // (With untonemapped sprites the taps are weighted by the lit image's
     // alpha, `bloom_tap`, so they never bloom.)
     let c = downsample13_karis(in.uv, exposure()) * exposure();
-    out = bloom_threshold(c, post.bloom.x, post.bloom.y);
+    out = bloom_threshold(c * glare_gain(c, in.uv, post.exposure, luminance), post.bloom.x, post.bloom.y);
   }
   if (post.mode.w > 0.0) {
     // The order-independent glow buffer joins without a threshold, scaled by
@@ -292,4 +294,38 @@ fn fs_bloom_down(in: VsOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_bloom_up(in: VsOut) -> @location(0) vec4<f32> {
   return finite_half(vec4<f32>(bloom_tent(in.uv, 1.0), 1.0));
+}
+
+// The light about each bright part of the frame (glare.wgsl), a tile of it
+// to a texel: the mean log2 luminance of the tile's pixels past where the
+// glare starts, weighted by how far past, and that weight.
+@fragment
+fn fs_glare(in: VsOut) -> @location(0) vec4<f32> {
+  let row = glare_row(post.exposure, luminance);
+  let tile = vec2<f32>(dpdx(in.uv.x), dpdy(in.uv.y));
+  if (row.y >= 1.0) { return vec4<f32>(0.0); }
+  let gain = exposure();
+  var sum = vec2<f32>(0.0);
+  for (var i = 0u; i < 64u; i++) {
+    let at = (vec2<f32>(f32(i % 8u), f32(i / 8u)) + 0.5) / 8.0 - 0.5;
+    let l = glare_log(textureSampleLevel(source, linear_sampler, in.uv + tile * at, 0.0).rgb * gain);
+    sum += vec2<f32>(l, 1.0) * smoothstep(row.x, row.x + 1.0, l);
+  }
+  return vec4<f32>(sum / 64.0, 0.0, 0.0);
+}
+
+// That light spread over the tiles round each, by its weight: the dark wall
+// round a window has no say in the light about it.
+@fragment
+fn fs_glare_spread(in: VsOut) -> @location(0) vec4<f32> {
+  if (glare_row(post.exposure, luminance).y >= 1.0) { return vec4<f32>(0.0); }
+  let last = vec2<i32>(textureDimensions(source)) - 1;
+  var sum = vec2<f32>(0.0);
+  for (var i = 0; i < 81; i++) {
+    let d = vec2<i32>(i % 9, i / 9) - 4;
+    let p = vec2<i32>(in.pos.xy) + d;
+    if (any(p < vec2<i32>(0)) || any(p > last)) { continue; }
+    sum += textureLoad(source, p, 0).xy * exp(-f32(d.x * d.x + d.y * d.y) / 8.0);
+  }
+  return vec4<f32>(sum / 25.0, 0.0, 0.0);
 }

@@ -270,6 +270,11 @@ pub enum FramePass {
     BloomDown(u32),
     /// Bloom level `i + 1` added onto `i`.
     BloomUp(u32),
+    /// The day seen from under a roof (glare.wgsl): the light about each
+    /// bright part of the frame (`glare.raw`), then spread (`glare`), which
+    /// the bloom and the tonemap read.
+    Glare,
+    GlareSpread,
     /// Lens flare (`post/flare.rs`): each flaring light's visible fraction
     /// from the prepass depth (`flare.vis`).
     FlareOcclusion,
@@ -440,6 +445,8 @@ impl FramePass {
                 | FramePass::Meter
                 | FramePass::Reduce(_)
                 | FramePass::Adapt
+                | FramePass::Glare
+                | FramePass::GlareSpread
                 | FramePass::BloomPrefilter
                 | FramePass::BloomDown(_)
                 | FramePass::BloomUp(_)
@@ -530,6 +537,8 @@ impl FramePass {
             FramePass::Meter => "meter".into(),
             FramePass::Reduce(i) => format!("meter-reduce.{i}"),
             FramePass::Adapt => "exposure-adapt".into(),
+            FramePass::Glare => "glare".into(),
+            FramePass::GlareSpread => "glare-spread".into(),
             FramePass::BloomPrefilter => "bloom-prefilter".into(),
             FramePass::BloomDown(i) => format!("bloom-down.{i}"),
             FramePass::BloomUp(i) => format!("bloom-up.{i}"),

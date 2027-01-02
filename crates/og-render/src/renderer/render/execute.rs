@@ -113,6 +113,7 @@ impl Renderer {
         let prepare_exposure = |encoder: &mut Encoder| {
             if let Some(roof) = self.air_roof(ctx.scene) {
                 roof.encode(encoder, frame_bind_group, [(&self.lights.frame_buffer, 0)]);
+                roof.keep(encoder, &self.post.exposure.outside);
             }
             if matches!(
                 ctx.scene.frame.camera.exposure,

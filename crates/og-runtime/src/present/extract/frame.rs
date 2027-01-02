@@ -311,6 +311,7 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         high: s.auto_exposure_high,
         centre: s.auto_exposure_centre,
         incident: s.auto_exposure_incident.clamp(0.0, 1.0),
+        outside: s.auto_exposure_outside.clamp(0.0, 1.0),
     };
     scene.frame.camera.exposure = if s.auto_exposure {
         og_render::Exposure::Auto {

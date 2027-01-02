@@ -657,6 +657,15 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
             );
         }
     }
+    if has(FramePass::Glare) {
+        let (w, h) = crate::post::glare_size(cfg.post);
+        for target in [GraphTarget::GlareRaw, GraphTarget::Glare] {
+            g.transient(
+                target,
+                desc(w, h, crate::post::GLARE_FORMAT, 1, ATTACH_BIND),
+            );
+        }
+    }
     if has(FramePass::Flare) {
         let (fw, fh) = flare_size(cfg.post);
         for target in [

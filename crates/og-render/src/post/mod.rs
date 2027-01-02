@@ -44,6 +44,7 @@ pub(crate) const FULLSCREEN_WGSL: &str = wgsl_library!("fullscreen.wgsl");
 /// with a view's glow, `views_glow.wgsl`).
 const POST_WGSL: &str = concat!(
     wgsl!("tonemap.wgsl"),
+    wgsl!("glare.wgsl"),
     wgsl!("post.wgsl"),
     wgsl!("bloom_chain.wgsl")
 );
@@ -130,6 +131,8 @@ const INCIDENT_CELLS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Fl
 /// Adapted exposures kept for [`PostPasses::save_exposure`] (a ring: the
 /// probe keeps 16 snapshots, a sweep one more).
 const EXPOSURE_SAVES: u32 = 64;
+/// The texels of an adapted exposure ([`ExposureState`]).
+const EXPOSURE_TEXELS: u32 = 2;
 /// The most bloom levels (the first at half resolution): enough for the
 /// smallest level to stay 8 to 16 texels high up to 4K ([`bloom_levels`]),
 /// so the widest glow is the same share of the frame at every size.
@@ -161,6 +164,17 @@ struct PostUniform {
     night: [f32; 4],
 }
 
+/// The light about the frame's bright parts and its weight (glare.wgsl).
+const GLARE_FORMAT: wgpu::TextureFormat = HDR_FORMAT;
+/// Its tiles down the frame, each a square of it.
+const GLARE_ROWS: u32 = 68;
+
+fn glare_size((w, h): (u32, u32)) -> (u32, u32) {
+    let tile = (h as f32 / GLARE_ROWS as f32).max(1.0);
+    let tiles = |n: u32| ((n as f32 / tile).round() as u32).max(1);
+    (tiles(w), tiles(h))
+}
+
 /// `struct Adapt` in exposure.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -168,12 +182,13 @@ struct AdaptUniform {
     speed: [f32; 4],
     meter: [f32; 4],
     /// x: the incident meter's share of the metered luminance
-    /// (`incident::weight`; 0: the frame's own alone).
+    /// (`incident::weight`; 0: the frame's own alone), y:
+    /// [`crate::ExposureMeter::outside`] (0: no glare is taken down).
     incident: [f32; 4],
 }
 
 /// What [`PostPasses::save_exposure`] kept: whether the save ring holds
-/// the exposures' texel, and the tick it was adapted to (None: the next
+/// the exposures' texels, and the tick it was adapted to (None: the next
 /// frame adapts afresh).
 #[derive(Clone, Copy, Debug)]
 struct ExposureSave {
@@ -183,8 +198,9 @@ struct ExposureSave {
     manual: Option<f32>,
 }
 
-/// The adapted exposure between frames: two 1x1 textures (frame `n` reads
-/// `n % 2`'s other one and writes `n % 2`), the tick the latest was adapted
+/// The adapted exposure between frames: two textures (frame `n` reads
+/// `n % 2`'s other one and writes `n % 2`) of two texels, the exposures and
+/// the frame's own glare row (exposure.wgsl `glare`), the tick the latest was adapted
 /// to (`None`: the next adapted frame starts at the metered exposure), and
 /// the saves of world snapshots.
 pub(crate) struct ExposureState {
@@ -203,6 +219,10 @@ pub(crate) struct ExposureState {
     drawn: Option<(usize, bool)>,
     /// The incident light sampled before the frame's HDR passes.
     pub incident: incident::IncidentMeter,
+    /// What a roof hides of the sky from the frame's eye and how bright the
+    /// day is over it (`crate::media::roof`).
+    pub outside: wgpu::Texture,
+    outside_view: wgpu::TextureView,
     /// The frame's pre-exposure.
     pub pre: pre_exposure::PreExposure,
 }
@@ -621,6 +641,9 @@ pub(crate) struct PostPasses {
     adapt: Deferred<wgpu::RenderPipeline>,
     adapt_buffer: wgpu::Buffer,
     pub exposure: ExposureState,
+    /// The light about each bright part of the frame, then spread
+    /// ([`FramePass::Glare`]).
+    glare: [Deferred<wgpu::RenderPipeline>; 2],
     prefilter: Deferred<wgpu::RenderPipeline>,
     down: Deferred<wgpu::RenderPipeline>,
     up: Deferred<wgpu::RenderPipeline>,
