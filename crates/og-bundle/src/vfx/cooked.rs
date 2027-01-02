@@ -88,7 +88,15 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
         K::Contact { to, .. } => to
             .is_some_and(|t| !t.is_finite() || t == glam::Vec3::ZERO)
             .then_some("a contact that reaches nowhere: write `to` in metres, or leave it out to meet what the element moves into"),
-        K::Emitter { id, .. } => id.is_empty().then_some("no emitter: name one"),
+        K::Emitter { id, brightness, .. } => {
+            if id.is_empty() {
+                Some("no emitter: name one")
+            } else if !value(brightness) || !non_negative(brightness) {
+                Some("a negative brightness: write 0 or more")
+            } else {
+                None
+            }
+        }
         K::Mesh {
             shape,
             effect,
