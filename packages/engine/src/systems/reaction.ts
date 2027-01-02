@@ -168,9 +168,18 @@ function pushed(world: World, e: Entity, g: Reacting, p: Person, among: readonly
 }
 
 /** Gives a body its bones, where the animation has them: only while they are needed, for they cost more than all else of a person who stands. */
-function bones(world: World, body: Entity, p: Person, how: Partial<Ragdoll>): void {
-  must(world.insert(body, og.Ragdoll, { mass: MASS, damping: AIR, layers: 0, mask: 0, ...how }));
+function bones(world: World, e: Entity, body: Entity, p: Person, how: Partial<Ragdoll>): void {
+  const own = world.has(body, og.Ragdoll), desc = { damping: AIR, layers: 0, mask: 0, ...how };
+  if (own) must(world.set(body, og.Ragdoll, desc));
+  else must(world.insert(body, og.Ragdoll, { mass: MASS, ...desc }));
+  must(world.set(e, og.Reacting, { limp: true, own }));
   must(og.physics.setRagdollRig(world, body, p.rig));
+}
+
+/** The bones go again, but for the game's own. */
+function letGo(world: World, e: Entity, g: Reacting): void {
+  if (!g.own) must(world.remove(g.body, og.Ragdoll));
+  must(world.set(e, og.Reacting, { limp: false }));
 }
 
 function fall(world: World, e: Entity, r: Reaction, g: Reacting, p: Person, thrown: Vector3, point: Vector3): void {
@@ -265,7 +274,7 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
   const health = maybe(world.get(e, og.Health)), dead = health?.dead === true && r.dies, down = r.state === "down";
   // There is no ground to fall on.
   const swims = world.has(e, og.Swimmer) && must(world.get(e, og.Swimmer)).state !== "none";
-  const limp = world.has(body, og.Ragdoll);
+  const limp = g.limp && world.has(body, og.Ragdoll);
   if (limp && vec3.length(g.blow) > 0) pushed(world, e, g, p, down ? p.all : p.trunk);
 
   let worst = 0, thrown = r.thrown, push = ZERO, touched = ZERO;
@@ -288,7 +297,7 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
       if (climbs) must(world.set(e, og.Climber, { release: true }));
     } else if (limp) return fall(world, e, r, must(world.get(e, og.Reacting)), p, thrown, point);
     // Its bones follow the animation for a tick, and go on as fast as that had them.
-    if (!limp) bones(world, body, p, { weight: 0 });
+    if (!limp) bones(world, e, body, p, { weight: 0 });
     must(world.set(e, og.Reaction, { knock: true, thrown }));
     must(world.set(e, og.Reacting, { point }));
     return;
@@ -298,7 +307,7 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
     if (!down) {
       const gives: Partial<Ragdoll> = { boneMask: p.trunk, weight: 1, blendTime: GO, motorStiffness: STIFF, motorDamping: DAMP, damping: AIR, layers: 0, mask: 0, impulse: ZERO };
       if (limp) must(world.set(body, og.Ragdoll, gives));
-      else bones(world, body, p, gives);
+      else bones(world, e, body, p, gives);
       must(world.set(e, og.Reaction, { state: "flinch", since: 0 }));
       return;
     }
@@ -340,7 +349,7 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
     }
   } else if (now.since > 0) {
     // What it had of the system goes before it is idle.
-    if (limp) must(world.remove(body, og.Ragdoll));
+    if (limp) letGo(world, e, g);
     if (faded(world, body, p.clips, dt)) must(world.set(e, og.Reaction, { since: 0 }));
   }
 }
@@ -349,13 +358,13 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
 function leave(world: World, e: Entity): void {
   const g = must(world.get(e, og.Reacting));
   giveBack(world, e, g);
-  const ragdoll = maybe(world.get(g.body, og.Ragdoll));
+  const ragdoll = g.limp ? maybe(world.get(g.body, og.Ragdoll)) : null;
   // Its bones let go of the ground first: they would push the body that stands up among them.
   if (ragdoll && ragdoll.weight > 0) must(world.set(g.body, og.Ragdoll, { weight: 0, blendTime: BACK, motorStiffness: 0, damping: SET, layers: 0, mask: 0 }));
   const player = maybe(world.get(g.body, og.AnimationPlayer));
   if (player?.speed === 0) must(world.set(g.body, og.AnimationPlayer, { speed: 1, loop: true, weight: world.has(g.body, og.AnimationGraph) ? 0 : 1 }));
   if (ragdoll && (ragdoll.weight > 0 || ragdoll.blend > 0)) return;
-  if (ragdoll) must(world.remove(g.body, og.Ragdoll));
+  if (ragdoll) letGo(world, e, g);
   must(world.remove(e, og.Reacting));
 }
 
