@@ -77,6 +77,7 @@ fn rig_of(d: RagdollRigDesc) -> Result<KeptRig, String> {
             hinge_axis: b.hinge_axis,
             swing: b.swing,
             twist_min: b.twist_min,
+            radius: b.radius,
             twist_max: b.twist_max,
         });
         joints.push(b.joint);
@@ -549,9 +550,18 @@ pub(crate) fn blend_ragdoll(
         };
         let local = ap.inverse() * animated[n];
         physical[n] = simulated[n].unwrap_or(pp * local);
-        let (scale, rotation, translation) = local.to_scale_rotation_translation();
-        let (_, target_rotation, target_translation) =
-            (pp.inverse() * physical[n]).to_scale_rotation_translation();
+        let (scale, _, translation) = local.to_scale_rotation_translation();
+        let target_translation = (pp.inverse() * physical[n])
+            .to_scale_rotation_translation()
+            .2;
+        // Each bone turns as the model sees it, not within its parent: an arm
+        // that lies on the ground in both poses stays on it in between.
+        let (size, from, _) = animated[n].to_scale_rotation_translation();
+        let (_, to, _) = physical[n].to_scale_rotation_translation();
+        let turned = og_core::math::quat_slerp(from, to, blend);
+        let (_, rotation, _) = (bp.inverse()
+            * Mat4::from_scale_rotation_translation(size, turned, Vec3::ZERO))
+        .to_scale_rotation_translation();
         // Local translation stays animated for child bones: blending
         // their world positions shortens limbs. Only rig roots translate.
         let root = joints.iter().enumerate().any(|(b, &j)| {
@@ -564,12 +574,7 @@ pub(crate) fn blend_ragdoll(
         } else {
             translation
         };
-        blended[n] = bp
-            * Mat4::from_scale_rotation_translation(
-                scale,
-                og_core::math::quat_slerp(rotation, target_rotation, blend),
-                position,
-            );
+        blended[n] = bp * Mat4::from_scale_rotation_translation(scale, rotation, position);
     }
     blended
 }

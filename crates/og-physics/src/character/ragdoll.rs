@@ -44,7 +44,17 @@ fn rig_key(rig: &RagdollRig) -> Vec<u32> {
         key.extend(b.axis.to_array().into_iter().map(f32::to_bits));
         key.extend(b.twist_axis.to_array().into_iter().map(f32::to_bits));
         key.extend(b.hinge_axis.to_array().into_iter().map(f32::to_bits));
-        key.extend([b.length, b.mass, b.swing, b.twist_min, b.twist_max].map(f32::to_bits));
+        key.extend(
+            [
+                b.length,
+                b.mass,
+                b.radius,
+                b.swing,
+                b.twist_min,
+                b.twist_max,
+            ]
+            .map(f32::to_bits),
+        );
     }
     key
 }
@@ -81,7 +91,11 @@ fn exclude_owner(
 
 fn shape(b: &crate::RagdollBone, thickness: f32) -> (rp::SharedShape, rp::Pose) {
     let len = b.length;
-    let radius = (len * thickness.max(0.0)).min(len * 0.5);
+    let radius = if b.radius > 0.0 {
+        b.radius
+    } else {
+        (len * thickness.max(0.0)).min(len * 0.5)
+    };
     let shape = super::ragdoll_shape(b.shape, len, radius);
     let dir = b.axis.normalize_or(Vec3::Y);
     (

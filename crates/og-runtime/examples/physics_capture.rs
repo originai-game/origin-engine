@@ -56,6 +56,7 @@ mod native {
                         shape: 0,
                         joint_kind: u32::from(hinge),
                         twist_axis: Vec3::ZERO,
+                        radius: 0.0,
                         hinge_axis: if hinge { Vec3::Z } else { Vec3::ZERO },
                         swing: 0.8,
                         twist_min: if hinge { 0.0 } else { -0.4 },

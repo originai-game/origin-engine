@@ -783,7 +783,7 @@ pub struct Ragdoll {
     pub motorDamping: f32,
     /// Move the entity with the simulated root bone.
     pub driveTransform: bool,
-    /// Collision membership bits; zero disables contacts.
+    /// Collision membership bits; zero disables contacts, and no query finds the bones.
     pub layers: u32,
     /// Collision filter bits; zero disables contacts.
     pub mask: u32,
@@ -810,10 +810,10 @@ pub struct Ragdoll {
     #[og::max(1)]
     #[og::tunable]
     pub thickness: f32,
-    /// How much of their motion the bones lose per second.
+    /// How much of their motion the bones lose per second; 1000 all but stops them where they are.
     #[og::default(0.6)]
     #[og::min(0)]
-    #[og::max(20)]
+    #[og::max(1000)]
     #[og::unit(perSecond)]
     #[og::tunable]
     pub damping: f32,

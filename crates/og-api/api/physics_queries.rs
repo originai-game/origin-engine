@@ -683,6 +683,10 @@ pub struct RagdollBoneDesc {
     #[og::min(0)]
     #[og::unit(kg)]
     pub mass: f32,
+    /// How thick the bone is: half its width. Zero takes Ragdoll.thickness times its length, too thin for a trunk of several short bones.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
     /// Collider shape along the bone.
     pub shape: RagdollBoneShape,
     /// Cone/twist about twistAxis, or hinge about hingeAxis. In 2D all joints rotate about Z.

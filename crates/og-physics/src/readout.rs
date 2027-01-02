@@ -16,6 +16,8 @@ pub struct RagdollBone {
     pub axis: Vec3,
     /// Per-bone mass in kg; zero disables the override (uses the rig's mass distribution).
     pub mass: f32,
+    /// Half its width; zero takes the ragdoll's thickness times its length.
+    pub radius: f32,
     /// Capsule (0), box (1), or sphere (2).
     pub shape: u32,
     /// Cone/twist (0) or hinge (1).
@@ -626,6 +628,8 @@ impl PhysicsSystem {
                 && b.axis.length_squared() > 0.0
                 && b.mass.is_finite()
                 && b.mass >= 0.0
+                && b.radius.is_finite()
+                && b.radius >= 0.0
                 && b.shape <= 2
                 && b.joint_kind <= 1
                 && b.twist_axis.is_finite()
