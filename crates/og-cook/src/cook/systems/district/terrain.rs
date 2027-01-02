@@ -91,6 +91,19 @@ pub(super) fn roadway(d: &District, plan: &Layout) -> Vec<Vec<DVec2>> {
 /// on the ground.
 pub(super) type Lines = Vec<(f32, Vec<[f32; 3]>)>;
 
+/// Where `plan` builds: its streets, pavements and all, and its lots.
+pub(super) fn built(plan: &Layout) -> impl Iterator<Item = Vec<DVec2>> {
+    let streets = (plan.streets.iter()).flat_map(|s| {
+        let half = s.width / 2.0 + s.sidewalk;
+        s.points.windows(2).map(move |w| {
+            let on = (w[1] - w[0]).normalize_or_zero() * half;
+            let (a, b, side) = (w[0] - on, w[1] + on, on.perp());
+            vec![a - side, b - side, b + side, a + side]
+        })
+    });
+    streets.chain(plan.lots.iter().map(|l| l.footprint.clone()))
+}
+
 /// The streets of `plan` with a roadway, as they lie on `relief`.
 pub(super) fn lines(plan: &Layout, relief: Option<&Relief>) -> Lines {
     let on = |p: DVec2| {

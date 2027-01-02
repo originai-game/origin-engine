@@ -363,6 +363,8 @@ pub(crate) fn expand(
     // Each district's plan, and the streets it lays into its terrain.
     let mut planned = Vec::new();
     let mut laid: BTreeMap<String, Vec<terrain::DistrictStreets>> = BTreeMap::new();
+    // What is built on each terrain, which its own wild land keeps off.
+    let mut built: BTreeMap<String, Vec<Vec<glam::DVec2>>> = BTreeMap::new();
     for (at, s) in sources.iter().enumerate() {
         if s.kind != &DISTRICT || s.error.is_some() {
             continue;
@@ -380,6 +382,7 @@ pub(crate) fn expand(
             laid.entry(on.id.clone())
                 .or_default()
                 .push(terrain::streets(&plan, on));
+            (built.entry(on.id.clone()).or_default()).extend(terrain::built(&plan));
         }
         planned.push((at, d, plan));
     }
@@ -441,6 +444,8 @@ pub(crate) fn expand(
             laid.entry(v.on.id.clone())
                 .or_default()
                 .push(terrain::streets(&v.layout(), &v.on));
+            (built.entry(v.on.id.clone()).or_default())
+                .extend(terrain::built(&v.layout()).chain(v.grounds()));
             villages.insert(s.rel.clone(), v);
             Ok(())
         })()
@@ -513,7 +518,8 @@ pub(crate) fn expand(
             };
             let images = library_images(&s.rel, materials, module, &generated)?;
             if let Some(w) = wilds.get(&s.rel) {
-                let out = place::wild::build(&s.rel, &d, w, &reliefs[&w.terrain])?;
+                let on = built.get(&w.terrain).map_or(&[][..], |b| b);
+                let out = place::wild::build(&s.rel, &d, w, &reliefs[&w.terrain], on)?;
                 return Ok((out, BTreeMap::new()));
             }
             let out = match villages.get(&s.rel) {

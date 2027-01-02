@@ -416,12 +416,14 @@ fn things(rel: &str) -> Vec<(&'static str, Value, f64)> {
     ]
 }
 
-/// Builds wild land `w` on `relief`, the ground its terrain leaves it.
+/// Builds wild land `w` on `relief`, the ground its terrain leaves it; nothing
+/// grows or lies on the ground others have `built` on.
 pub(crate) fn build(
     rel: &str,
     d: &PlaceInput,
     w: &Wild,
     relief: &Relief,
+    built: &[Vec<DVec2>],
 ) -> Result<Output, String> {
     let on = |p: DVec2| DVec3::new(p.x, relief.at(p), p.y);
     let seed = u64::from(d.seed.unwrap_or(0));
@@ -461,7 +463,15 @@ pub(crate) fn build(
 
     let things = things(rel);
     let mut set: Vec<Instance> = Vec::new();
+    let taken = |p: DVec2, by: f64| {
+        (built.iter())
+            .any(|q| inside(q, p, 0.0) || off(q, p).min(off(&[q[q.len() - 1], q[0]], p)) < by)
+    };
     let mut put = |name: &str, at: DVec3, yaw: f64, scale: f64| {
+        // Drawn all the same: what is built moves nothing elsewhere.
+        if taken(DVec2::new(at.x, at.z), scale) {
+            return;
+        }
         let kind = (things.iter().position(|t| t.0 == name)).expect("a thing of the desert");
         set.push(Instance::new(
             at.as_vec3(),

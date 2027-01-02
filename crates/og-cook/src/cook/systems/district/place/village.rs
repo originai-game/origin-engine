@@ -683,6 +683,16 @@ impl Village {
     /// The beds of a yard's garden or of a field: each one's middle, the way
     /// it runs and its length, in the yard's frame.
     fn beds(&self, y: &Yard) -> Vec<(DVec2, bool, f64)> {
+    /// Its yards and its green.
+    pub fn grounds(&self) -> impl Iterator<Item = Vec<DVec2>> {
+        let (at, radius) = self.green;
+        let green = (0..16).map(move |i| {
+            let (s, c) = sin_cos(f64::from(i) * TAU / 16.0);
+            at + DVec2::new(c, s) * radius
+        });
+        (self.yards.iter().map(|y| y.quad(0.0).to_vec())).chain([green.collect()])
+    }
+
         let mut d = Draw::new(y.seed, "beds");
         let x = y.wide / 2.0 - 1.3;
         let (from, to, half) = match y.house {
