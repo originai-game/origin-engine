@@ -66,7 +66,7 @@
 //!
 //! The morph deltas (binding 1, `array<vec4<f32>>`) are static per mesh:
 //! from the mesh's base (`palette.z`), one header per vertex (x: its first
-//! entry, an exact f32 index; yzw: the targets that move it, the first three
+//! entry; both addresses use [`morph_address`]; yzw: the first three
 //! [`target_words`]), two where the mesh has over [`NARROW_TARGETS`] (the
 //! second's xyz: the other three), then each vertex's entries, two slots
 //! each, only for those targets, in their order: the position delta and the
@@ -78,6 +78,12 @@ use crate::scene::{MaterialHandle, MeshHandle};
 use glam::{Mat4, Vec3};
 pub use og_render_data::skin::*;
 use std::sync::Arc;
+
+/// Keep every address bit in a normal float, including above 2^24. The
+/// bias keeps even slot zero out of the subnormal range (morphing.wgsl).
+pub(crate) fn morph_address(index: u32) -> f32 {
+    f32::from_bits(1.0f32.to_bits() + index)
+}
 
 /// Per-vertex skin of a mesh: four joint indices into the palette and their
 /// weights (normalized by the shader; all-zero weights leave the vertex in

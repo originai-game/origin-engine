@@ -110,6 +110,6 @@ fn morphed(position: vec3<f32>, normal: vec3<f32>, vi: u32, palette: vec4<f32>, 
     m.normal = normal;
   }
   if (palette.w < 0.5 || weights < 0.5) { return m; }
-  add_morphs(&m, vi, u32(palette.z), u32(palette.w), u32(weights) - 1u);
+  add_morphs(&m, vi, morph_index(palette.z), u32(palette.w), u32(weights) - 1u);
   return m;
 }

@@ -517,6 +517,17 @@ impl Renderer {
         } else {
             self.rw.cache.morph_ranges.resize(mesh_count, (0, 0));
         }
+        // Keep rejecting an oversized upload on retries until the scene changes.
+        if let Some(packed) = &self.rw.cache.pending_morphs {
+            let limit = crate::gpu::data_texture::DataTexture::max_texels(&self.device)
+                .min(f32::INFINITY.to_bits() - 1.0f32.to_bits() - 1);
+            if packed.len() > limit as usize {
+                return Err(RenderError::InvalidData(format!(
+                    "morph targets need {} texels, device supports {limit}",
+                    packed.len()
+                )));
+            }
+        }
         let synced_meshlet = self.sync_meshlet_pool(scene);
         budget.record(synced_meshlet.saturating_sub(estimated_meshlet_bytes));
         // Every simulation surface is uploaded, new ones too.
@@ -1970,7 +1981,7 @@ fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32; 4]>) {
             }
         }
         let [a, b, c, d, e, f] = skin::target_words(moving.iter().copied());
-        out[base + v * headers] = [first as f32, a, b, c];
+        out[base + v * headers] = [skin::morph_address(first as u32), a, b, c];
         if headers == 2 {
             out[base + v * headers + 1] = [d, e, f, 0.0];
         }
@@ -1980,6 +1991,30 @@ fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32; 4]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Decode as the vertex and pre-skin shaders do.
+    fn morph_index(address: f32) -> usize {
+        assert!(address.is_normal());
+        (address.to_bits() - 1.0f32.to_bits()) as usize
+    }
+
+    #[test]
+    fn last_mesh_keeps_its_pose_beyond_float_precision() {
+        let m = MorphTargets {
+            positions: vec![vec![Vec3::Y, Vec3::X]],
+            normals: Some(vec![vec![Vec3::Z, Vec3::NEG_Y]]),
+        };
+        let pose = |base: usize| {
+            let mut packed = vec![[0.0; 4]; base];
+            pack_morphs(&m, 2, &mut packed);
+            let palette_z = skin::morph_address(base as u32);
+            let header = packed[morph_index(palette_z) + 1];
+            let delta = Vec3::from_slice(&packed[morph_index(header[0])]);
+            Vec3::Z + 0.75 * delta
+        };
+        assert_eq!(pose(0), Vec3::new(0.75, 0.0, 1.0));
+        assert_eq!(pose((1 << 24) + 1), pose(0));
+    }
 
     /// A released morphed mesh leaves the packed storage, and the meshes
     /// after it are found where their deltas now are.
@@ -2017,7 +2052,7 @@ mod tests {
             assert_eq!(targets, 1);
             let [entry, moving, ..] = packed[first_delta as usize];
             assert_eq!(moving, 1.0, "its first target alone");
-            assert_eq!(packed[entry as usize][1], lift);
+            assert_eq!(packed[morph_index(entry)][1], lift);
         }
     }
 

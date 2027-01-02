@@ -273,7 +273,7 @@ impl Renderer {
                     || b.previous_transform != s.transform;
                 data.push(skin::SkinnedInstanceGpu {
                     transform: instances::gpu_columns(&s.transform),
-                    palette: [now as f32, clip.joints as f32, morph_first as f32, -1.0 - t],
+                    palette: [now as f32, clip.joints as f32, 0.0, -1.0 - t],
                     morph0: [0.0, 0.0, 0.0, (data.len() + 1) as f32],
                     morph1: [
                         transform_at as f32,
@@ -387,7 +387,7 @@ impl Renderer {
                 palette: [
                     first as f32,
                     count as f32,
-                    morph_first as f32,
+                    skin::morph_address(morph_first),
                     targets as f32,
                 ],
                 morph0: [

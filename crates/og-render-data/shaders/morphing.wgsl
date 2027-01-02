@@ -8,6 +8,11 @@ struct Morphed {
   normal: vec3<f32>,
 };
 
+// Undo skin.rs morph_address without rounding the low bits.
+fn morph_index(address: f32) -> u32 {
+  return bitcast<u32>(address) - bitcast<u32>(1.0f);
+}
+
 // Blendshape weight `t` of the weights from palette slot `slot` (16 a
 // slot, column-major: skin.rs, the palette buffer's layout).
 fn morph_weight(slot: u32, t: u32) -> f32 {
@@ -42,7 +47,7 @@ fn add_morphs(m: ptr<function, Morphed>, vi: u32, first: u32, targets: u32, slot
   let at = first + vi * select(1u, 2u, wide);
   let h = morph_delta(at);
   let on = palette_row(slot * 4u);
-  let next = add_targets(m, vec3<u32>(h.yzw), vec3<u32>(on.xyz), 0u, u32(h.x), slot + 1u);
+  let next = add_targets(m, vec3<u32>(h.yzw), vec3<u32>(on.xyz), 0u, morph_index(h.x), slot + 1u);
   if (wide) {
     let h2 = morph_delta(at + 1u);
     let on2 = palette_row(slot * 4u + 1u);
