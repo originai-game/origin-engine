@@ -1495,6 +1495,9 @@ pub(crate) struct GiProbes {
     live_at: usize,
     /// Frames traced since the last start.
     frame: u64,
+    /// The scene's rooms (their reflection probes) and the frame each came at:
+    /// until then the probes lit what stood there before.
+    rooms: Vec<(u64, u64)>,
     /// This frame's live entries and slices.
     entries: Vec<Entry>,
     slices: Vec<Slice>,
@@ -1753,6 +1756,7 @@ impl GiProbes {
             regions: Vec::new(),
             live_at: 0,
             frame: 0,
+            rooms: Vec::new(),
             entries: Vec::new(),
             slices: Vec::new(),
             jump: None,
@@ -1820,10 +1824,14 @@ impl GiProbes {
     /// traced for long enough to show their light hold of it, and whether that
     /// was long enough to settle ([`room_frames`]). Counted in frames traced,
     /// not since the light last changed: a fire that flickers never lets that
-    /// settle.
+    /// settle. And since the room came: a house that stands where another did
+    /// is not lit as that was.
     pub(crate) fn lights(&self, room: &crate::ReflectionProbe, eye: Vec3) -> Option<RoomLight> {
         let half = 0.5 * room.size;
         let inside = (eye - room.position).abs().cmple(half).all();
+        let came = (self.rooms.iter())
+            .find(|(id, _)| *id == room.id)
+            .map_or(0, |&(_, at)| at);
         let mut lit = None;
         for (k, (e, s)) in self
             .entries
@@ -1853,7 +1861,7 @@ impl GiProbes {
                     continue;
                 }
                 let traced = |window: u64| {
-                    self.frame >= window
+                    self.frame >= came + window
                         && (s.left.iter()).all(|&(at, was)| self.frame >= at + window || holds(was))
                 };
                 let light = if traced(room_frames(period)) {
@@ -1907,6 +1915,20 @@ impl GiProbes {
         self.live_at = live_at;
         let eye = scene.frame.camera.position;
         let forward = (scene.frame.camera.target - eye).normalize_or_zero();
+        // A room that came to stand round the eye: all its probes know is what
+        // stood there before, a day's light perhaps, and the eye sees no more
+        // of that than after a cut.
+        let indoors = |p: &crate::ReflectionProbe| {
+            let at = p.rotation.inverse() * (eye - p.position);
+            at.abs().cmple(0.5 * p.size).all() && self.rooms.iter().all(|(id, _)| *id != p.id)
+        };
+        let enclosed = self.frame > 0
+            && !trace.capture
+            && self.restored.is_none()
+            && scene.lighting.reflection_probes.iter().any(indoors);
+        if enclosed {
+            (kept, self.frame) = (false, 0);
+        }
         let cell = near_cell(eye);
         let stands = !self
             .standing
@@ -2052,16 +2074,22 @@ impl GiProbes {
             self.scene.tlas_dirty = false;
             moved
         };
+        let rooms = scene.lighting.reflection_probes.iter().map(|p| {
+            let came = self.rooms.iter().find(|(id, _)| *id == p.id);
+            (p.id, came.map_or(self.frame, |&(_, at)| at.min(self.frame)))
+        });
+        self.rooms = rooms.collect();
         let painted = (self.colors).bake(device, queue, &self.scene.levels, textures);
         let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame);
         // From where the last frame's was, whatever became of its light since.
-        let jumped = !trace.capture
-            && (self.entries.iter().zip(&entries))
-                .find(|(_, now)| !now.region)
-                .is_some_and(|(was, now)| {
-                    let went = (now.grid.start - was.grid.start).abs();
-                    was.grid.counts == now.grid.counts && went.cmpge(now.grid.counts).any()
-                });
+        let jumped = enclosed
+            || !trace.capture
+                && (self.entries.iter().zip(&entries))
+                    .find(|(_, now)| !now.region)
+                    .is_some_and(|(was, now)| {
+                        let went = (now.grid.start - was.grid.start).abs();
+                        was.grid.counts == now.grid.counts && went.cmpge(now.grid.counts).any()
+                    });
         if jumped {
             let from = self.entries.iter().map(|e| e.grid.start).collect();
             self.jump = Some(Jump { from, bounces: 0 });
