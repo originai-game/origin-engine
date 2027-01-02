@@ -1086,7 +1086,7 @@ impl Strings {
 
 pub(crate) static MODEL: KindDef = KindDef {
     name: "model",
-    extensions: &["glb", "gltf", "vox", "fbx"],
+    extensions: &["glb", "gltf", "vox", "fbx", "bvh"],
     by_content: false,
     streams: true,
     plan: plan_model,

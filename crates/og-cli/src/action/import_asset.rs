@@ -15,7 +15,7 @@ use std::{fs, path::Path};
 /// Import asset files, whatever they are: each is declared in `content/` and cooked, and the
 /// answer's `assets` gives its ID and what it measures. Everything but `paths` may be left out.
 ///
-/// What a file becomes: `.glb .gltf .fbx .vox` a model; `.wav .ogg .mp3 .flac .opus` a sound;
+/// What a file becomes: `.glb .gltf .fbx .vox` a model, `.bvh` its clips alone; `.wav .ogg .mp3 .flac .opus` a sound;
 /// `.mp4 .webm .mov` a video; `.gif` a flipbook; `.ttf .otf` a font; `.png .jpg .jpeg .webp .svg
 /// .ktx2` a texture; `.hdr` a `file.environment` (sky and light). An `.exr` needs `kind`.
 ///
@@ -179,14 +179,14 @@ fn kind_of(file: &str, extension: &str, asked: Option<ImageKind>) -> Result<&'st
             ));
         }
         "gif" => "flipbook",
-        "glb" | "gltf" | "fbx" | "vox" => "model",
+        "glb" | "gltf" | "fbx" | "bvh" | "vox" => "model",
         "wav" | "ogg" | "mp3" | "flac" | "opus" => "sound",
         "mp4" | "webm" | "mov" => "video",
         "ttf" | "otf" => "font",
         e if TEXTURES.contains(&e) => "texture",
         _ => {
             return Err(format!(
-                "{file}: .{extension} is not an asset the cook reads; convert it to an image (.png .jpg .jpeg .webp .svg .ktx2 .gif .hdr .exr), model (.glb .gltf .fbx .vox), sound (.wav .ogg .mp3 .flac .opus), video (.mp4 .webm .mov) or font (.ttf .otf)"
+                "{file}: .{extension} is not an asset the cook reads; convert it to an image (.png .jpg .jpeg .webp .svg .ktx2 .gif .hdr .exr), model (.glb .gltf .fbx .bvh .vox), sound (.wav .ogg .mp3 .flac .opus), video (.mp4 .webm .mov) or font (.ttf .otf)"
             ));
         }
     })

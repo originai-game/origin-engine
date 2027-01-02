@@ -476,6 +476,43 @@ fn imported(root: &std::path::Path, file: &str, source: &str) -> og_anim::cooked
 }
 
 #[test]
+fn a_bvh_turns_by_its_channel_order_in_metres_and_y_up() {
+    let root = crate::temp::TempDir::new("bvh");
+    crate::init_project(&root);
+    // 170 units of bone: centimetres. The second frame is a quarter turn about
+    // Z and then, about the axis that left, one about X.
+    let channels = "Xposition Yposition Zposition Zrotation Xrotation Yrotation";
+    for (offset, hips, tip, turned) in [
+        ("0 90 0", "10 95 20", "0 80 0", [0.1, 0.95, 1.0]),
+        // As Blender writes it, +Z up: the turns take the bone to +X.
+        ("0 0 90", "10 20 95", "0 0 80", [0.9, 0.95, -0.2]),
+    ] {
+        let source = format!(
+            "HIERARCHY\nROOT Hips\n{{\n OFFSET {offset}\n CHANNELS 6 {channels}\n JOINT Spine\n {{\n  OFFSET {tip}\n  CHANNELS 3 Zrotation Xrotation Yrotation\n  End Site\n  {{\n   OFFSET 0 0 0\n  }}\n }}\n JOINT Foot\n {{\n  OFFSET {}\n  CHANNELS 3 Zrotation Xrotation Yrotation\n }}\n}}\nMOTION\nFrames: 2\nFrame Time: 0.016667\n{offset} 0 0 0 0 0 0 0 0 0\n{hips} 90 90 0 0 0 0 0 0 0\n",
+            offset.replace("90", "-90"),
+        );
+        let motion = imported(&root, "motion.bvh", &source);
+        let clip = motion.clip("motion").unwrap();
+        assert!((clip.duration - 1.0 / 60.0).abs() < 1e-6);
+        let skeleton = &motion.skeleton;
+        let node = |name| skeleton.nodes.iter().position(|n| n.name == name).unwrap();
+        let rest = skeleton.model_space(&skeleton.rest_pose());
+        let near = |at: glam::Vec3, want: [f32; 3]| {
+            assert!(at.distance(want.into()) < 1e-3, "{at} is not {want:?}");
+        };
+        near(rest[node("Hips")].translation, [0.0, 0.9, 0.0]);
+        near(rest[node("Spine")].translation, [0.0, 1.7, 0.0]);
+        let mut pose = og_anim::Pose::rest(skeleton);
+        let binding = og_anim::bind(skeleton, clip);
+        og_anim::sample(skeleton, clip, &binding, clip.duration, u32::MAX, &mut pose);
+        near(
+            skeleton.model_space(&pose.nodes)[node("Spine")].translation,
+            turned,
+        );
+    }
+}
+
+#[test]
 fn an_fbx_bone_rests_where_its_skin_binds_it_not_as_it_was_exported() {
     let root = crate::temp::TempDir::new("fbx");
     crate::init_project(&root);

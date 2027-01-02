@@ -4,6 +4,7 @@ use super::*;
 
 pub mod anim;
 pub mod audio;
+pub(super) mod bvh;
 pub mod cube_source;
 pub(super) mod fbx;
 pub(super) mod font;
