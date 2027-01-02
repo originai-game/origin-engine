@@ -69,7 +69,9 @@ use std::sync::OnceLock;
 /// and over the gate. Its buildings and spots are named as a street's, by what
 /// each is: `<id>/keep`, `keep/bench-1`; `start` is before the gate, and each
 /// tower has a `spawn` on the ground (`tower-0`) and one on the walk
-/// (`guard-0`).
+/// (`guard-0`). It brings level ground with it, or stands on a terrain of the
+/// world's (`plan.terrain`, `plan.at`), levelled under and about it; the place
+/// is then put where the terrain is.
 ///
 /// A `desert` is land to walk out into, a kilometre of it (`land`): a dry river's
 /// bed winds through it, stony ground with table mountains of bedded rock to one
@@ -78,7 +80,8 @@ use std::sync::OnceLock;
 /// `file.place({ use: "desert" })` is a finished one. `start` is in the bed
 /// where it comes into the middle of the land, a `spawn` where it leaves it, and
 /// `<id>#nav` covers the 380 m between. Its ground is the terrain
-/// `<id>#terrain`, which a village lies on by naming it as its `plan.terrain`.
+/// `<id>#terrain`, which a village or a castle lies on by naming it as its
+/// `plan.terrain`; nothing of the desert's then grows or lies in their way.
 /// The bed runs by the land's middle, so say the village's `plan.lanes` too, on
 /// level ground beside it (`og preview terrain '<id>#terrain'` draws it).
 /// Its time of day, season, sky, wind and fog are its scene's resources: what
@@ -196,11 +199,17 @@ pub struct Plan {
     /// omitted, 62 by 56, and 10 more each way for every tower over six.
     #[schemars(extend("items" = {"type":"number", "minimum":40, "maximum":160}, "x-og-unit" = "m"))]
     pub ward: Option<[f64; 2]>,
-    /// The terrain a village lies on, as a district's; omitted, its own.
-    /// Its lanes and green are then in that terrain's metres.
+    /// The terrain a village or a castle lies on, as a district's; omitted, its
+    /// own ground. A village's lanes and green are then in that terrain's metres.
     /// It levels the ground under each building alone; its `section` paints
-    /// the lanes, so give its parts that terrain's layers.
+    /// the lanes, so give its parts that terrain's layers. A castle levels the
+    /// ground to 14 m past its walls, back to the land over `bank` (omitted, 12 m),
+    /// and takes none of the rest.
     pub terrain: Option<Terrain>,
+    /// Where on its `terrain` the middle of a castle's ward is, x and z, its gate
+    /// to +z; omitted, the terrain's middle.
+    #[schemars(extend("x-og-unit" = "m"))]
+    pub at: Option<[f64; 2]>,
     /// How far a street's pavement stands over the roadway; omitted, 0.12.
     #[schemars(range(min = 0, max = 0.25), extend("x-og-unit" = "m"))]
     pub kerb: Option<f64>,

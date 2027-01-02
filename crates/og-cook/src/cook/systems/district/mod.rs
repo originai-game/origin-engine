@@ -386,7 +386,7 @@ pub(crate) fn expand(
         }
         planned.push((at, d, plan));
     }
-    // Wild land first: a village may lie on it.
+    // Wild land first: a village or a castle may lie on it.
     let mut lands = Vec::new();
     let mut wilds = BTreeMap::new();
     let mut own = BTreeMap::new();
@@ -450,6 +450,26 @@ pub(crate) fn expand(
             Ok(())
         })()
         .map_err(|e| located(&s.rel, e))?;
+    }
+    // A castle levels the ground it stands on.
+    let mut castles = BTreeMap::new();
+    for s in sources.iter() {
+        if s.kind != &PLACE || s.error.is_some() {
+            continue;
+        }
+        let mut d: PlaceInput = s.input()?;
+        if d.r#use != Use::Castle {
+            continue;
+        }
+        let levels = place::rampart::levels(&mut d).map_err(|e| located(&s.rel, e))?;
+        let Some((on, layout)) = levels else { continue };
+        if !terrains.contains_key(&on.id) {
+            let e = format!("terrain `{}` is not a terrain content ID", on.id);
+            return Err(located(&s.rel, e));
+        }
+        (laid.entry(on.id.clone()).or_default()).push(terrain::streets(&layout, &on));
+        (built.entry(on.id.clone()).or_default()).extend(terrain::built(&layout));
+        castles.insert(s.rel.clone(), on.id);
     }
     sources.extend(lands);
     // The ground each terrain's districts lie on: its surface with every
@@ -527,7 +547,10 @@ pub(crate) fn expand(
                     let relief = &reliefs[&v.on.id];
                     place::village::build(&s.rel, &d, v, materials, relief, form)?
                 }
-                None => place::build(&s.rel, &d, materials, form)?,
+                None => {
+                    let relief = castles.get(&s.rel).map(|on| &reliefs[on]);
+                    place::build(&s.rel, &d, materials, relief, form)?
+                }
             };
             Ok((out, images))
         })()

@@ -23,7 +23,7 @@ mod hewn;
 mod keep;
 mod kit;
 mod outhouse;
-mod rampart;
+pub(super) mod rampart;
 mod settlement;
 mod spawns;
 mod town;
@@ -728,22 +728,27 @@ fn known(d: &PlaceInput) -> Result<(), String> {
     Ok(())
 }
 
-/// Builds all but a village and wild land.
+/// Builds all but a village and wild land; `relief`: the ground its terrain
+/// leaves a castle that names one.
 pub(super) fn build(
     rel: &str,
     d: &PlaceInput,
     materials: &[Material],
+    relief: Option<&terrain::Relief>,
     form: Form,
 ) -> Result<Output, String> {
     known(d)?;
     if d.land.is_some() {
         return Err("land: only a desert has one".into());
     }
+    if d.r#use == Use::Castle {
+        return rampart::build(rel, d, materials, relief, form);
+    }
+    if (d.plan.as_ref()).is_some_and(|p| p.terrain.is_some() || p.at.is_some()) {
+        return Err("plan.terrain: only a village or a castle lies on one".into());
+    }
     if d.r#use == Use::Dungeon {
         return hewn::build(rel, d, materials, form);
-    }
-    if d.r#use == Use::Castle {
-        return rampart::build(rel, d, materials, form);
     }
     let Some((usual, ..)) = uses::usual(d.r#use) else {
         return town::build(rel, d, materials, form);

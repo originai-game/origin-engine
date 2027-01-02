@@ -250,7 +250,6 @@ pub(super) fn build(
         (plan.lanes.is_some(), "lanes"),
         (plan.green.is_some(), "green"),
         (plan.count.is_some(), "count"),
-        (plan.terrain.is_some(), "terrain"),
     ] {
         if said {
             return Err(format!("plan.{what} is a village's: a street has none"));

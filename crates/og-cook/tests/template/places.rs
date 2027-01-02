@@ -432,6 +432,70 @@ fn a_castle_s_walk_goes_round_on_its_walls() {
     assert!(walked(&root).contains(&"keep".to_string()));
 }
 
+/// A castle on a desert's own land stands on it, no ground of its own under
+/// it: the land is level from the ward out past the walls, and nothing of the
+/// desert's stands there.
+#[test]
+fn a_castle_levels_the_land_it_stands_on() {
+    let root = crate::temp::TempDir::new("places-castle-land");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(
+        root.join("content/wild.ts"),
+        "import {file} from '@origingame/engine/author';
+         export default file.place({use:'desert',seed:3,land:{size:512}});",
+    )
+    .unwrap();
+    let plan = "towers:5,ward:[44,40],at:[-150,-120]";
+    let on = "terrain:{terrain:{$ogRef:'base/wild#terrain'}}";
+    // Its cook refuses one whose gate, walk or towers no one can walk to.
+    cook(
+        &root,
+        &format!("{{use:'castle',seed:1,plan:{{{plan},{on}}}}}"),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(walked(&root).contains(&"keep".to_string()));
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let scene = bundle.load_scene("base/inn").unwrap();
+    assert!(!scene.entities.iter().any(|e| e.name == "base/inn/ground"));
+    let places = positions(&bundle);
+    let towers: Vec<Vec3> = (0..5).map(|i| places[&format!("tower-{i}")]).collect();
+    let middle = towers.iter().sum::<Vec3>() / 5.0;
+    let flat = |p: Vec3| p.with_y(0.0);
+    let asked = Vec3::new(-150.0, 0.0, -120.0);
+    assert!(flat(middle).distance(asked) < 12.0, "{middle}");
+    let bytes = bundle.read("base/inn#nav").unwrap();
+    let (meta, tiles) = bundle.navmesh("base/inn#nav", &bytes).unwrap();
+    let mesh = NavMesh::from_tiles(meta, tiles).unwrap();
+    for t in &towers {
+        let out = (*t - middle).with_y(0.0).normalize();
+        let past = *t + out * 10.0;
+        let way = mesh.find_path(places["start"], past, Vec3::new(0.3, 0.1, 0.3));
+        assert!(way.is_some_and(|p| p.complete), "no level ground at {past}");
+    }
+    let id = "base/wild#instances";
+    let grown = bundle.instance_set(id, &bundle.read(id).unwrap()).unwrap();
+    assert!(grown.instances.len() > 500);
+    for i in &grown.instances {
+        let p = Vec3::from(i.position);
+        let off = |t: &Vec3| flat(*t).distance(flat(p));
+        assert!(
+            off(&middle) > 20.0 && towers.iter().all(|t| off(t) > 10.0),
+            "{p} by a tower"
+        );
+    }
+    for (place, says) in [
+        (format!("{{use:'castle',plan:{{{plan}}}}}"), "it names none"),
+        (
+            format!("{{use:'dungeon',plan:{{{on}}}}}"),
+            "only a village or a castle",
+        ),
+    ] {
+        let e = cook(&root, &place).expect_err(&place);
+        assert!(e.contains("content/inn.ts") && e.contains(says), "{e}");
+    }
+}
+
 /// The buildings of the place cooked at `root`, each with a way in from
 /// where one starts by its own front door alone.
 fn walked(root: &std::path::Path) -> Vec<String> {

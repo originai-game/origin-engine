@@ -343,6 +343,9 @@ pub(crate) fn plan(rel: &str, d: &mut PlaceInput) -> Result<Village, String> {
             return Err(format!("plan.{what} is a street's: a village has lanes"));
         }
     }
+    if plan.at.is_some() {
+        return Err("plan.at is a castle's: a village lies where its plan.lanes do".into());
+    }
     let own = terrain.is_none();
     let (on, bare) = {
         let mut t = match terrain {
@@ -680,9 +683,6 @@ impl Village {
         }
     }
 
-    /// The beds of a yard's garden or of a field: each one's middle, the way
-    /// it runs and its length, in the yard's frame.
-    fn beds(&self, y: &Yard) -> Vec<(DVec2, bool, f64)> {
     /// Its yards and its green.
     pub fn grounds(&self) -> impl Iterator<Item = Vec<DVec2>> {
         let (at, radius) = self.green;
@@ -693,6 +693,9 @@ impl Village {
         (self.yards.iter().map(|y| y.quad(0.0).to_vec())).chain([green.collect()])
     }
 
+    /// The beds of a yard's garden or of a field: each one's middle, the way
+    /// it runs and its length, in the yard's frame.
+    fn beds(&self, y: &Yard) -> Vec<(DVec2, bool, f64)> {
         let mut d = Draw::new(y.seed, "beds");
         let x = y.wide / 2.0 - 1.3;
         let (from, to, half) = match y.house {

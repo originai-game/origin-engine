@@ -86,6 +86,8 @@ pub(super) struct Settlement<'a> {
     near: f64,
     /// Where the navmesh of them all counts its cells from.
     corner: DVec3,
+    /// How far all of it is moved once it stands.
+    pub to: DVec3,
     /// What they are drawn in.
     pub form: Form,
     pub stand: Stand<'a>,
@@ -115,6 +117,7 @@ impl<'a> Settlement<'a> {
             seed: d.seed.unwrap_or(0),
             near: (d.plan.as_ref()).and_then(|p| p.interiors).unwrap_or(14.0),
             corner,
+            to: DVec3::ZERO,
             form,
             stand,
             entities: Vec::new(),
@@ -272,6 +275,23 @@ impl<'a> Settlement<'a> {
                     at: vec![stands.as_vec3()],
                     slack: 0.7,
                 });
+            }
+        }
+        let move_on = |p: &mut Value| {
+            let at: [f64; 3] = std::array::from_fn(|k| p[k].as_f64().unwrap_or(0.0));
+            *p = json!((DVec3::from(at) + self.to).to_array());
+        };
+        if self.to != DVec3::ZERO {
+            for e in &mut self.entities {
+                move_on(&mut e["components"]["og.Transform"]["position"]);
+            }
+            for row in &mut self.spots.rows {
+                move_on(&mut row["values"]["position"]);
+            }
+            let reach = &mut self.spots.reach;
+            let goals = reach.goals.iter_mut().flat_map(|g| &mut g.at);
+            for p in goals.chain([&mut reach.start]) {
+                *p = (p.as_dvec3() + self.to).as_vec3();
             }
         }
         let mut out = self

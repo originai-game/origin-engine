@@ -3,14 +3,19 @@
 //! steps a mass of its own, laid in courses; the [`keep`]; and the others in
 //! the ward, buildings as a street's are ([`Settlement`]). The ward lies at
 //! 0. The walk leads through every tower and over the gate, by doorways at
-//! its own height.
+//! its own height. On a terrain ([`levels`]) the ground about the ring is
+//! levelled, and all of it then stands there.
 use super::castle::{self, Asked, Block, FLIGHT, GATE, Plan, STEP, WALK, WALL, WAY};
 use super::hewn::{FLAG, FLAGS, Mass, block, join};
+use super::keep::FLOOR;
 use super::settlement::{Settlement, Stands};
 use super::vault::{self, Place};
 use super::*;
+use crate::cook::systems::district::parse::{OnTerrain, on_terrain};
+use crate::cook::systems::district::terrain::Relief;
 use og_core::math::double::{atan2, sin_cos};
 use og_shape::generators::building::{Leaf, LeafMake};
+use og_shape::generators::layout::{Layout, Lot};
 use og_shape::generators::masonry::{self, Cut, Face, Masonry};
 use std::f64::consts::{PI, TAU};
 
@@ -44,6 +49,12 @@ const OVER: f64 = 4.8;
 const SIDES: usize = 32;
 /// Metres of land about the ring.
 const ROUND: f64 = 18.0;
+/// Metres before the gatehouse one starts.
+const BEFORE: f64 = 8.0;
+/// Metres from the walls' middles the ground of a terrain is levelled, and
+/// over how many it then comes back to what it was.
+const LEVEL: f64 = GATE[1] / 2.0 + BEFORE + 2.0;
+const BANK: f32 = 12.0;
 /// The ring's towers when nothing is said of their number.
 const TOWERS: u32 = 6;
 
@@ -267,7 +278,7 @@ fn tower(p: &Plan, i: usize, form: Form, seed: u64) -> Result<Mass, String> {
         };
         lay(&mut mass, &[face], thick, y, seed ^ k as u64)?;
     }
-    for y in [0.02, WALK, top] {
+    for y in [FLOOR, WALK, top] {
         disc(&mut mass, up(t.at, y), t.radius - SHELL + 0.1, DECK);
     }
     Ok(mass)
@@ -329,7 +340,7 @@ fn gatehouse(g: &Block, form: Form, seed: u64) -> Result<Mass, String> {
         deck(&mut mass, &at(y), [-inside, inside], DECK, own);
     }
     let way = DVec2::new(WAY / 2.0, half.y);
-    deck(&mut mass, &at(0.02), [-way, way], 0.1, seed ^ 13);
+    deck(&mut mass, &at(FLOOR), [-way, way], 0.1, seed ^ 13);
     Ok(mass)
 }
 
@@ -407,7 +418,7 @@ fn ward() -> Result<Vec<Kind>, String> {
 
 /// Where one starts, what one must reach, and where enemies come from.
 fn spots(plan: &Plan) -> Spots {
-    let start = up(plan.gate.at + DVec2::Y * (GATE[1] / 2.0 + 8.0), 0.0);
+    let start = up(plan.gate.at + DVec2::Y * (GATE[1] / 2.0 + BEFORE), 0.0);
     let goal = |what: String, p: DVec3, slack| navmesh::Goal {
         what,
         at: vec![p.as_vec3()],
@@ -423,7 +434,7 @@ fn spots(plan: &Plan) -> Spots {
     )];
     for (i, t) in plan.towers.iter().enumerate() {
         let wide = (t.radius - SHELL) * std::f64::consts::SQRT_2;
-        for (id, y) in [("guard", WALK), ("tower", 0.02)] {
+        for (id, y) in [("guard", WALK), ("tower", FLOOR)] {
             goals.push(goal(format!("{id}-{i}"), up(t.at, y), 0.25));
             rows.push(json!({"id": format!("{id}-{i}"), "values": {
                 "kind": "spawn", "role": id, "position": up(t.at, y).to_array(),
@@ -445,13 +456,9 @@ fn spots(plan: &Plan) -> Spots {
     }
 }
 
-/// Builds a castle.
-pub(super) fn build(
-    rel: &str,
-    d: &PlaceInput,
-    materials: &[Material],
-    form: Form,
-) -> Result<Output, String> {
+/// The castle `d` asks for, about its own middle, and what else stands in its
+/// ward.
+fn drawn(d: &PlaceInput) -> Result<(Plan, Vec<Kind>), String> {
     if d.size.is_some() || d.storeys.is_some() || d.rooms.is_some() {
         return Err(
             "a castle has no size, storeys or rooms: its plan has towers and a ward".into(),
@@ -459,13 +466,12 @@ pub(super) fn build(
     }
     let none = Default::default();
     let said = d.plan.as_ref().unwrap_or(&none);
-    let seed = d.seed.unwrap_or(0);
     let kinds = ward()?;
     let towers = said.towers.unwrap_or(TOWERS);
     // More towers want a longer ring, or no flight fits along a wall.
     let more = 10.0 * f64::from(towers.max(TOWERS) - TOWERS);
     let plan = castle::plan(
-        seed,
+        d.seed.unwrap_or(0),
         &Asked {
             towers: towers as usize,
             ward: said.ward.unwrap_or([62.0 + more, 56.0 + more]),
@@ -473,6 +479,64 @@ pub(super) fn build(
             others: kinds.iter().map(|k| k.2).collect(),
         },
     )?;
+    Ok((plan, kinds))
+}
+
+/// Where the middle of `d`'s ward is on its terrain.
+fn middle(d: &PlaceInput) -> DVec2 {
+    (d.plan.as_ref().and_then(|p| p.at)).map_or(DVec2::ZERO, DVec2::from_array)
+}
+
+/// The terrain `d` stands on and the ground it levels there, as a layout's one
+/// lot; none when it brings its own ground.
+pub(crate) fn levels(d: &mut PlaceInput) -> Result<Option<(OnTerrain, Layout)>, String> {
+    let Some(mut t) = d.plan.as_mut().and_then(|p| p.terrain.take()) else {
+        if d.plan.as_ref().is_some_and(|p| p.at.is_some()) {
+            return Err("plan.at: where on its plan.terrain it stands, and it names none".into());
+        }
+        return Ok(None);
+    };
+    if t.section.is_some() || t.vary.is_some() || t.smooth.is_some() {
+        return Err("plan.terrain: a castle lays no lanes: it takes only `bank`".into());
+    }
+    t.bank.get_or_insert(BANK);
+    let at = middle(d);
+    let (plan, _) = drawn(d)?;
+    // Every wall moved outwards, and so a corner cut off at each tower:
+    // counter-clockwise in x and z, as the ring is from above is not.
+    let footprint = (0..plan.towers.len()).rev().flat_map(|i| {
+        let [a, b] = plan.wall(i);
+        let out = castle::outwards((b - a).normalize()) * LEVEL;
+        [at + b + out, at + a + out]
+    });
+    let lot = Lot {
+        block: 0,
+        street: 0,
+        footprint: footprint.collect(),
+        sides: Vec::new(),
+        joined: Vec::new(),
+        frontage: 0.0,
+        depth: 0.0,
+        seed: 0,
+    };
+    let layout = Layout {
+        lots: vec![lot],
+        ..Layout::default()
+    };
+    Ok(Some((on_terrain(t)?, layout)))
+}
+
+/// Builds a castle, on `relief`, the ground its terrain leaves it, if it
+/// names one.
+pub(super) fn build(
+    rel: &str,
+    d: &PlaceInput,
+    materials: &[Material],
+    relief: Option<&Relief>,
+    form: Form,
+) -> Result<Output, String> {
+    let seed = d.seed.unwrap_or(0);
+    let (plan, kinds) = drawn(d)?;
     let own = |n: usize| og_core::hash::splitmix64(u64::from(seed) << 16 | n as u64);
 
     let (lo, hi) = (plan.towers.iter()).fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |a, t| {
@@ -480,11 +544,25 @@ pub(super) fn build(
         (a.0.min(t.at - r), a.1.max(t.at + r))
     });
     let mut stand = Stand::new(rel, d, materials);
-    let land = (
-        up((lo + hi) / 2.0, 0.0),
-        DVec3::new(hi.x - lo.x, 0.4, hi.y - lo.y),
-    );
-    let mut entities = vec![stand.ground(land, 0.0, seed.into())?];
+    let mut entities = Vec::new();
+    // Where all of it then goes.
+    let mut to = DVec3::ZERO;
+    if let Some(relief) = relief {
+        let at = middle(d);
+        if !(relief.inside(at + lo) && relief.inside(at + hi)) {
+            return Err(format!(
+                "plan.at: the castle and its ground lie from ({:.0}, {:.0}) to ({:.0}, {:.0}) m, past the edge of its plan.terrain",
+                at.x + lo.x,
+                at.y + lo.y,
+                at.x + hi.x,
+                at.y + hi.y
+            ));
+        }
+        to = up(at, relief.at(at));
+    } else {
+        let size = DVec3::new(hi.x - lo.x, 0.4, hi.y - lo.y);
+        entities.push(stand.ground((up((lo + hi) / 2.0, 0.0), size), 0.0, seed.into())?);
+    }
     let (n, gate) = (plan.towers.len(), plan.gate);
     // One stone for all of it.
     let stone = own(1);
@@ -513,7 +591,11 @@ pub(super) fn build(
     let mut leaves = Vec::new();
     for (k, side) in [-1.0, 1.0].into_iter().enumerate() {
         let size = DVec3::new(WAY / 2.0 - 0.03, ARCH + 0.1, 0.12);
-        let hinge = DVec3::new(side * (WAY / 2.0 - 0.02), 0.03, GATE[1] / 2.0 - SHELL - 0.1);
+        let hinge = DVec3::new(
+            side * (WAY / 2.0 - 0.02),
+            FLOOR + 0.01,
+            GATE[1] / 2.0 - SHELL - 0.1,
+        );
         let yaw = if side < 0.0 { 0.0 } else { PI };
         let leaf = Leaf::new(&LeafMake::default(), size, form, hinge, yaw);
         let name = format!("{rel}/gatehouse/door-{k}");
@@ -528,9 +610,12 @@ pub(super) fn build(
         entities.push(stand.mass(&format!("steps-{i}"), &mass, up(f.foot, 0.0), stone)?);
     }
 
-    let corner = DVec3::new(lo.x, -2.0, lo.y);
+    // The land of a terrain may fall away past what is levelled.
+    let low = if relief.is_some() { -12.0 } else { -2.0 };
+    let corner = DVec3::new(lo.x, low, lo.y);
     let mut all = Settlement::new(rel, d, stand, corner, spots(&plan), form);
     all.entities = entities;
+    all.to = to;
     if plan.flights.len() < 2 {
         all.warnings
             .push("plan.ward: one flight of steps leads up to the walk, not two: no second wall is long enough".into());
@@ -557,7 +642,15 @@ pub(super) fn build(
         all.raise(kind, *size, at)?;
     }
     lamps(&mut all, &plan)?;
-    all.finish("ward")
+    let mut out = all.finish("ward")?;
+    if let Some(p) = d.plan.as_ref().and_then(|p| p.terrain.as_ref()) {
+        out.nav["terrains"] = json!([{"terrain": {"$ogRef": p.terrain.id}}]);
+        out.nav["bounds"] = json!({
+            "min": (to + corner).to_array(),
+            "max": (to + up(hi, keep::HIGH)).to_array(),
+        });
+    }
+    Ok(out)
 }
 
 /// The well, and torches: by the gate without and within, in every tower's

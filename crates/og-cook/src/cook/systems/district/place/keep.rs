@@ -23,9 +23,11 @@ const BACK: f64 = 0.4;
 const THICK: f64 = 1.2;
 /// The floor, the platform over all of it and the turrets' own: it is seen over
 /// the gatehouse from before the gate.
-const FLOOR: f64 = 0.02;
+pub(super) const FLOOR: f64 = 0.06;
 const TOP: f64 = 18.0;
 const LOOKOUT: f64 = 22.0;
+/// Over all of it that one can stand on.
+pub(super) const HIGH: f64 = LOOKOUT + 6.0;
 /// Half the hall, from wall to wall.
 const HALL: DVec2 = DVec2::new(SIZE[0] / 2.0 - BACK - THICK, SIZE[1] / 2.0 - BACK - THICK);
 /// Where the roof comes down on the walls, and its ridge.
