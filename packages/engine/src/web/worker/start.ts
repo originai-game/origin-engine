@@ -275,8 +275,8 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       run.playing = true;
       loop.schedule();
     } else if (run.rendering) {
-      // The cover stays for the press the page's gate takes; a harness has no gate.
-      if (data.prime) glue.og_web_gate(engine.id, onBar("prime", 1));
+      // The cover stays for the press the page's gate takes; a harness has neither.
+      glue.og_web_gate(engine.id, data.prime ? onBar("prime", 1) : undefined);
       let primed = false;
       if (data.prime && engine.probe.tick() === 0) {
         const first = engine.advance(1);

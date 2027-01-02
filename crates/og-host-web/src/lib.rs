@@ -484,9 +484,10 @@ pub fn og_web_fonts_pending() -> u32 {
 }
 
 /// The page opens the game: its own bar stands at `from`, and its gate takes
-/// the player's first press before the loading screen comes off.
+/// the player's first press before the loading screen comes off. Without
+/// `from` a harness opens it, which has neither.
 #[wasm_bindgen]
-pub fn og_web_gate(engine: u32, from: f32) {
+pub fn og_web_gate(engine: u32, from: Option<f32>) {
     og_runtime::set_loading_gate(engine, from);
 }
 

@@ -202,3 +202,30 @@ fn a_level_is_built_under_the_screen_at_any_frame_rate() {
     assert_eq!(*hooks.1.borrow(), [true; 3]);
     assert!(og_engine_destroy(engine));
 }
+
+/// A harness's page draws the world where its script left it: no tick is taken
+/// for it, and nothing stands before it.
+#[test]
+fn a_harness_has_no_screen_and_keeps_its_clock() {
+    set_hooks(Rc::new(Files::default()));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    for harness in [true, false] {
+        let engine = og_engine_create(game, &encode(json!({}))).unwrap();
+        let display = Display {
+            every: 1,
+            asked: 0,
+            drawn: Rc::default(),
+        };
+        set_render_backend(engine, Some(Box::new(display))).unwrap();
+        if harness {
+            set_loading_gate(engine, None);
+        }
+        for _ in 0..3 {
+            let answer = og_engine_frame(engine, 0.0);
+            assert_eq!(answer.loading, Some(!harness), "{answer:?}");
+            assert_eq!(answer.tick == Some(0.0), harness, "{answer:?}");
+        }
+        assert!(og_engine_destroy(engine));
+    }
+}

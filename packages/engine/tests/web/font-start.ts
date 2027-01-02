@@ -105,7 +105,9 @@ try {
   const arabic = "/game/cooked/base/fonts/arabic/NotoSansArabic-Regular.face.ogb";
   check(requests.filter((p) => p === latin).length === 1 && !requests.includes(arabic), "the explicit face fetched once; the unrelated pack stayed lazy");
   const latinFile = latin.slice("/game/".length);
-  check(manifest.fontPreloads?.length === 1 && manifest.fontPreloads[0]!.path === latinFile && manifest.fontPreloads[0]!.bytes === readFileSync(join(dist, latinFile)).length, "the build manifest lists the explicit face and its actual raw bytes");
+  // Beside it only the face the engine's loading screen writes the game's name in.
+  const preloads = manifest.fontPreloads ?? [];
+  check(preloads.length === 2 && preloads.find((f) => f.path === latinFile)?.bytes === readFileSync(join(dist, latinFile)).length, "the build manifest lists the explicit face and its actual raw bytes");
   if (publish) {
     const sw = JSON.parse(/^const OG_SW=(.*);$/m.exec(readFileSync(join(dist, "sw.js"), "utf8"))![1]!) as { files: string[]; lazy: string[] };
     check(sw.files.includes(latin.slice("/game/".length)) && sw.lazy.includes(arabic.slice("/game/".length)), "the service worker precaches the explicit face, not the optional one");

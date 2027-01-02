@@ -282,8 +282,8 @@ export interface WebExtras {
   /** The meshes still waiting for a later frame's upload. */
   og_web_meshes_deferred?(): number;
   og_web_fonts_pending?(): number;
-  /** The page's bar stands at `from` and its gate takes the first press (LoadingStatus.waiting). */
-  og_web_gate(engine: number, from: number): void;
+  /** The page's bar stands at `from` and its gate takes the first press (LoadingStatus.waiting); without it a harness's page, with no loading screen. */
+  og_web_gate(engine: number, from?: number): void;
   /** The gate had its press. */
   og_web_pressed(engine: number): void;
   /** The canvas shows the game's loading screen, or the game. */

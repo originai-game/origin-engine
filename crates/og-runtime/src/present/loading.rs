@@ -87,6 +87,8 @@ struct Cover {
     error: String,
     /// A page's gate takes the player's first press before the cover comes off.
     gate: bool,
+    /// A harness's page: its clock is its own, and nobody waits to play.
+    harness: bool,
     /// Everything is there.
     ready: bool,
     /// How far the page's own bar had come: the opening's goes on from there.
@@ -190,6 +192,7 @@ fn holds(eng: &Engine) -> bool {
         && rs.backend.as_ref().is_some_and(|b| b.presents())
         && !crate::present::display::draws_none(&rs)
         && eng.probe.borrow().steps_left() == 0
+        && !eng.modules.loading.0.borrow().harness
 }
 
 /// Whether the tick just run asked for a scene or a level: a frame that
@@ -542,11 +545,13 @@ pub(crate) fn staged(eng: &Engine, fraction: f32, label: &str) {
 
 /// A page opens the game: its own bar stands at `from`, and its gate takes the
 /// player's first press before the cover comes off. The component is told once
-/// everything is there.
-pub fn set_loading_gate(id: u32, from: f32) {
+/// everything is there. `None`: a harness's page, which has neither a gate nor
+/// a loading screen.
+pub fn set_loading_gate(id: u32, from: Option<f32>) {
     if let Ok(eng) = engine(id) {
         let mut c = eng.modules.loading.0.borrow_mut();
-        (c.gate, c.from) = (true, from.clamp(0.0, 1.0));
+        (c.gate, c.harness) = (from.is_some(), from.is_none());
+        c.from = from.unwrap_or_default().clamp(0.0, 1.0);
     }
 }
 
