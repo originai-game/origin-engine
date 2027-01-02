@@ -901,6 +901,12 @@ pub(super) fn inspect(
                 let original = (js.clone(), ws.clone());
                 let one = vec![0; positions.len()];
                 let parts = made.as_ref().unwrap_or(&one);
+                // Armour goes whole with its one bone, and so does what is sewn to it.
+                let plates = super::cloth::plates(src, &prim, positions.len())?;
+                let plates: std::collections::BTreeSet<_> = (positions.iter().zip(plates))
+                    .filter(|(_, plate)| *plate)
+                    .filter_map(|(&p, _)| Some(relax::place(p, bindings[0].poses.first()?)))
+                    .collect();
                 if made.is_none()
                     && let [binding] = bindings.as_slice()
                     && let Some(legs) = binding.legs
@@ -908,7 +914,14 @@ pub(super) fn inspect(
                     relax::separate_cuffs(&positions, &indices, binding, legs, parts, &js, &mut ws);
                 }
                 if made.is_none() && ordinary.len() != palettes.len() {
-                    relax::relax(&positions, &indices, parts, &ordinary, &mut js, &mut ws);
+                    relax::relax(
+                        &positions,
+                        &indices,
+                        parts,
+                        &ordinary,
+                        &plates,
+                        (&mut js, &mut ws),
+                    );
                 }
                 // Keep poses that expose distinct failures. A single worst
                 // frame misses the other side of a roll or alternating gait.
@@ -929,6 +942,8 @@ pub(super) fn inspect(
                     }
                 }
                 if made.is_some() {
+                    // At another primitive's vertex too, or the two would part.
+                    let hold = &seams | &plates;
                     // Easing one pose can strain another that held before.
                     for _ in 0..8 {
                         relax::project(
@@ -936,7 +951,7 @@ pub(super) fn inspect(
                             &indices,
                             parts,
                             &palettes,
-                            &seams,
+                            &hold,
                             floor,
                             (&mut js, &mut ws),
                         );
@@ -955,7 +970,14 @@ pub(super) fn inspect(
                         }
                     }
                 } else {
-                    relax::relax(&positions, &indices, parts, &palettes, &mut js, &mut ws);
+                    relax::relax(
+                        &positions,
+                        &indices,
+                        parts,
+                        &palettes,
+                        &plates,
+                        (&mut js, &mut ws),
+                    );
                 }
                 let changed = js
                     .iter()

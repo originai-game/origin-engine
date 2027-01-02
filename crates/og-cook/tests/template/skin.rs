@@ -385,6 +385,27 @@ fn skin_relax_is_explicit_local_and_deterministic() {
     );
     assert_eq!(std::fs::read(assets.join("mesh.bin")).unwrap(), bytes);
 
+    // A plate sewn to the torn cloth goes whole with one bone; the cloth
+    // beside it is what gives.
+    let mut sewn = bytes.clone();
+    sewn[6 * 12..9 * 12].copy_from_slice(bytemuck::cast_slice(&[
+        [0.03f32, 1.0, 0.0],
+        [0.06, 1.0, 0.0],
+        [0.03, 1.03, 0.0],
+    ]));
+    std::fs::write(assets.join("mesh.bin"), &sewn).unwrap();
+    let plate = "pieces:[{piece:'plate',min:[0.02,0.9,-1],max:[0.07,1.1,1]}]";
+    let whole = |s: &[og_anim::cooked::SkinStream]| {
+        (s[0].weights.iter())
+            .filter(|w| **w == [1.0, 0.0, 0.0, 0.0])
+            .count()
+    };
+    let (_, torn, _) = cook(plate, 1);
+    let (on, eased, _) = cook(&format!("relaxSkin:true,{plate}"), 1);
+    assert!(!on.warnings.iter().any(|w| w.contains("skin stretch")));
+    assert_eq!(whole(&torn), torn[0].weights.len());
+    assert_eq!(eased[0].weights.len() - whole(&eased), 2, "{eased:?}");
+
     // The third island stays close to the rotation axis in every static
     // probe. Its brief excursion between quarter-cycle samples must count.
     let mut animated = source.clone();

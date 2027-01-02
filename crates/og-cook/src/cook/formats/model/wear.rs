@@ -432,7 +432,7 @@ pub(super) fn dress(
 
         let own = weld(&all, by);
         let plates: Vec<Vec<bool>> = (all.iter())
-            .map(|p| super::cloth::plates(g, p))
+            .map(|p| super::cloth::plates(g, &super::cloth::primitive(g, p), p.points.len()))
             .collect::<Result<_, _>>()
             .map_err(fail)?;
         super::cloth::rigid(&all, &own, &plates, &mut rows);

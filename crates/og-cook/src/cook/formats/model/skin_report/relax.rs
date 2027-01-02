@@ -105,13 +105,14 @@ pub(super) fn separate_cuffs(
     }
 }
 
+/// What lies at a place in `hold` keeps its weights.
 pub(super) fn relax(
     positions: &[Vec3],
     indices: &[u32],
     parts: &[u8],
     palettes: &[&Pose],
-    joints: &mut [[u16; 4]],
-    weights: &mut [[f32; 4]],
+    hold: &BTreeSet<[i64; 3]>,
+    (joints, weights): (&mut [[u16; 4]], &mut [[f32; 4]]),
 ) {
     let bad = |js: &[[u16; 4]], ws: &[[f32; 4]]| -> Vec<Vec<usize>> {
         palettes
@@ -131,6 +132,7 @@ pub(super) fn relax(
     let mut best = (joints.to_vec(), weights.to_vec());
     let mut best_counts: Vec<_> = found.iter().map(Vec::len).collect();
     let (weld, groups) = welded(positions, parts, palettes[0]);
+    let held = held(positions, &weld, groups, palettes[0], hold);
     let mut near = vec![BTreeSet::new(); groups];
     for t in indices.as_chunks::<3>().0 {
         for a in t.map(|v| v as usize) {
@@ -184,6 +186,7 @@ pub(super) fn relax(
                 .collect();
             region.extend(neighbours);
         }
+        region.retain(|&g| !held[g]);
         // Try a light correction before spreading weights across a joint.
         // Jacobi needs a second buffer only for the affected neighbourhood.
         next.resize_with(region.len(), || vec![0.0; count]);
@@ -264,7 +267,6 @@ pub(super) fn relax(
         .iter()
         .flat_map(|&g| incident[g].iter().copied())
         .collect();
-    let held = vec![false; groups];
     let surface = Surface {
         positions,
         triangles,
@@ -309,15 +311,29 @@ fn welded(positions: &[Vec3], parts: &[u8], pose: &Pose) -> (Vec<usize>, usize) 
     (weld, groups.len())
 }
 
+/// Which welded vertices lie at a place in `hold`.
+fn held(
+    positions: &[Vec3],
+    weld: &[usize],
+    groups: usize,
+    pose: &Pose,
+    hold: &BTreeSet<[i64; 3]>,
+) -> Vec<bool> {
+    let mut held = vec![false; groups];
+    for (&p, &g) in positions.iter().zip(weld) {
+        held[g] = hold.contains(&place(p, pose));
+    }
+    held
+}
+
 /// Brings every edge of a skin the cook made to what [`super::stretch_threshold`]
-/// allows over `floor`. What lies on another primitive's vertex, at `seams`,
-/// keeps its weights, or the two would part.
+/// allows over `floor`. What lies at a place in `hold` keeps its weights.
 pub(super) fn project(
     positions: &[Vec3],
     indices: &[u32],
     parts: &[u8],
     palettes: &[&Pose],
-    seams: &BTreeSet<[i64; 3]>,
+    hold: &BTreeSet<[i64; 3]>,
     floor: f32,
     (joints, weights): (&mut [[u16; 4]], &mut [[f32; 4]]),
 ) {
@@ -332,10 +348,7 @@ pub(super) fn project(
             incident[weld[i as usize]].push(id);
         }
     }
-    let mut held = vec![false; groups];
-    for (&p, &g) in positions.iter().zip(&weld) {
-        held[g] = seams.contains(&place(p, pose));
-    }
+    let held = held(positions, &weld, groups, pose, hold);
     let surface = Surface {
         positions,
         triangles,

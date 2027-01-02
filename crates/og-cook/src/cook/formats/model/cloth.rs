@@ -166,7 +166,7 @@ pub(crate) fn marked(src: &GltfSource, d: &Model) -> Result<Option<Made>, String
     Ok(Some((super::asset::pack(json, buffers)?, notes)))
 }
 
-fn primitive<'a>(src: &'a GltfSource, p: &wear::Placed) -> gltf::Primitive<'a> {
+pub(super) fn primitive<'a>(src: &'a GltfSource, p: &wear::Placed) -> gltf::Primitive<'a> {
     (src.doc.nodes().nth(p.node))
         .and_then(|n| n.mesh()?.primitives().nth(p.primitive))
         .expect("a placed primitive")
@@ -176,11 +176,15 @@ fn material<'a>(src: &'a GltfSource, p: &wear::Placed) -> Option<&'a str> {
     primitive(src, p).material().name()
 }
 
-/// Which of a placed primitive's vertices are armour.
-pub(super) fn plates(src: &GltfSource, p: &wear::Placed) -> Result<Vec<bool>, String> {
+/// Which of a primitive's `count` vertices are armour.
+pub(super) fn plates(
+    src: &GltfSource,
+    p: &gltf::Primitive<'_>,
+    count: usize,
+) -> Result<Vec<bool>, String> {
     let piece = gltf::Semantic::Extras("OG_PIECE".into());
-    let Some(a) = primitive(src, p).get(&piece) else {
-        return Ok(vec![false; p.points.len()]);
+    let Some(a) = p.get(&piece) else {
+        return Ok(vec![false; count]);
     };
     let (words, _) = plain::read_accessor(&src.json, &src.buffers, a.index())?;
     Ok(words
