@@ -5,7 +5,7 @@
 //!   humanoid bones ([`HUMAN_BONES`]), from imported roles, rest chains and the
 //!   common naming schemes ([`SCHEMES`]: Mixamo, VRM, Unity's humanoid,
 //!   Blender Rigify, Unreal's mannequin, plain Blender names, NVIDIA's SOMA,
-//!   Tripo) or written in
+//!   Tripo, Poser and Daz) or written in
 //!   a checked TS rig declaration ([`RigAsset`]), which can name the scheme and
 //!   override single bones.
 //! - [`retarget`]: a clip of the source rig rewritten for the target rig;
@@ -108,8 +108,8 @@ pub const HUMAN_BONES: [&str; HUMAN_BONE_COUNT] = [
 pub const HUMAN_BONE_COUNT: usize = 52;
 
 /// The naming schemes [`HumanoidMap::detect`] tries, in tie-break order.
-pub const SCHEMES: [&str; 8] = [
-    "mixamo", "vrm", "unity", "rigify", "ue", "blender", "soma", "tripo",
+pub const SCHEMES: [&str; 9] = [
+    "mixamo", "vrm", "unity", "rigify", "ue", "blender", "soma", "tripo", "daz",
 ];
 
 const HIPS: usize = 0;
@@ -548,6 +548,34 @@ fn classify(scheme: &str, name: &str) -> Option<usize> {
             };
             bone_of(side, part)
         }
+        "daz" => {
+            // Poser's figures and Daz's to Genesis 2, and their BVH: hip,
+            // abdomen, rCollar, rShldr (the upper arm), rButtock over rThigh.
+            let name = local_name(name);
+            let (side, rest) = match name.chars().next()? {
+                'l' if name[1..].starts_with(char::is_uppercase) => (Side::Left, &lower[1..]),
+                'r' if name[1..].starts_with(char::is_uppercase) => (Side::Right, &lower[1..]),
+                _ => (Side::Centre, lower.as_str()),
+            };
+            let part = match rest {
+                "hip" => Part::Hips,
+                "abdomen" => Part::Spine,
+                "abdomen2" => Part::Chest,
+                "chest" => Part::UpperChest,
+                "neck" => Part::Neck,
+                "head" => Part::Head,
+                "collar" => Part::Shoulder,
+                "shldr" => Part::UpperArm,
+                "forearm" => Part::LowerArm,
+                "hand" => Part::Hand,
+                "thigh" => Part::UpperLeg,
+                "shin" => Part::LowerLeg,
+                "foot" => Part::Foot,
+                "toe" => Part::Toes,
+                r => finger(&r.replace("mid", "middle"))?,
+            };
+            bone_of(side, part)
+        }
         _ => None,
     }
 }
@@ -735,12 +763,19 @@ impl HumanoidMap {
 
     /// Whether hips, both knees and both elbows are mapped with what holds them.
     pub fn is_person(&self) -> bool {
-        let limb = |b: usize, bones: std::ops::Range<usize>| {
-            bones.into_iter().all(|k| self.nodes[b + k] != NONE)
-        };
-        self.nodes[HIPS] != NONE
-            && LEG.into_iter().all(|b| limb(b, 0..2))
-            && ARM.into_iter().all(|b| limb(b, 1..3))
+        self.missing().is_empty()
+    }
+
+    /// The bones [`HumanoidMap::is_person`] asks for that are not mapped.
+    pub fn missing(&self) -> Vec<&'static str> {
+        let legs = LEG.into_iter().flat_map(|b| [b, b + 1]);
+        let arms = ARM.into_iter().flat_map(|b| [b + 1, b + 2]);
+        std::iter::once(HIPS)
+            .chain(legs)
+            .chain(arms)
+            .filter(|&b| self.nodes[b] == NONE)
+            .map(|b| HUMAN_BONES[b])
+            .collect()
     }
 
     /// Best-effort map for probes and pose display. Ambiguous roles stay
