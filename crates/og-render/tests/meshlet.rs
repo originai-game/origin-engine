@@ -1162,12 +1162,8 @@ enum Kind {
     Skinned,
 }
 
-fn comes_whole(kind: Kind, side: og_render::Side) {
-    const SIZE: u32 = 128;
-    let mut scene = RenderScene::new();
-    let floor = scene.add_mesh(og_render::shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
-    let white = scene.add_material(Material::default());
-    scene.add_instance(floor, white, Mat4::from_translation(Vec3::Y * -0.1));
+/// A cube of one cluster.
+fn clustered_cube() -> (MeshData, MeshClusters) {
     let cube = og_render::shapes::cuboid(Vec3::ONE);
     let mut indices = cube.indices.clone();
     let count = indices.len() as u32;
@@ -1188,6 +1184,82 @@ fn comes_whole(kind: Kind, side: og_render::Side) {
         clusters,
         ..Default::default()
     };
+    (cube, clusters)
+}
+
+/// What the clusters' pipelines of a warmed display already draw is in the
+/// first frame after it came: it does not wait for the ordinary ones, which
+/// this material is the first to ask for.
+#[test]
+#[ignore = "requires GPU"]
+fn what_the_made_clusters_can_draw_is_there_at_once() {
+    const SIZE: u32 = 128;
+    let mut scene = RenderScene::new();
+    let (cube, clusters) = clustered_cube();
+    let cube = scene.add_mesh(cube);
+    assert!(scene.set_mesh_clusters(cube, Some(clusters)));
+    let image = scene.add_texture(og_render::TextureData {
+        width: 1,
+        height: 1,
+        rgba: vec![255, 0, 0, 255],
+        color_space: og_render::ColorSpace::Srgb,
+        mips: og_render::Mips::None,
+    });
+    let red = scene.add_standard_material(og_render::StandardMaterial {
+        map: image.slot(),
+        ..Default::default()
+    });
+    let white = scene.add_material(Material::default());
+    scene.add_instance(cube, white, Mat4::from_translation(Vec3::X * -1.0));
+    scene.look.post.ao = Some(Default::default());
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    scene.look.post.bloom = None;
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 1.0, 5.0),
+        target: Vec3::ZERO,
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    let mut reds = |scene: &mut RenderScene| {
+        scene.frame.tick += 1;
+        renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+        let pixels = renderer.read_offscreen().unwrap().pixels;
+        let red = |p: &&[u8; 4]| p[0] > p[1].saturating_add(30);
+        pixels.as_chunks::<4>().0.iter().filter(red).count()
+    };
+    for _ in 0..4 {
+        for _ in 0..4 {
+            assert_eq!(reds(&mut scene), 0);
+        }
+        loop {
+            let (asked, made) = og_render::pipeline_counts();
+            if asked == made {
+                break;
+            }
+            std::thread::yield_now();
+        }
+    }
+    scene.add_instance(cube, red, Mat4::from_translation(Vec3::X));
+    let first = reds(&mut scene);
+    assert!(first > 200, "{first} pixels of it in its first frame");
+}
+
+fn comes_whole(kind: Kind, side: og_render::Side) {
+    const SIZE: u32 = 128;
+    let mut scene = RenderScene::new();
+    let floor = scene.add_mesh(og_render::shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let white = scene.add_material(Material::default());
+    scene.add_instance(floor, white, Mat4::from_translation(Vec3::Y * -0.1));
+    let (cube, clusters) = clustered_cube();
     scene.lighting.light.direction_to_light = Vec3::new(1.0, 1.0, 0.2).normalize();
     scene.look.post.gi = None;
     scene.look.post.ssr = None;

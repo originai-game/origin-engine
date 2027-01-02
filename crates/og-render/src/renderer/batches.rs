@@ -171,7 +171,8 @@ impl Renderer {
         }
     }
 
-    /// The batch an instance that draws with `draws` is in.
+    /// The batch an instance that draws with `draws` is in, with the frame's
+    /// effects as the last one had them.
     pub(crate) fn draws_batch(&self, scene: &RenderScene, draws: &instances::Draws) -> Batch {
         let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
         let (a, own) = (draws.what, draws.reveal || draws.worn);
@@ -194,7 +195,11 @@ impl Renderer {
             is_static: false,
             reach: None,
         };
-        Self::batch_of(materials, scene, &run)
+        let b = Self::batch_of(materials, scene, &run);
+        Batch {
+            effects: b.effects || self.lit.plain_effects,
+            ..b
+        }
     }
 
     /// The batches a frame makes pipelines for without drawing them: of
