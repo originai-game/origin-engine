@@ -38,33 +38,19 @@ fn farthest(points: &[DVec3], k: usize) -> Vec<DVec3> {
     picked
 }
 
-/// The crown's leaves as `count` masses of at most `corners` hull points
-/// each.
-pub(super) fn masses(
-    sk: &Skeleton,
-    spans: &[Span],
-    mesh: &Mesh,
-    count: usize,
-    corners: usize,
-) -> PlantMesh {
-    let mut out = PlantMesh {
-        leaf_kind: LeafKind::Masses,
-        ..PlantMesh::default()
-    };
-    let anchors: Vec<DVec3> = sk.leaves.iter().map(|l| l.origin).collect();
-    if anchors.is_empty() {
-        return out;
-    }
+/// `anchors` in at most `count` clusters: their centres, and the cluster each
+/// anchor is of.
+pub(super) fn clusters(anchors: &[DVec3], count: usize) -> (Vec<DVec3>, Vec<usize>) {
     // Seeds: farthest points from the highest leaf, then a few rounds of
     // Lloyd's iteration.
     let top = (0..anchors.len())
         .max_by(|a, b| anchors[*a].y.total_cmp(&anchors[*b].y).then(b.cmp(a)))
         .expect("a leaf");
     let mut seeds = vec![anchors[top]];
-    seeds.extend(farthest(&anchors, count.max(1)).into_iter().skip(1));
+    seeds.extend(farthest(anchors, count.max(1)).into_iter().skip(1));
     let mut owner = vec![0usize; anchors.len()];
     for _ in 0..10 {
-        for (o, a) in owner.iter_mut().zip(&anchors) {
+        for (o, a) in owner.iter_mut().zip(anchors) {
             *o = (0..seeds.len())
                 .min_by(|i, j| {
                     a.distance_squared(seeds[*i])
@@ -84,6 +70,27 @@ pub(super) fn masses(
             }
         }
     }
+    (seeds, owner)
+}
+
+/// The crown's leaves as `count` masses of at most `corners` hull points
+/// each.
+pub(super) fn masses(
+    sk: &Skeleton,
+    spans: &[Span],
+    mesh: &Mesh,
+    count: usize,
+    corners: usize,
+) -> PlantMesh {
+    let mut out = PlantMesh {
+        leaf_kind: LeafKind::Masses,
+        ..PlantMesh::default()
+    };
+    let anchors: Vec<DVec3> = sk.leaves.iter().map(|l| l.origin).collect();
+    if anchors.is_empty() {
+        return out;
+    }
+    let (seeds, owner) = clusters(&anchors, count);
     for k in 0..seeds.len() {
         let mine: Vec<usize> = (0..anchors.len()).filter(|i| owner[*i] == k).collect();
         if mine.is_empty() {

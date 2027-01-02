@@ -9,6 +9,8 @@
 //!   cook bakes the impostor past them.
 //! - in a style ([`og_core::form::Form`]): the near cards from the start, on
 //!   all the wood but its last twigs; then the far ones.
+//! - in a style past [`super::desc::MASSED`]: round masses from the start, on
+//!   the trunk and its limbs; then coarser ones.
 //! - a faceted crown ([`Canopy::Masses`]): masses of up to 40 hull points
 //!   on the wood to its first level of limbs; then masses of up to 14 on
 //!   the trunk and its limbs at half their sides.
@@ -17,7 +19,8 @@ use super::PlantMesh;
 use super::clusters::{Cards, cards};
 use super::desc::{Bark, Canopy, Growth, LeafShape, Plant};
 use super::grow::{Limb, Skeleton};
-use super::leaves::{Detail, FoliageSpans, grow_leaves};
+use super::leaves::{Detail, FoliageSpans, Span, grow_leaves};
+use super::lobes;
 use super::masses::masses;
 use super::wood::{Wrap, wood};
 use crate::generators::Mesh;
@@ -46,6 +49,27 @@ pub(super) fn wood_of(
     }
     out.branches = sk.limbs.iter().filter(|l| keep(l)).count();
     out
+}
+
+/// The two levels of a style's round masses: the far one of fewer, larger
+/// leaves on coarser lobes and wood.
+pub(super) fn massed(p: &Plant, sk: &Skeleton, leaves: &[Span], detail: f64) -> [PlantMesh; 2] {
+    let made = lobes::gathered(p, sk, leaves);
+    let limbs = lobes::limbs(p, sk, &made);
+    let wrap = Wrap::new(&p.bark, sk);
+    let level = |stride: usize, detail: f64, finish| {
+        let mut out = PlantMesh::default();
+        for limb in limbs.iter().filter(|l| !l.sections.is_empty()) {
+            let parent = limb.parent.map(|(p, _)| &sk.limbs[p]);
+            wood(&mut out, limb, parent, stride, detail, &wrap);
+            out.branches += 1;
+        }
+        out.take_leaves(lobes::lobes(p, sk, leaves, &made, finish));
+        out
+    };
+    let mut far = level(4, 0.35, lobes::FAR);
+    far.error = sk.envelope.map_or(0.1, |e| 0.012 * e.height());
+    [level(2, 0.75 * detail, lobes::NEAR), far]
 }
 
 /// The coarser levels and, for cards, their atlas and where the leaves'

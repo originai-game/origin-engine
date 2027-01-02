@@ -207,7 +207,7 @@ pub struct ArtShape {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub roundness: f32,
-    /// How much secondary detail generated shapes leave out, 0 to 1, and with it triangles: twigs, chips, cracks, small ledges. 0 is all of it, 1 only the shapes that read from afar.
+    /// How much secondary detail generated shapes leave out, 0 to 1, and with it triangles: twigs, chips, cracks, small ledges. 0 is all of it, 1 only the shapes that read from afar. From 0.8 a tree's or shrub's crown is a few masses edged with leaves, not leaves.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]

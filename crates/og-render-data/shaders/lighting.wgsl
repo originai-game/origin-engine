@@ -68,6 +68,15 @@ fn leaf_shadow_normal(s: Surface, n: vec3f, to_light: vec3f) -> vec3f {
   return select(n, -n, s.translucency > 0.0 && dot(n, to_light) < 0.0);
 }
 
+// How far towards the sun (m) a surface asks for its shadow: under a toon
+// style a mass of `solid` leaves, none cut from a texture, looks out past its
+// own, which else spot its lit side with each other's shadows. What its crown
+// hides of the sun is crown_sun's, and a wall's or another tree's shadow still
+// falls on it.
+fn style_shadow_reach(solid: bool) -> f32 {
+  return select(0.0, 0.5, solid && style_toon());
+}
+
 // Karis 2013, equations 10, 11 and 14: closest point on the spherical
 // source to the reflection ray, with the widened GGX lobe's normalization.
 // Keep the original roughness: broadening D itself makes polished metal dull.

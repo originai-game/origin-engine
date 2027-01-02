@@ -803,6 +803,9 @@ impl Plant {
 /// length (m) of the leaves that draw one.
 const FULL_CROWN: f64 = 14.0;
 const BROAD_LEAF: f64 = 0.22;
+/// The simplicity from which a style draws a crown as a few round masses, not
+/// as leaves.
+pub(super) const MASSED: f64 = 0.8;
 /// The crown density from which a kind's own masses are closed enough.
 const CLOSED: f64 = 0.7;
 

@@ -16,6 +16,7 @@
 //!   dome, shaded by its depth.
 //! - `clusters`: leaf-cluster cards and their atlas.
 //! - `masses`: the crown as solid masses (a faceted look).
+//! - `lobes`: the crown as round masses shingled with leaves (a plain style).
 //! - `levels`: the chain of coarser levels.
 //! - `textures`: the needle-cluster and bark textures.
 //!
@@ -35,6 +36,7 @@ mod individuals;
 mod kinds;
 mod leaves;
 mod levels;
+mod lobes;
 mod masses;
 mod outline;
 mod raster;
@@ -69,7 +71,8 @@ pub enum LeafKind {
     /// half coverage. With an atlas the full level's leaves read it too
     /// (its own tile), so one material draws both.
     Cards,
-    /// Solid masses, one flat colour a face: no leaf's light passes them.
+    /// Solid masses: faceted, one flat colour a face, or a style's round ones
+    /// shingled with leaves.
     Masses,
 }
 
@@ -198,13 +201,17 @@ fn drawn(p: &Plant, sk: &grow::Skeleton, detail: f64) -> Result<PlantModel, Stri
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     // A style's crown is leaf-cluster cards however near; a palm's or a
     // flower's few leaves are its outline, and stay leaves.
-    let mut drawn = (!p.form.is_life()
+    let styled = !p.form.is_life()
         && p.canopy == Canopy::Leaves
         && p.growth != Growth::Rosette
-        && sk.envelope.is_some())
-    .then(|| clusters::cards(sk, &spans, &grown.leaves, p))
-    .flatten();
+        && sk.envelope.is_some();
+    let massed = (styled && p.form.simplicity >= desc::MASSED)
+        .then(|| levels::massed(p, sk, &spans.leaves, detail));
+    let mut drawn = (styled && massed.is_none())
+        .then(|| clusters::cards(sk, &spans, &grown.leaves, p))
+        .flatten();
     let mut full = match p.canopy {
+        _ if massed.is_some() => PlantMesh::default(),
         _ if drawn.is_some() => {
             levels::wood_of(sk, &p.bark, |l| l.level < deepest.max(1), 2, 0.75 * detail)
         }
@@ -218,6 +225,7 @@ fn drawn(p: &Plant, sk: &grow::Skeleton, detail: f64) -> Result<PlantModel, Stri
         ),
     };
     match p.canopy {
+        _ if massed.is_some() => {}
         _ if drawn.is_some() => {
             let near = &mut drawn.as_mut().expect("checked").near;
             full.take_leaves(std::mem::take(near));
@@ -228,7 +236,13 @@ fn drawn(p: &Plant, sk: &grow::Skeleton, detail: f64) -> Result<PlantModel, Stri
             full.take_leaves(masses::masses(sk, &spans.leaves, &grown.leaves, count, 40));
         }
     }
-    let (mut levels, atlas) = levels::chain(p, sk, &full, &grown.leaves, &spans, drawn);
+    let (mut levels, atlas) = match massed {
+        Some([near, far]) => {
+            full = near;
+            (vec![far], None)
+        }
+        None => levels::chain(p, sk, &full, &grown.leaves, &spans, drawn),
+    };
     if let Some(tint) = wood::moss_tint(p) {
         for m in std::iter::once(&mut full).chain(&mut levels) {
             wood::moss(p, tint, &mut m.wood);

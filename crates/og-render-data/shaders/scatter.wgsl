@@ -328,7 +328,7 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   // averaged their own shadows away (probe-outdoor's meadow went flat).
   if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0 || wrap_lit)) {
     let sh_n = select(leaf_shadow_normal(s, n_geo, l), l, n_dot_l <= 0.0 && s.translucency <= 0.0 && dot(n_geo, l) <= 0.0);
-    shadow = light_visibility(SUN_LIGHT, in.world, sh_n, ShadowReceiver(true, select(vec2f(-1.0), in.clip.xy, n_dot_l > 0.0)));
+    shadow = light_visibility(SUN_LIGHT, in.world + l * style_shadow_reach(leaf_lit() && !leaf_cutout()), sh_n, ShadowReceiver(true, select(vec2f(-1.0), in.clip.xy, n_dot_l > 0.0)));
   }
   // Inside its crown, what the crown's leaves let through (crown_sun).
   let map_shadow = shadow;

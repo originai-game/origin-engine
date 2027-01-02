@@ -8,6 +8,9 @@ use crate::cook::formats::geometry;
 use crate::cook::source_schemas::world::model::plant as input;
 use og_shape::generators::{Canopy, LeafKind, LeafShape, PlantMesh, plant};
 
+/// How much light a style's round mass of leaves lets through.
+const MASS_PASSES: f64 = 0.12;
+
 /// Where a texture the cook painted goes: its PNG's buffer view, the
 /// material it is set on and in which slot.
 pub(super) struct Embedded {
@@ -262,9 +265,21 @@ pub(super) fn cook(
         }
         _ => None,
     };
-    // The masses: solid, one side, no light through them.
+    // The masses: faceted ones solid, one side, no light through them; a
+    // style's round ones foliage, which sways, turns with the year and is
+    // lined as one clump, with little light through so much of it.
+    let faceted = form.roundness == 0.0;
     let masses = leafy(LeafKind::Masses).then(|| {
-        out.materials.push(serde_json::json!({"name":format!("{name} canopy"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.85}}));
+        let mut own = serde_json::json!({"name":format!("{name} canopy"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.85}});
+        if !faceted {
+            own["doubleSided"] = true.into();
+            own["extensions"] = serde_json::json!({ DIFFUSE_TRANSMISSION: {"diffuseTransmissionFactor":MASS_PASSES} });
+            // A crown in flower keeps its flowers all year.
+            if let (None, Some(extras)) = (&grown.blossom, foliage_extras(&look.season)) {
+                own["extras"] = extras;
+            }
+        }
+        out.materials.push(own);
         out.materials.len() - 1
     });
     let level = |label: &str, k: usize, l: &PlantMesh, out: &mut Out<'_>| -> usize {
@@ -293,7 +308,7 @@ pub(super) fn cook(
             .flatten();
         let crown = in_flower.as_ref().unwrap_or(l);
         if let Some(material) = material.filter(|_| !crown.leaves.indices.is_empty()) {
-            let leaves = l.leaf_kind != LeafKind::Masses;
+            let leaves = l.leaf_kind != LeafKind::Masses || !faceted;
             prims.push(write_primitive(
                 out.bin,
                 &crown.leaves,
