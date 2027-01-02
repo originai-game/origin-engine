@@ -308,25 +308,12 @@ fn a_dungeon_s_lair_is_behind_a_locked_door_and_its_key_before_it() {
     let mut open = shut.clone();
     assert!(open.set_link_open(*door, true));
 
-    let bytes = bundle.read("base/inn#spots").unwrap();
-    let spots = bundle.table("base/inn#spots", &bytes).unwrap();
-    let position = og_core::Layout::of(&spots.schema)
-        .range(spots.schema.field_index("position").unwrap())
-        .start;
-    let places: std::collections::BTreeMap<&str, Vec3> = (spots.rows.iter())
-        .map(|r| {
-            let axis = |k: usize| {
-                let i = position + 4 * k;
-                f32::from_le_bytes(r.bytes[i..i + 4].try_into().unwrap())
-            };
-            (r.id.as_str(), Vec3::new(axis(0), axis(1), axis(2)))
-        })
-        .collect();
+    let places = positions(&bundle);
     let walks = |mesh: &NavMesh, to: &str| {
         mesh.find_path(places["start"], places[to], Vec3::new(0.7, 0.5, 0.7))
             .is_some_and(|p| p.complete)
     };
-    let rooms = || places.keys().filter(|id| id.starts_with("room-"));
+    let rooms = || (places.keys().map(String::as_str)).filter(|id| id.starts_with("room-"));
     assert_eq!(rooms().count(), 4);
     for id in rooms() {
         assert!(walks(&open, id), "no way to {id}");
@@ -347,6 +334,53 @@ fn a_dungeon_s_lair_is_behind_a_locked_door_and_its_key_before_it() {
         .start;
     let bytes = usable.get(leaf).expect("the door is used");
     assert_eq!(bytes[disabled], 1, "its door opens without the key");
+}
+
+/// Where each spot of the place is.
+fn positions(bundle: &Bundle) -> std::collections::BTreeMap<String, Vec3> {
+    let bytes = bundle.read("base/inn#spots").unwrap();
+    let spots = bundle.table("base/inn#spots", &bytes).unwrap();
+    let position = og_core::Layout::of(&spots.schema)
+        .range(spots.schema.field_index("position").unwrap())
+        .start;
+    (spots.rows.iter())
+        .map(|r| {
+            let axis = |k: usize| {
+                let i = position + 4 * k;
+                f32::from_le_bytes(r.bytes[i..i + 4].try_into().unwrap())
+            };
+            (r.id.to_string(), Vec3::new(axis(0), axis(1), axis(2)))
+        })
+        .collect()
+}
+
+/// A castle's walk is reached from before its gate, and goes on from every
+/// tower to the next, over the gate too, without coming down.
+#[test]
+fn a_castle_s_walk_goes_round_on_its_walls() {
+    let root = crate::temp::TempDir::new("places-castle");
+    crate::init_project(&root);
+    cook(&root, "{use:'castle',seed:1,plan:{towers:5}}").unwrap_or_else(|e| panic!("{e}"));
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let bytes = bundle.read("base/inn#nav").unwrap();
+    let (meta, tiles) = bundle.navmesh("base/inn#nav", &bytes).unwrap();
+    let mesh = NavMesh::from_tiles(meta, tiles).unwrap();
+    let places = positions(&bundle);
+    let way = |from: &str, to: &str| {
+        mesh.find_path(places[from], places[to], Vec3::new(0.5, 0.5, 0.5))
+            .filter(|p| p.complete)
+            .unwrap_or_else(|| panic!("no way from {from} to {to}"))
+    };
+    for i in 0..5 {
+        let (guard, next) = (format!("guard-{i}"), format!("guard-{}", (i + 1) % 5));
+        way("start", &guard);
+        let up = places[&guard].y;
+        let low = (way(&guard, &next).points.iter()).fold(f32::MAX, |y, p| y.min(p.y));
+        assert!(
+            low > up - 0.5,
+            "from {guard} to {next} one comes down to {low}"
+        );
+    }
 }
 
 /// The buildings of the place cooked at `root`, each with a way in from
