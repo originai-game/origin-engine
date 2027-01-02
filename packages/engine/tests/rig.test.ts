@@ -386,6 +386,8 @@ test("og.systems.reaction flinches, falls and gets up by how hard it is struck, 
           // The head as it is drawn.
           const head = must(w.spawn({ parent: actor }));
           must(w.insert(head, og.BoneAttachment, { bone: "head" }));
+          // The second has the game's own bones.
+          if (i === 1) must(w.insert(actor, og.Ragdoll, { weight: 0, mass: 50 }));
           return { motor, actor, head, amount, back: i === 2 ? -1 : 1, states: [] as string[], low: 9, moved: 0 };
         });
         const headOf = (p: { head: Entity }) => { const e = must(og.transform.matrixWorld(w, p.head)).elements; return { x: e[12]!, y: e[13]!, z: e[14]! }; };
@@ -409,7 +411,8 @@ test("og.systems.reaction flinches, falls and gets up by how hard it is struck, 
         }
         expect(people.map(p => p.states)).toEqual([["flinch", "none"], ["none", "down", "rise", "none"], ["none", "down", "rise", "none"], ["none", "down"], ["none", "down"]]);
         // Thirty people who only stand there would else cost four milliseconds a tick.
-        expect(people.map(p => w.has(p.actor, og.Ragdoll)), "only who lies dead keeps its bones").toEqual([false, false, false, true, false]);
+        expect(people.map(p => w.has(p.actor, og.Ragdoll)), "only who lies dead keeps its bones, and who had them from the game").toEqual([false, true, false, true, false]);
+        expect(must(w.get(people[1]!.actor, og.Ragdoll))).toMatchObject({ mass: 50, weight: 0 });
         for (const p of people) expect(p.moved, "the head gives way to the blow, far enough to be seen").toBeGreaterThan(0.04);
         expect(people[0]!.low, "who flinches stands").toBeGreaterThan(stood[0]!.y - 0.15);
         for (const p of people.slice(1)) expect(p.low, "who falls lies").toBeLessThan(0.4);
