@@ -35,7 +35,7 @@ pub mod animation;
 
 /// Brings a file under assets/ into the game by its kind: a model, a texture, a sound, a font or a tilemap. Its asset id is the declaration's own path in content/.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "file texture, file sound, import an image, import a png, import a glb, import an fbx, import an mp3, image file, audio file, music file, font file"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "file texture, file sound, import an image, import a png, import a glb, import an fbx, import a bvh, motion capture, import an mp3, image file, audio file, music file, font file"))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ImportInput {
     /// A model file: its meshes, materials, skeleton and clips, as one model; a wheel, a lid or a door that game code turns is another import of the file, by its `node`. One without bones gets them with `skeleton: {}`: a person, a four-legged animal, or the bones its author gives.
@@ -62,7 +62,7 @@ pub struct Provenance {
 }
 
 input!(Model {
-    /// GLB, glTF, FBX or VOX input; an FBX of bones and clips without a mesh is a motion library for another model's `animation.libraries`. External buffers and images are discovered by
+    /// GLB, glTF, FBX, BVH or VOX input; a BVH, or an FBX of bones and clips without a mesh, is a motion library for another model's `animation.libraries`. External buffers and images are discovered by
     /// the importer and must enter the closed input/dependency graph as well.
     #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
     source: String,
@@ -92,6 +92,9 @@ input!(Model {
     height: Option<f32>,
     /// Multiplies the source materials' self-illumination: one number for every material, or a number per material name (the rest keep theirs). A model is authored for daylight; a scene exposed for night wants its lamps and windows near 1e-4. 0 removes a material's emission and its map (a non-luminous model with stray glow from a compressed emissive map).
     emissive_scale: Option<EmissiveScale>,
+    /// Metres one unit of a `.bvh` is, which the file does not say: 0.01 for centimetres. Left out, the unit is taken that makes the skeleton nearest a person's height, and the cook's report names it.
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    unit: Option<f64>,
     #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m/voxel"))]
     vox_scale: Option<f32>,
     vox_origin: Option<VoxOrigin>,

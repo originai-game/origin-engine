@@ -231,7 +231,7 @@ pub(super) fn read_mesh(files: &dyn Files, input: &Path) -> Result<Vec<u8>, Fail
         )));
     }
     let bytes = files.read(input)?;
-    let made = og_cook::cook::foreign::to_glb(&bytes, input, &resolver(files, input));
+    let made = og_cook::cook::foreign::to_glb(&bytes, input, None, &resolver(files, input));
     Ok(made.map_err(failed)?.map_or(bytes, |m| m.glb))
 }
 

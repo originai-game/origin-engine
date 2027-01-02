@@ -821,7 +821,12 @@ fn import_source(
     type Imported = (Vec<(String, Vec<u8>)>, Vec<String>);
     let mut imported: Option<Imported> = None;
     if s.kind == &crate::cook::model::MODEL {
-        match foreign::to_glb(&s.bytes, &s.path, &read) {
+        match foreign::to_glb(
+            &s.bytes,
+            &s.path,
+            imported_model.and_then(|d| d.unit),
+            &read,
+        ) {
             Ok(None) => {}
             Ok(Some(made)) => {
                 s.bytes = made.glb;
