@@ -930,6 +930,64 @@ fn a_narrow_ridge_between_cliffs_stays_whole() {
     }
 }
 
+/// A table mountain's wall goes all the way round it: nowhere is it let down
+/// to the ground because its line begins there, nor where a gully parts it.
+#[test]
+fn a_table_mountain_has_a_wall_all_round() {
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [161, 161],
+        halo: 0,
+    };
+    let step = 0.5f32;
+    for seed in 0..4 {
+        let mut field = og_worldgen::Field::from_fn(region, |c, r| {
+            let (x, z) = (c as f32 * step - 40.0, r as f32 * step - 40.0);
+            (18.0 - 2.5 * ((x * x + z * z).sqrt() - 24.0)).clamp(0.0, 18.0)
+        });
+        let built = cliffs(
+            &Lattice {
+                spacing: [f64::from(step); 2],
+            },
+            &mut field,
+            &vec![false; region.len()],
+            Default::default(),
+            &Cliffs {
+                strata: Default::default(),
+                slope: 50.0,
+                height: 4.0,
+                step: 0.5,
+                relief: 0.5,
+                bed: 0.9,
+                hard: 0.5,
+                joint: 1.6,
+                batter: 8.0,
+                ledges: None,
+                talus: 0.1,
+                layer: None,
+                apron: None,
+                rock: Default::default(),
+                seed,
+            },
+        )
+        .unwrap();
+        // How high its rock reaches on each bearing.
+        let mut tops = [0.0f32; 36];
+        for face in built.faces.iter().filter(|f| !f.ground) {
+            for &[x, y, z] in &face.positions {
+                let bearing = og_core::math::atan2(z - 40.0, x - 40.0).to_degrees() + 180.0;
+                let top = &mut tops[(bearing / 10.0) as usize % 36];
+                *top = top.max(y);
+            }
+        }
+        assert!(
+            tops.iter().all(|&y| y > 14.0),
+            "seed {seed}: {tops:?} of 18 m"
+        );
+    }
+}
+
 /// A gully that comes down through a scarp stays open: the walls end at its
 /// floor. What lies level behind their crests is the hill's own ground.
 #[test]

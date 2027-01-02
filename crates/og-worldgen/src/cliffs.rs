@@ -445,7 +445,14 @@ pub fn cliffs(
                 }
             };
             let laps = [false, true].map(|back| if open { laps(back) } else { 0.0 });
-            let pieces = parted(lattice, &before, &xz, p.step, tan);
+            let mut pieces: Vec<Vec<[f32; 2]>> = (parted(lattice, &before, &xz, p.step, tan))
+                .into_iter()
+                .map(<[_]>::to_vec)
+                .collect();
+            let laps = match open {
+                true => laps,
+                false => close(&mut pieces, lap as f32 * sx.min(sz) as f32),
+            };
             let last = pieces.len() - 1;
             for (k, xz) in pieces.into_iter().enumerate() {
                 let faces = face(
@@ -455,7 +462,7 @@ pub fn cliffs(
                     &mut aprons,
                     &mut walls,
                     owned,
-                    xz,
+                    &xz,
                     [open && k == 0, open && k == last],
                     [(0, laps[0]), (last, laps[1])]
                         .map(|(at, lap)| if k == at { lap } else { 0.0 }),
@@ -958,6 +965,47 @@ fn parted<'a>(
     }
     out.push(&xz[from..]);
     out
+}
+
+/// Closes the scarp that goes all the way round a hill, `pieces` of one line
+/// that ends where it began: that place is none of the hill's. Where a gully
+/// parts it, the last piece goes on into the first. Where none does it runs
+/// `lap` metres on past either end, where it meets itself as two stages' rocks
+/// meet; how far those laps are is returned.
+fn close(pieces: &mut Vec<Vec<[f32; 2]>>, lap: f32) -> [f32; 2] {
+    if pieces.len() > 1 {
+        let first = pieces.remove(0);
+        let last = pieces.last_mut().expect("two pieces");
+        last.extend(&first[1..]);
+        return [0.0; 2];
+    }
+    let line = &pieces[0];
+    // The points from an end to `lap` metres in, and how far that is.
+    let within = |points: &mut dyn Iterator<Item = [f32; 2]>| {
+        let mut far = 0.0;
+        let mut out: Vec<[f32; 2]> = Vec::new();
+        for q in points {
+            far += (out.last()).map_or(0.0, |&l| Vec2::from(l).distance(q.into()));
+            out.push(q);
+            if far >= lap {
+                break;
+            }
+        }
+        (out, far)
+    };
+    let (head, on) = within(&mut line.iter().copied());
+    let (mut tail, back) = within(&mut line.iter().rev().copied());
+    let length: f32 = (line.windows(2))
+        .map(|w| Vec2::from(w[0]).distance(w[1].into()))
+        .sum();
+    if length < 4.0 * (on + back) {
+        return [0.0; 2];
+    }
+    tail.reverse();
+    tail.extend(&line[1..]);
+    tail.extend(&head[1..]);
+    pieces[0] = tail;
+    [back, on]
 }
 
 /// One scarp along the traced line `xz` (world metres), or `None` where it
