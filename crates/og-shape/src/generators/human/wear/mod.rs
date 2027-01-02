@@ -37,6 +37,19 @@ pub struct Neck {
     pub band: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Belt {
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Armor {
+    pub clearance: f64,
+    pub length: f64,
+    pub shoulder_layers: u32,
+}
+
 /// Worn on the trunk and arms.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Top {
@@ -45,6 +58,8 @@ pub struct Top {
     /// 0 at the shoulder, 0.5 at the elbow, 1 at the wrist.
     pub sleeve: f64,
     pub neck: Neck,
+    pub belt: Option<Belt>,
+    pub armor: Option<Armor>,
     /// What the chest, the hem and the sleeve's end are wider than the body,
     /// as shares of its girths.
     pub chest: f64,
@@ -146,6 +161,15 @@ impl Garment {
         }
         match &self.kind {
             GarmentKind::Top(t) => {
+                if let Some(b) = t.belt {
+                    within("belt.width", b.width, 0.025, 0.1)?;
+                    within("belt.height", b.height, -0.08, 0.06)?;
+                }
+                if let Some(a) = t.armor {
+                    within("armor.length", a.length, 0.5, 1.25)?;
+                    within("armor.clearance", a.clearance, 0.006, 0.04)?;
+                    within("armor.shoulderLayers", a.shoulder_layers.into(), 0.0, 4.0)?;
+                }
                 within("length", t.length, 0.0, 1.5)?;
                 within("sleeve", t.sleeve, 0.0, 1.0)?;
                 within("neck.width", t.neck.width, 0.0, 1.0)?;

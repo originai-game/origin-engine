@@ -13,6 +13,8 @@ use og_core::math::double::{atan2, cos, exp, ln, sin};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
+mod fittings;
+
 /// What is under cloth further than this from an opening is never seen.
 const HIDDEN: f64 = 0.07;
 /// Cloth bends as if it went on this far past its edges.
@@ -320,7 +322,12 @@ fn top<'a>(b: &'a Body<'_>, t: &Top) -> Pattern<'a> {
     let arm = |along: f64| t.cuff * smooth((along + 0.02) / (0.5 * end).max(0.08));
     let collar = Collar::new(b, &t.neck);
     // The collar holds on to the neck.
-    let held = |p: DVec3| 1.0 - smooth(collar.inside(p) / 0.05);
+    let held = |p: DVec3| {
+        let loose = t.belt.map_or(1.0, |belt| {
+            smooth(((p.y - waist - belt.height).abs() - 0.5 * belt.width) / 0.075)
+        });
+        1.0 - smooth(collar.inside(p) / 0.05).min(loose)
+    };
     let mut at = b.lay(
         &held,
         &Hang {
@@ -431,6 +438,7 @@ fn bottom<'a>(b: &'a Body<'_>, t: &Bottom) -> Pattern<'a> {
 /// A garment cut out, over the body's vertices.
 pub(super) struct Piece {
     name: String,
+    fittings: BTreeMap<&'static str, Vec<[u32; 3]>>,
     legs: bool,
     vertices: Vec<Vertex>,
     /// The cloth without its folds under the first of the vertices: the rest
@@ -449,6 +457,7 @@ pub(super) struct Piece {
 }
 
 struct Vertex {
+    rigid: Option<u16>,
     row: Row,
     at: DVec3,
     normal: DVec3,
@@ -600,8 +609,9 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
     };
     let middle = DVec3::new(0.0, 0.0, hips.z);
     let core = |i: usize| 1.0 - limb[0][i] - limb[1][i];
-    let piece = Piece {
+    let mut piece = Piece {
         name: g.name.clone(),
+        fittings: BTreeMap::new(),
         legs: pattern.legs,
         vertices,
         laid,
@@ -614,7 +624,7 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
         shapes,
     };
     // What is worn over it lies on its folds.
-    let folded_at = (0..n)
+    let folded_at: Vec<_> = (0..n)
         .map(|i| {
             let (p, out) = (pattern.at[i], over[i]);
             if inside[i] <= 0.0 {
@@ -629,6 +639,11 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
                 )
         })
         .collect();
+    if let GarmentKind::Top(t) = &g.kind
+        && (t.belt.is_some() || t.armor.is_some())
+    {
+        piece.fit(b, t, &folded_at);
+    }
     // Ahead a hem rides up to the crease of a folded thigh.
     let crease = b.head("leftUpperLeg").y;
     let rides = |i: usize| {
@@ -833,6 +848,7 @@ fn sew(
         .zip(&sheet.at)
         .zip(&normals)
         .map(|((r, p), n)| Vertex {
+            rigid: None,
             row: r.clone(),
             at: *p,
             normal: *n,
@@ -855,6 +871,7 @@ fn sew(
                     let i = i as usize;
                     for depth in [0.0, 2.0 * thickness] {
                         out.push(Vertex {
+                            rigid: None,
                             row: sheet.rows[i].clone(),
                             at: sheet.at[i] - normals[i] * depth,
                             normal: DVec3::ZERO,
@@ -946,7 +963,14 @@ impl Piece {
     pub fn finish(self, b: &Body<'_>) -> Worn {
         let limbs = if self.legs { &b.legs } else { &b.arms };
         // Only the joints that move this garment weigh it.
-        let used: BTreeSet<u32> = self.faces.iter().flatten().flatten().copied().collect();
+        let used: BTreeSet<u32> = self
+            .faces
+            .iter()
+            .chain(self.fittings.values())
+            .flatten()
+            .flatten()
+            .copied()
+            .collect();
         let near: BTreeSet<u32> = used
             .iter()
             .flat_map(|&i| self.vertices[i as usize].row.iter().map(|r| r.0))
@@ -998,7 +1022,7 @@ impl Piece {
                 .collect::<Vec<_>>()
         });
         let creases = (!self.folds.none()).then(|| self.creases(&corners, span));
-        let parts = ["cloth", "trim"]
+        let mut parts: Vec<_> = ["cloth", "trim"]
             .into_iter()
             .zip(&corners)
             .filter(|(_, c)| !c.is_empty())
@@ -1007,6 +1031,19 @@ impl Piece {
                 self.part(name, &c, &kept)
             })
             .collect();
+        for (&name, faces) in &self.fittings {
+            let mut c = Vec::new();
+            for t in faces {
+                let (turn, uv) = self.unrolled(t[0], 0, None);
+                c.push((t[0], uv));
+                c.extend(
+                    t[1..]
+                        .iter()
+                        .map(|&i| (i, self.unrolled(i, 0, Some(turn)).1)),
+                );
+            }
+            parts.push(self.part(name, &c, &kept));
+        }
         Worn {
             name: self.name.clone(),
             parts,
@@ -1055,6 +1092,9 @@ impl Piece {
             })
             .collect();
         let sum = |v: &Vertex, of: &[DVec3]| -> DVec3 {
+            if v.rigid.is_some() {
+                return DVec3::ZERO;
+            }
             v.row.iter().map(|&(i, w)| of[i as usize] * w).sum()
         };
         let narrow = |p: DVec3| p.as_vec3().to_array();
@@ -1068,6 +1108,9 @@ impl Piece {
         let (joints, weights) = from
             .iter()
             .map(|v| {
+                if let Some(joint) = v.rigid {
+                    return ([joint, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
+                }
                 let mut sum: BTreeMap<u16, f64> = BTreeMap::new();
                 for &(i, w) in &v.row {
                     let i = i as usize;

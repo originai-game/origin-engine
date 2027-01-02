@@ -5,7 +5,7 @@ input!(Garment {
     /// Its mesh is the human's name and this, after the head's, the body's and the hands': the first garment is mesh 3.
     name: String,
     input: GarmentInput,
-    /// Materials declared above the human, by part: `cloth` and `trim`, its bands, of a top or a bottom; `upper`, `trim`, `sole` and `laces` of shoes. Colour, weave and sheen are the material's: og.procgen.surface's cloth pattern makes the maps of a weave.
+    /// Materials declared above the human, by part: `cloth` and `trim` for tops and bottoms; `belt`, `buckle`, `armor` and `edging` for a top's optional fittings; `upper`, `trim`, `sole` and `laces` for shoes. Colour, weave and sheen are the material's: og.procgen.surface's cloth pattern makes the maps of a weave.
     #[serde(default)]
     materials: BTreeMap<String, String>,
     /// How thick the cloth is where its edges show. Default 0.0009.
@@ -47,6 +47,10 @@ input!(Top {
     #[schemars(range(min = 0, max = 1))]
     sleeve: Option<f64>,
     neck: Option<Neck>,
+    /// Cinches the top at the waist. Omit for none, {} for a leather belt.
+    belt: Option<Belt>,
+    /// Fitted over the top, stopping above its belt. Omit for none, {} for steel plate.
+    armor: Option<Armor>,
     /// How much wider than the body it is round the chest, as a share of the body's girth. Default 0.1.
     #[schemars(range(min = 0, max = 0.6))]
     chest: Option<f64>,
@@ -65,6 +69,27 @@ input!(Top {
     /// The bands at the sleeves' ends. Default 0, none.
     #[schemars(range(min = 0, max = 0.1), extend("x-og-unit" = "m"))]
     cuff_band: Option<f64>,
+});
+
+input!(Belt {
+    /// Width of the band. Default 0.055.
+    #[schemars(range(min = 0.025, max = 0.1), extend("x-og-unit" = "m"))]
+    width: Option<f64>,
+    /// Centre above the waist, negative below it. Default 0.
+    #[schemars(range(min = -0.08, max = 0.06), extend("x-og-unit" = "m"))]
+    height: Option<f64>,
+});
+
+input!(Armor {
+    /// Space above the cloth. Default 0.012.
+    #[schemars(range(min = 0.006, max = 0.04), extend("x-og-unit" = "m"))]
+    clearance: Option<f64>,
+    /// From armpits towards waist, 1 at the waist. Default 1.
+    #[schemars(range(min = 0.5, max = 1.25))]
+    length: Option<f64>,
+    /// Overlapping plates per shoulder, 0 for none. Default 2.
+    #[schemars(range(max = 4))]
+    shoulder_layers: Option<u32>,
 });
 
 input!(Neck {

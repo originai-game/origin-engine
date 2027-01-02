@@ -498,6 +498,34 @@ fn offsets(bin: &mut Bin, v: &[[f32; 3]]) -> usize {
 }
 
 #[test]
+fn plate_stops_above_the_belt_and_can_be_worn_alone() {
+    let fitted = |top: serde_json::Value| {
+        let desc = serde_json::from_value(serde_json::json!({
+            "height": 1.79, "wear": [{"name":"guard", "input":{"kind":"top", "desc":top}}]
+        }))
+        .unwrap();
+        grow("guard", &desc).unwrap().worn.remove(0)
+    };
+    let guard = fitted(serde_json::json!({"belt":{}, "armor":{}}));
+    let part = |name: &str| guard.parts.iter().find(|p| p.name == name).unwrap();
+    let belt = &part("belt").mesh.positions;
+    assert!(belt.iter().any(|p| p[2] < -0.05));
+    assert!(part("buckle").mesh.positions.iter().all(|p| p[2] > 0.0));
+    let high = belt.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max);
+    for name in ["armor", "edging"] {
+        assert!(part(name).mesh.positions.iter().all(|p| p[1] > high));
+    }
+    let alone = fitted(serde_json::json!({"armor":{"shoulderLayers":0}}));
+    assert!(!alone.parts.iter().any(|p| p.name == "belt"));
+    assert!(
+        alone
+            .parts
+            .iter()
+            .any(|p| p.name == "armor" && p.mesh.positions.iter().any(|p| p[1] < high))
+    );
+}
+
+#[test]
 fn long_coat_has_one_hem_across_both_thighs() {
     let desc = serde_json::from_value(serde_json::json!({
         "height": 1.79, "wear": [{"name":"coat", "input":{"kind":"top", "desc":{
