@@ -1086,6 +1086,7 @@ impl VfxInput {
                     intensity,
                     distance,
                     exposure_weight,
+                    cast_shadow,
                 } => {
                     let resolved = match color {
                         None => [1.0; 3],
@@ -1103,6 +1104,7 @@ impl VfxInput {
                             .unwrap_or(render::EffectValue::Constant(1.0)),
                         distance: distance.unwrap_or(5.0),
                         exposure_weight: exposure_weight.unwrap_or(0.0),
+                        cast_shadow: cast_shadow.unwrap_or(false),
                     }
                 }
                 N::Decal {

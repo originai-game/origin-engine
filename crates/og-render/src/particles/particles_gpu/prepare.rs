@@ -197,6 +197,7 @@ impl ParticleRenderer {
         eye: Vec3,
         forward: Vec3,
         rain_view: &RainView,
+        eyes: &[crate::frame::Frustum],
         internal: &[InternalSystem],
         posed: &crate::particles::effect_mesh::Posed,
     ) -> Result<ParticleFrame, RenderError> {
@@ -664,6 +665,7 @@ impl ParticleRenderer {
                 let (spawned, counted) = plan_gpu_system(
                     GpuSystemCtx {
                         scene,
+                        eyes,
                         sys,
                         key,
                         e,

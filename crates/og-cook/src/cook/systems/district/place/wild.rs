@@ -61,6 +61,7 @@ pub(crate) fn plan(rel: &str, d: &PlaceInput) -> Result<Wild, String> {
         (d.make.is_some(), "make"),
         (d.materials.is_some(), "materials"),
         (d.plan.is_some(), "plan"),
+        (d.fires.is_some(), "fires"),
         (!d.models.is_empty(), "models"),
     ] {
         if said {
@@ -625,6 +626,7 @@ pub(crate) fn build(
         scenes: Vec::new(),
         streets: Vec::new(),
         models: Vec::new(),
+        fires: false,
         warnings: Vec::new(),
         props,
         nav: json!({

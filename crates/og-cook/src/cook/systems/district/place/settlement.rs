@@ -140,7 +140,7 @@ impl<'a> Settlement<'a> {
             0 => String::new(),
             n => format!("kit-{}-", n + 1),
         };
-        let kit = Kit::new(make, self.seed, density, &tag)?;
+        let kit = Kit::new(make, self.seed, density, self.stand.lit, &tag)?;
         self.kits.push((how, kit));
         Ok(self.kits.len() - 1)
     }

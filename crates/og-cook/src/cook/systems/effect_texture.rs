@@ -38,8 +38,7 @@ fn outputs(c: &Config) -> impl Iterator<Item = (String, Option<u32>, bool, bool)
     all.take_while(move |(suffix, ..)| suffix.is_empty() || c.sheet_only != Some(true))
 }
 
-pub(crate) fn derived(data: &generator::value::Data) -> Result<BTreeMap<String, String>, String> {
-    let config: Config = data.decode_file_value()?;
+pub(crate) fn derived(config: Config) -> Result<BTreeMap<String, String>, String> {
     validate(&config)?;
     Ok(outputs(&config)
         .filter(|(suffix, _, _, _)| !suffix.is_empty())

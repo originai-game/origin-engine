@@ -7,20 +7,25 @@ use glam::{DVec2, DVec3};
 use og_core::math::double::{FRAC_PI_2, PI, sin_cos};
 
 impl Work<'_> {
-    /// Logs burning on `a`, in a space `half` its width and depth.
-    pub(super) fn fire(&mut self, a: At, half: DVec2) {
-        let r = (half.min_element() * 0.24).clamp(0.02, 0.07);
+    /// Logs burning on `a` in a heap, in a space `half` its width and depth
+    /// and `high`.
+    pub(super) fn fire(&mut self, a: At, half: DVec2, high: f64) {
+        let r = (half.min_element() * 0.28).clamp(0.02, 0.09);
         for k in 0..6 {
             self.m.tint = DVec3::new(0.13, 0.085, 0.055) * self.m.range(0.5, 1.1);
-            let (lay, row) = (k / 3, k % 3);
+            // Three, two on them and one on those.
+            let (lay, row, of) = [
+                (0, 0, 3),
+                (0, 1, 3),
+                (0, 2, 3),
+                (1, 0, 2),
+                (1, 1, 2),
+                (2, 0, 1),
+            ][k];
             let l = half.x * self.m.range(0.7, 0.9);
-            let z = (row as f64 - 1.0) * r * 2.1 + self.m.stray(r * 0.3);
+            let z = (row as f64 - (of as f64 - 1.0) / 2.0) * r * 2.1 + self.m.stray(r * 0.2);
             let b = a
-                .go(
-                    self.m.stray(half.x * 0.1),
-                    r * (1.0 + 1.6 * lay as f64),
-                    z * if lay == 0 { 1.0 } else { 0.6 },
-                )
+                .go(self.m.stray(half.x * 0.1), r * (1.0 + 1.75 * lay as f64), z)
                 .yaw(self.m.stray(0.22));
             let n = self.m.range(0.75, 1.05);
             let end = DVec3::new(l, self.m.stray(r * 0.4), 0.0);
@@ -50,8 +55,8 @@ impl Work<'_> {
         self.m.spot(
             "fire",
             Use::Emit,
-            a.go(0.0, r * 2.4, 0.0),
-            DVec3::new(half.x * 1.4, 0.4, half.y * 1.4),
+            a.go(0.0, r * 0.9, 0.0),
+            DVec3::new(half.x * 1.4, high - r * 0.9, half.y * 1.4),
         );
     }
 }
@@ -697,6 +702,7 @@ fn hearth(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
         w.fire(
             a.go(0.0, slab + 0.1, back + deep * 0.48),
             DVec2::new(open * 0.36, deep * 0.3),
+            rise - slab - 0.1,
         );
     } else {
         w.m.spot(

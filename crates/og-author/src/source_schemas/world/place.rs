@@ -113,6 +113,12 @@ pub struct PlaceInput {
     /// much grows in it; omitted, 0.5.
     #[schemars(range(min = 0, max = 1))]
     pub density: Option<f64>,
+    /// Whether its hearths and stoves burn; omitted, true. A hearth's fire,
+    /// its flames, sparks and light at once, is the og.Vfx on its entity
+    /// `fire` (`<id>/hearth-1/fire`), lit or not: write `startTick` to light
+    /// it, `stopTick` to put it out, `amount` for how high it burns, `asset`
+    /// for an effect of your own.
+    pub fires: Option<bool>,
     /// Its surfaces by label, as a district's; omitted, limewash, oak and
     /// clay tiles. Besides a building's labels it needs `ground`, a street
     /// `road`, `pavement` and `kerb` and a village `pavement`; its furniture is of its own stuffs, and
