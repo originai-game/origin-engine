@@ -1567,6 +1567,65 @@ fn a_hall_as_deep_as_the_probes_is_dark() {
     assert!(seen < 8, "{seen} of 255");
 }
 
+/// The reflections of a hall taken high over an eye that looks at its floor,
+/// where the coarsest probes already fade into the open: they hold none of its
+/// sky.
+#[test]
+#[ignore = "requires GPU"]
+fn a_high_halls_reflections_hold_no_sky() {
+    const HIGH: f32 = 11.2;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.lighting.environment.background = Background::Color(Vec3::splat(16.0));
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.gi = Some(og_render::GlobalIllumination {
+        spacing: 1.0,
+        ..Default::default()
+    });
+    scene.frame.camera.position = Vec3::new(-4.0, 1.6, 0.0);
+    scene.frame.camera.target = Vec3::new(0.0, 0.6, 0.0);
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+    // Dark, so what the probes start from does not bounce on for long.
+    let wall = scene.add_material(Material {
+        base_color: [0.2, 0.2, 0.2, 1.0],
+        ..Default::default()
+    });
+    let (middle, side) = (0.5 * HIGH, HIGH + 2.0);
+    for (at, size) in [
+        (Vec3::new(0.0, -0.5, 0.0), Vec3::new(14.0, 1.0, 10.0)),
+        (Vec3::new(0.0, HIGH + 0.5, 0.0), Vec3::new(14.0, 1.0, 10.0)),
+        (Vec3::new(6.5, middle, 0.0), Vec3::new(1.0, side, 10.0)),
+        (Vec3::new(-6.5, middle, 0.0), Vec3::new(1.0, side, 10.0)),
+        (Vec3::new(0.0, middle, 4.5), Vec3::new(14.0, side, 1.0)),
+        (Vec3::new(0.0, middle, -4.5), Vec3::new(14.0, side, 1.0)),
+    ] {
+        let at = Mat4::from_translation(at) * Mat4::from_scale(size);
+        scene.add_instance(slab, wall, at);
+    }
+    let mut room = ReflectionProbe::new(1, Vec3::Y * middle, Vec3::new(12.0, HIGH, 8.0));
+    room.resolution = 32;
+    scene.lighting.reflection_probes.push(room);
+    for _ in 0..300 {
+        scene.frame.tick += 1;
+        renderer
+            .render(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+    }
+    let captures = renderer.room_captures();
+    assert!(captures > 1, "captured in the probes' light: {captures}");
+    let (_, levels) = (renderer.read_reflection_probe(1))
+        .expect("a capture")
+        .expect("read back");
+    let sky = levels[0].iter().copied().fold(0.0, f32::max);
+    println!("a high hall's reflections: {sky}, {captures} captures");
+    assert!(sky < 0.002, "{sky} of a sky of 16");
+}
+
 /// What stands past the probes is lit as the last air they know on the way to
 /// it: the end of a sealed passage is dark, and a wall out in the open takes
 /// the whole sky, seen through a hut's doorway or from the open.
