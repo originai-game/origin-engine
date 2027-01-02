@@ -266,8 +266,9 @@ function nearLadder(world: World, c: Climber, at: Vector3, facing: number, to: V
     const out = og.transform.heading(t.quaternion), d = vec3.sub(at, t.position);
     const [s, n] = [math.sin(out), math.cos(out)], x = d.x * n - d.z * s, z = d.x * s + d.z * n;
     if (Math.abs(x) > 0.6) continue;
-    const top = Math.abs(d.y - l.height) < 0.4 && z < 0.3 && z > -1.3;
-    const foot = Math.abs(d.y) < 0.5 && z > 0 && z < Math.min(c.reach, 1.1) && (to !== null || Math.abs(wrap(out + Math.PI - facing)) < 1);
+    // Who still holds up at the top is not taken down again.
+    const top = (to !== null || c.along < 0) && Math.abs(d.y - l.height) < 0.4 && z < 0.3 && z > -1.3;
+    const foot = (to !== null || c.along >= 0) && Math.abs(d.y) < 0.5 && z > 0 && z < Math.min(c.reach, 1.1) && (to !== null || Math.abs(wrap(out + Math.PI - facing)) < 1);
     const far = Math.abs(x) + Math.abs(z);
     if ((top || foot) && far < least) [best, least] = [{ ladder, top }, far];
   }
@@ -469,7 +470,8 @@ function reachOut(world: World, e: Entity, c: Climber, p: Person, dt: number): v
     }
     const [, , x, z] = h;
     if (limb === "rightHand" || limb === "leftHand") {
-      const in_ = m.depth ? Math.min(z * k, Math.max(c.depth - 0.05, c.depth / 2)) : z * k;
+      // On a wall thicker than the recorded one it bears as much farther in as the body goes.
+      const in_ = m.depth ? Math.min(z * Math.max(k, c.depth / m.depth), Math.max(c.depth - 0.05, c.depth / 2)) : z * k;
       hold(world, chains[limb], wrist(p, limb, ahead(c.foot, c.heading, x * k, c.height, in_), c.heading, h[4] ?? 0, 0), dt);
     } else {
       const end = m.z[m.z.length - 1]!;

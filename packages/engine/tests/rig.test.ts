@@ -212,7 +212,7 @@ test("og.systems.climb takes a player over a wall and onto a ledge and an agent 
     everyday(root, ["walk", "run", "climb"]);
     const play = () => {
       const people: { motor: Entity; actor: Entity; x: number }[] = [];
-      const drive = defineSystem("Drive", { reads: [], writes: [og.CharacterController, og.Climber, og.NavAgent] }, (_, _t, w) => {
+      const drive = defineSystem("Drive", { reads: [og.Transform, og.NavAgent], writes: [og.CharacterController, og.Climber] }, (_, _t, w) => {
         for (const { motor, x } of people) {
           const agent = w.get(motor, og.NavAgent), { z } = must(w.get(motor, og.Transform)).position;
           const go = agent.ok ? agent.value.status === NAV_MOVING : z < (x === 0 ? 6 : 4.5);
