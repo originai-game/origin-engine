@@ -18,6 +18,7 @@ pub enum ReactionState {
 pub struct ReactionState;
 
 /// A person, player or enemy, whose body takes blows. Put it beside the og.Health and the og.CharacterController, and list og.systems.reaction last: `systems: [...og.systems.combat, ...yours, ...og.systems.climb, ...og.systems.reaction]`. Every og.Damaged that is not over time moves it, by where and which way it struck: lightly, from `heavy` hard, and from `fall` it is knocked down. Death knocks it down for good. While it is down or gets up the system has the body: the game's `move` does nothing, and an og.NavAgent is held. Read `state` to leave input and attacks out. og.Hurt.knockback carries on beside it, and a climb lets go.
+/// The system gives the body an og.Ragdoll at a blow and takes it away again. One the game gave it stays, but a blow sets its bones and how they move, and leaves its weight at 0: set what the game needs as it goes limp by itself.
 /// The same ticks give the same falls: the body is simulated, and everything else it knows is in its fields.
 /// Install the clips with `og apply --ops '[{"op":"installPack","kind":"anim","pack":"everyday"}]'`. A whole game: WASD walks, and J, K and L strike the other person lightly, hard and to the ground.
 #[doc = r#"```ts
@@ -178,6 +179,12 @@ pub struct Reacting {
     #[og::weak]
     #[og::readonly]
     pub body: Entity,
+    /// Its bones are the system's: from a blow until it has passed.
+    #[og::readonly]
+    pub limp: bool,
+    /// The game gave it its og.Ragdoll, which stays.
+    #[og::readonly]
+    pub own: bool,
     /// What the next tick pushes `bone` with: a bone takes a push once it is simulated.
     #[og::readonly]
     pub blow: Vector3,
