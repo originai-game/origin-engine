@@ -3,7 +3,7 @@
 //! Video and other domain-specific imports already have their own file schemas.
 use super::{
     super::ContentRef,
-    model::{Conform, process::Process},
+    model::{Conform, process::Process, wear::Fabric},
 };
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -77,6 +77,11 @@ input!(Model {
     /// Leave the body under `wear` as its file has it. Otherwise skin that clothes lie close over is drawn in by up to 1.2% of the body's height, so that it does not come through them where a joint folds far. It is drawn in and not cut away: no hole opens, and near a collar, cuff or hem, where it shows, it stays as it is. Set it when the clothes come off in the game.
     #[serde(default)]
     keep_body: bool,
+    /// What its clothes are made of: one fabric for all of them, or a fabric per material name. Given on the clothes' own import, before `wear` puts them on a body, or on a character that comes dressed. Cloth that hangs then swings, weighs and rubs as that fabric does; og.Garment's `fabric` and the numbers beside it say otherwise for one entity. Cotton where nothing is said. A mesh is of one fabric.
+    fabric: Option<WornFabric>,
+    /// What of its clothes is firmer than the cloth, by material, by place or by both. The last that holds a place wins.
+    #[serde(default)]
+    pieces: Vec<WornPiece>,
     /// Import only the node of this name, with its children: a part that moves by itself (stand it where the node stands in the file), or one of several models a file lays side by side. Its own origin becomes the model's; it keeps the turn and scale it has in the file. front, up, pivot and height then read it alone. Static: a skinned node is refused and the file's clips are left out.
     #[schemars(length(min = 1))]
     node: Option<String>,
@@ -155,6 +160,27 @@ pub enum EmissiveScale {
     All(f32),
     ByMaterial(BTreeMap<String, f32>),
 }
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum WornFabric {
+    All(Fabric),
+    ByMaterial(BTreeMap<String, Fabric>),
+}
+vocabulary!(PieceKind { Band => "band", Belt => "belt", Plate => "plate" });
+input!(WornPiece {
+    /// `band` is two layers made one: a collar, a cuff, a waistband, a hem. `belt` is three, as a strap is. `plate` is armour: each plate goes whole with the one bone it lies on most, and neither bends nor stretches.
+    piece: PieceKind,
+    /// Only what wears the material of this name.
+    #[schemars(length(min = 1))]
+    material: Option<String>,
+    /// Only what lies in this box, in the model as imported, after front, up, pivot and height.
+    #[schemars(extend("x-og-unit" = "m"))]
+    min: Option<[f64; 3]>,
+    #[schemars(extend("x-og-unit" = "m"))]
+    max: Option<[f64; 3]>,
+});
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]

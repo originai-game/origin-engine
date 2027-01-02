@@ -51,15 +51,15 @@ const UNDER: [[&str; 2]; 9] = [
 const SAME: f64 = 0.005;
 
 /// A mesh's vertices as a node places them at rest, in model space.
-struct Placed {
-    node: usize,
-    primitive: usize,
-    points: Vec<DVec3>,
+pub(super) struct Placed {
+    pub node: usize,
+    pub primitive: usize,
+    pub points: Vec<DVec3>,
     /// What took each vertex there.
     by: Vec<DMat4>,
-    triangles: Vec<[u32; 3]>,
+    pub triangles: Vec<[u32; 3]>,
     /// Per vertex, in the joints of its node's skin.
-    weights: Vec<Weights>,
+    pub weights: Vec<Weights>,
 }
 
 /// Each joint's rest transform times its inverse bind matrix.
@@ -77,7 +77,7 @@ fn palette(src: &GltfSource, worlds: &[DMat4], skin: &gltf::Skin<'_>) -> Vec<DMa
 }
 
 /// Every triangle primitive placed at rest; `lay` moves what follows a bone.
-fn placed(
+pub(super) fn placed(
     src: &GltfSource,
     of: &dyn Fn(&gltf::Node<'_>) -> bool,
     lay: &BTreeMap<usize, DMat4>,
@@ -167,15 +167,15 @@ fn blend(palette: &[DMat4], w: &Weights) -> DMat4 {
 }
 
 /// One surface of several primitives, copies of a vertex along a seam joined.
-struct Surface {
+pub(super) struct Surface {
     solid: Solid,
     /// The first vertex of each point: its primitive and index.
     first: Vec<(usize, usize)>,
     /// Per primitive and vertex, its point.
-    point: Vec<Vec<u32>>,
+    pub point: Vec<Vec<u32>>,
 }
 
-fn weld(all: &[Placed], by: DMat4) -> Surface {
+pub(super) fn weld(all: &[Placed], by: DMat4) -> Surface {
     let (low, high) = bounds(all, by);
     let grain = (high - low).max_element().max(1e-6) * 1e-5;
     let mut met: BTreeMap<[i64; 3], u32> = BTreeMap::new();
@@ -202,7 +202,7 @@ fn weld(all: &[Placed], by: DMat4) -> Surface {
     s
 }
 
-fn bounds(all: &[Placed], by: DMat4) -> (DVec3, DVec3) {
+pub(super) fn bounds(all: &[Placed], by: DMat4) -> (DVec3, DVec3) {
     let none = (DVec3::INFINITY, DVec3::NEG_INFINITY);
     all.iter().flat_map(|p| &p.points).fold(none, |(a, b), p| {
         let p = by.transform_point3(*p);
@@ -373,7 +373,7 @@ pub(super) fn dress(
                 .collect()
         };
         let kept: Option<Vec<Vec<Weights>>> = all.iter().map(painted).collect();
-        let (by, rows) = if let Some(rows) = kept {
+        let (by, mut rows) = if let Some(rows) = kept {
             notes.push(format!(
                 "wear: {name}: its weights name the body's own bones and are kept"
             ));
@@ -431,13 +431,18 @@ pub(super) fn dress(
         }
 
         let own = weld(&all, by);
+        let plates: Vec<Vec<bool>> = (all.iter())
+            .map(|p| super::cloth::plates(g, p))
+            .collect::<Result<_, _>>()
+            .map_err(fail)?;
+        super::cloth::rigid(&all, &own, &plates, &mut rows);
         let arms: Vec<u32> = (slots.iter())
             .filter(|(n, _)| ["Arm", "Hand", "Shoulder"].iter().any(|p| n.contains(p)))
             .map(|(_, slot)| *slot)
             .collect();
         let sleeve = |w: &Weights| w.pairs().any(|(j, w)| w > 0.25 && arms.contains(&j));
         let may: Vec<bool> = (own.first.iter())
-            .map(|&(n, v)| !sleeve(&rows[n][v]))
+            .map(|&(n, v)| !sleeve(&rows[n][v]) && !plates[n][v])
             .collect();
         let hang = ["left", "right"]
             .map(|side| {

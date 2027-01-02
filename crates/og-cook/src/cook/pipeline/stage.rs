@@ -996,6 +996,13 @@ fn import_source(
                     (g, bytes)
                 }
             };
+            let (g, bytes) = match imported_model.map(|d| model::cloth::marked(&g, d)) {
+                Some(made) => match made? {
+                    Some(made) => rewritten(g, made)?,
+                    None => (g, bytes),
+                },
+                None => (g, bytes),
+            };
             let worn = imported_model.map_or(&[][..], |d| &d.wear);
             let keep_body = imported_model.is_some_and(|d| d.keep_body);
             if worn.is_empty() {

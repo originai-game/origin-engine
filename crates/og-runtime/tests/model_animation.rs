@@ -1098,6 +1098,120 @@ fn hanging_cloth_an_import_put_on_moves_without_the_game_asking() {
     assert!(og_engine_destroy(engine));
 }
 
+/// An import says what its clothes are made of and which of them is firmer:
+/// the cloth is simulated as that, and a plate goes whole with one bone.
+#[test]
+fn an_import_names_the_fabric_and_the_pieces_of_its_clothes() {
+    use og_core::cloth::{FABRIC_SILK, Fabric, Piece};
+    let root = super::temp::TempDir::new("garment-named");
+    turning_triangle(&root);
+    let file = root.join("assets/body.gltf");
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let mut bytes = std::fs::read(root.join("assets/body.bin")).unwrap();
+    // A plate beside the cloth, skinned by two bones.
+    let corners = [2.0f32, 0., 0., 3., 0., 0., 2., 1., 0.];
+    let joints = [0u16, 1, 0, 0].repeat(3);
+    let weights = [0.6f32, 0.4, 0., 0., 0.3, 0.7, 0., 0., 0.8, 0.2, 0., 0.];
+    let floats = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    let joints = joints.iter().flat_map(|j| j.to_le_bytes()).collect();
+    for (data, kind, component) in [
+        (floats(&corners), "VEC3", 5126),
+        (joints, "VEC4", 5123),
+        (floats(&weights), "VEC4", 5126),
+    ] {
+        let views = doc["bufferViews"].as_array_mut().unwrap();
+        views.push(json!({"buffer":0,"byteOffset":bytes.len(),"byteLength":data.len()}));
+        let view = views.len() - 1;
+        bytes.extend(data);
+        let mut accessor =
+            json!({"bufferView":view,"componentType":component,"count":3,"type":kind});
+        if kind == "VEC3" {
+            accessor["min"] = json!([2, 0, 0]);
+            accessor["max"] = json!([3, 1, 0]);
+        }
+        doc["accessors"].as_array_mut().unwrap().push(accessor);
+    }
+    doc["buffers"][0]["byteLength"] = json!(bytes.len());
+    doc["materials"] = json!([{"name":"weave"}, {"name":"mail"}]);
+    doc["nodes"] = json!([{"name":"leftUpperLeg"}, {"mesh":0,"skin":0}, {"name":"hips","translation":[0,2,0],"children":[0]}]);
+    doc["skins"][0]["joints"] = json!([0, 2]);
+    doc["scenes"][0]["nodes"] = json!([2, 1]);
+    let mesh = &mut doc["meshes"][0];
+    mesh["extras"]["ogHang"] =
+        json!({"pinTop":0.5,"pinFade":0,"hem":0,"on":[["hips","leftUpperLeg",0.25,0.125]]});
+    mesh["primitives"][0]["material"] = json!(0);
+    mesh["primitives"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("targets");
+    let plate = json!({"attributes":{"POSITION":6,"JOINTS_0":7,"WEIGHTS_0":8},"material":1});
+    mesh["primitives"].as_array_mut().unwrap().push(plate);
+    std::fs::write(&file, doc.to_string()).unwrap();
+    std::fs::write(root.join("assets/body.bin"), &bytes).unwrap();
+    let cook = |said: &str| {
+        let text = format!(
+            "import {{file}} from '@origingame/engine/author';export default file.import({{kind:'model',source:'assets/body.gltf',{said}}});"
+        );
+        std::fs::write(root.join("content/body.ts"), text).unwrap();
+        og_cook::cook_project(&root, &Default::default()).unwrap()
+    };
+    for (said, why) in [
+        (
+            "fabric:{wool:'silk'}",
+            "names material `wool`; the model has weave, mail",
+        ),
+        ("fabric:{weave:'silk',mail:'leather'}", "wears two fabrics"),
+        ("pieces:[{piece:'belt'}]", "says not where it is"),
+        (
+            "pieces:[{piece:'belt',min:[5,0,0],max:[6,1,1]}]",
+            "holds no vertex",
+        ),
+    ] {
+        let errors = format!("{:?}", cook(said).errors());
+        assert!(errors.contains(why), "{said}: {errors}");
+    }
+    let report = cook(
+        "fabric:{weave:'silk'},pieces:[{piece:'plate',material:'mail'},{piece:'belt',min:[0.9,1.9,-0.1],max:[1.1,2.1,0.1]}]",
+    );
+    assert!(report.ok(), "{:?}", report.errors());
+
+    set_hooks(Rc::new(Fetched::default()));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed":5}))));
+    let engine = og_engine_create(game, &encode(json!({"root":&*root}))).unwrap();
+    let drawn = Rc::new(RefCell::new(None));
+    set_render_backend(engine, Some(Box::new(GarmentDraw(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let anim = og_load_animation(engine, "base/body".into()).unwrap();
+    let e = og_world_instantiate(engine, model as f64, None).unwrap() as f64;
+    let skeleton = encode(json!({"asset":anim.skeleton}));
+    og_world_insert(engine, e, "og.Skeleton".into(), Some(&skeleton)).unwrap();
+    // Its own points: no proxy leaves the plate out.
+    let garment = encode(json!({"mesh":0,"pinTop":0.5,"maxDistance":2,"simulation":"visual"}));
+    og_world_insert(engine, e, "og.Garment".into(), Some(&garment)).unwrap();
+    assert!(og_engine_advance(engine, 1).ok);
+    assert!(og_engine_frame(engine, 0.).ok);
+    let draw = drawn.borrow_mut().take().expect("it is cloth");
+    let body = draw.visual.as_ref().expect("for looks only");
+    assert_eq!(body.fabric, Fabric::named(FABRIC_SILK).unwrap());
+    let pieces = &body.garment.as_ref().unwrap().pieces;
+    for (k, p) in draw.topology.rest.iter().enumerate() {
+        let (joints, weights) = draw.topology.skin[k];
+        if p.x > 1.5 {
+            assert_eq!(pieces[k], Piece::Plate, "{p}");
+            assert_eq!(body.reach[k], 0., "{p}");
+            // 1.7 of the three corners' weight is the leg's.
+            assert_eq!((joints[0], weights), (0, [1., 0., 0., 0.]), "{p}");
+        } else {
+            let belt = p.x > 0.5;
+            assert_eq!(pieces[k], if belt { Piece::Belt } else { Piece::Cloth });
+            assert_eq!(body.reach[k] > 0., p.y < 0.5, "{p}");
+        }
+    }
+    assert!(og_engine_destroy(engine));
+}
+
 #[test]
 fn garment_binding_never_evicts_an_active_body_joint() {
     use og_cook::cook::asset::{self, Edit};

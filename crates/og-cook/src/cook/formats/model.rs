@@ -15,6 +15,7 @@ use std::path::Path;
 pub mod asset;
 mod bind_data;
 mod blob;
+pub(crate) mod cloth;
 pub(crate) mod coats;
 mod dag;
 pub(crate) mod ext;

@@ -237,6 +237,12 @@ pub(crate) fn weld(
     }
     if !rig.pieces.is_empty() {
         rig.pieces.resize(rig.rest.len(), Piece::Cloth);
+        // Armour stays where its bone has it.
+        for (f, piece) in rig.freedom.iter_mut().zip(&rig.pieces) {
+            if *piece == Piece::Plate {
+                *f = 0.;
+            }
+        }
     }
     rig.fabric = first.fabric;
     rig.check().ok()?;

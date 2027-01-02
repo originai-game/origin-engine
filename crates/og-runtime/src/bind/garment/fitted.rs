@@ -3,6 +3,7 @@
 //! the cuts, turned edges and material seams in the drawing mesh.
 use super::Weld;
 use glam::Vec3;
+use og_core::cloth::Piece;
 use og_core::math::{atan2, sin_cos};
 use og_render::GarmentProxy;
 use std::{f32::consts::TAU, sync::Arc};
@@ -18,6 +19,10 @@ pub(super) fn build(
     let joints = &skeleton.skins[w.skin_index as usize].joints;
     let mut panels = [Vec::new(), Vec::new()];
     for (i, &(ids, weights)) in w.skin.iter().enumerate() {
+        // Armour is no part of the sheet under it.
+        if w.rig.pieces.get(i) == Some(&Piece::Plate) {
+            continue;
+        }
         if !legs
             && ids.into_iter().zip(weights).any(|(j, weight)| {
                 weight > 0.
