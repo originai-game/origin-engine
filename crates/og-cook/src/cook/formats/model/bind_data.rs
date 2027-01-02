@@ -18,7 +18,10 @@ pub(super) fn geometry_key(s: &Source, g: &GltfSource) -> Option<[u8; 8]> {
     let spec = s.settings.model()?;
     if spec.options.relax_skin.unwrap_or(spec.skeleton.is_some())
         || spec.process.is_some()
-        || !matches!(spec.source.rsplit('.').next(), Some("gltf" | "glb" | "fbx"))
+        || !matches!(
+            spec.source.rsplit('.').next(),
+            Some("gltf" | "glb" | "fbx" | "bvh")
+        )
     {
         return None;
     }
