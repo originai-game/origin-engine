@@ -395,11 +395,10 @@ pub(crate) fn expand(
             continue;
         }
         let d: PlaceInput = s.input()?;
-        if d.r#use != Use::Desert {
-            continue;
-        }
         (|| {
-            let w = place::wild::plan(&s.rel, &d)?;
+            let Some(w) = place::wild::plan(&s.rel, &d)? else {
+                return Ok(());
+            };
             let seed = d.seed.unwrap_or(0);
             let (land, prepared) = own_land(root, s, &w.land(&s.rel, seed), &form, declarations)?;
             terrains.insert(land.rel.clone(), prepared);
@@ -415,7 +414,7 @@ pub(crate) fn expand(
                 let input = serde_json::from_value(input).map_err(|e| format!("{rel}: {e}"))?;
                 own.insert(rel, Recipe::read(input, root)?);
             }
-            laid.entry(w.terrain.clone()).or_default();
+            laid.entry(w.terrain().to_owned()).or_default();
             wilds.insert(s.rel.clone(), w);
             Ok(())
         })()
@@ -538,8 +537,8 @@ pub(crate) fn expand(
             };
             let images = library_images(&s.rel, materials, module, &generated)?;
             if let Some(w) = wilds.get(&s.rel) {
-                let on = built.get(&w.terrain).map_or(&[][..], |b| b);
-                let out = place::wild::build(&s.rel, &d, w, &reliefs[&w.terrain], on)?;
+                let on = built.get(w.terrain()).map_or(&[][..], |b| b);
+                let out = w.build(&s.rel, &d, &reliefs[w.terrain()], on)?;
                 return Ok((out, BTreeMap::new()));
             }
             let out = match villages.get(&s.rel) {

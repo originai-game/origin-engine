@@ -268,6 +268,7 @@ pub enum Use {
     Dungeon,
     Castle,
     Desert,
+    Island,
 }
 
 /// How furniture is made, as og.procgen.prop's PropMake.

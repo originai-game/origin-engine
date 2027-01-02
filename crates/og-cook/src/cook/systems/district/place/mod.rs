@@ -16,10 +16,12 @@
 //! models the author put in the furniture's place ([`navmesh::Reach`]).
 
 mod castle;
+mod desert;
 mod dress;
 mod dungeon;
 mod gear;
 mod hewn;
+mod island;
 mod keep;
 mod kit;
 mod outhouse;
@@ -739,7 +741,7 @@ pub(super) fn build(
 ) -> Result<Output, String> {
     known(d)?;
     if d.land.is_some() {
-        return Err("land: only a desert has one".into());
+        return Err("land: only a desert or an island has one".into());
     }
     if d.r#use == Use::Castle {
         return rampart::build(rel, d, materials, relief, form);
