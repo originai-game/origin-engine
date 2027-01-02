@@ -718,6 +718,7 @@ pub fn og_physics_water(
                 water: w.water,
                 height: w.height,
                 depth: w.depth,
+                raised: w.raised,
                 velocity: w.velocity,
                 acceleration: w.acceleration,
                 normal: w.normal,

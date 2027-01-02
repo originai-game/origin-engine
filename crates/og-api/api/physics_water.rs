@@ -175,6 +175,9 @@ pub struct WaterPoint {
     /// How far the enclosed point is below the surface.
     #[og::unit(m)]
     pub depth: f32,
+    /// How much of `height` is the waves things raise (a body's own among them): `height - raised` is the wind's waves, the swell and the current alone. Follow that with what floats, or it rocks on the waves it raises itself.
+    #[og::unit(m)]
+    pub raised: f32,
     /// How the water moves at the surface there: a sea's waves carrying it round, a river's current, a splash's rise; zero on still water.
     #[og::unit(mps)]
     pub velocity: Vector3,
