@@ -6,10 +6,16 @@ use crate::opening::{Files, Pack};
 use og_render::{RenderScene, RgbaImage};
 use og_runtime::*;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::rc::Rc;
 
-/// A window's backend: what it draws covers the game and can be covered.
-struct Display;
+/// A window's backend: what it draws covers the game and can be covered. Its
+/// GPU is free for one frame in `every`; the others draw nothing.
+struct Display {
+    every: u64,
+    asked: u64,
+    drawn: Rc<Cell<u64>>,
+}
 impl RenderBackend for Display {
     fn tier(&self) -> String {
         "none".into()
@@ -20,7 +26,14 @@ impl RenderBackend for Display {
     fn presents(&self) -> bool {
         true
     }
+    fn history(&self) -> Option<(u64, u64)> {
+        Some((self.drawn.get(), 0))
+    }
     fn render(&mut self, _: &RenderScene) -> Result<(), String> {
+        self.asked += 1;
+        if self.asked.is_multiple_of(self.every) {
+            self.drawn.set(self.drawn.get() + 1);
+        }
         Ok(())
     }
     fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
@@ -33,8 +46,8 @@ fn encode(v: Value) -> Vec<u8> {
 }
 
 /// The world's hash at each tick of a run that changes scene at tick 20.
-/// `late`: frames until the next scene's files come.
-fn run(root: &std::path::Path, late: u32, pressed: bool) -> (Vec<String>, u32) {
+/// `late`: frames until the next scene's files come; `every`: [`Display`]'s.
+fn run(root: &std::path::Path, late: u32, pressed: bool, every: u64) -> (Vec<String>, u32) {
     let files = Files::default();
     let first = if late == 0 { Pack::Here } else { Pack::Late };
     files.0.borrow_mut().insert("hallpack", first);
@@ -44,16 +57,26 @@ fn run(root: &std::path::Path, late: u32, pressed: bool) -> (Vec<String>, u32) {
         "seed": 5, "scene": "yard", "scenes": {"yard": "base/yard", "hall": "base/hall"},
     }))));
     let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
-    set_render_backend(engine, Some(Box::new(Display))).unwrap();
+    let drawn = Rc::new(Cell::new(0));
+    let display = Display {
+        every,
+        asked: 0,
+        drawn: drawn.clone(),
+    };
+    set_render_backend(engine, Some(Box::new(display))).unwrap();
     let key = |action: &str| {
         let event = json!({"kind": "key", "key": "KeyW", "action": action});
         og_runtime_probe_input(engine, &encode(event))
     };
     let (mut hashes, mut covered, mut waited) = (Vec::new(), 0, 0);
+    let mut behind = 0;
     for _ in 0..4000 {
         let status = og_loading_status(engine);
         let changing = hashes.len() >= 20;
         if changing && status.covered {
+            if covered == 0 {
+                behind = drawn.get();
+            }
             covered += 1;
             assert_eq!(status.to, "hall");
             if pressed {
@@ -70,6 +93,11 @@ fn run(root: &std::path::Path, late: u32, pressed: bool) -> (Vec<String>, u32) {
         assert!(answer.ok, "{answer:?}");
         // One tick a frame at most, so each is seen.
         if answer.ticks.unwrap() > 0 {
+            // (The tick before placed the scene, under the screen.)
+            if covered > 0 && hashes.len() == 21 {
+                let drawn = drawn.get() - behind;
+                assert!(drawn > 1, "lifted on a scene drawn {drawn} times, {every}");
+            }
             hashes.push(og_net_hash(engine));
             if hashes.len() == 20 {
                 og_scene_change(engine, "hall".into()).unwrap();
@@ -111,15 +139,17 @@ fn a_slow_scene_is_covered_and_changes_no_tick() {
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
 
-    let (fast, _) = run(&root, 0, false);
-    let (slow, covered) = run(&root, 200, false);
+    let (fast, _) = run(&root, 0, false, 1);
+    let (slow, covered) = run(&root, 200, false, 1);
     assert!(covered > 0, "a scene 200 frames late was not covered");
     assert_eq!(fast, slow, "how long loading took reached a tick");
-    let (pressed, _) = run(&root, 200, true);
+    let (pressed, _) = run(&root, 200, true, 1);
     assert_eq!(
         slow, pressed,
         "a key pressed under the screen reached the game"
     );
+    let (busy, _) = run(&root, 200, false, 600);
+    assert_eq!(slow, busy, "how long a frame took reached a tick");
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -155,7 +185,12 @@ fn a_level_is_built_under_the_screen_at_any_frame_rate() {
     let ask = og_system_define_system("Ask".into(), &encode(json!({})), 1);
     let game = og_game_game(Some(&encode(json!({"seed": 5, "systems": [ask]}))));
     let engine = og_engine_create(game, &encode(json!({}))).unwrap();
-    set_render_backend(engine, Some(Box::new(Display))).unwrap();
+    let display = Display {
+        every: 1,
+        asked: 0,
+        drawn: Rc::default(),
+    };
+    set_render_backend(engine, Some(Box::new(display))).unwrap();
     for _ in 0..4000 {
         let answer = og_engine_frame(engine, 4000.0 / 60.0);
         assert!(answer.ok, "{answer:?}");

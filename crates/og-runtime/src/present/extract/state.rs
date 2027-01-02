@@ -868,7 +868,9 @@ impl RenderState {
         crate::present::loading::compile_step(self);
         let notes = std::mem::take(&mut self.notes);
         let waiting_groups = std::mem::take(&mut self.waiting_groups);
-        self.opening.drawn(&waiting_groups);
+        let count = self.backend.as_ref().and_then(|b| b.history());
+        self.opening
+            .drawn(&waiting_groups, count.map(|(frames, _)| frames));
         let warm_tick = std::mem::take(&mut self.warm_tick);
         let finished_ms = crate::author::probe::now_ms();
         CompletedFrame {

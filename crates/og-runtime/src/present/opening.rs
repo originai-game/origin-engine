@@ -48,6 +48,11 @@ pub(crate) struct Opening {
     /// nothing left.
     drawn: bool,
     clear: u32,
+    /// The renderer's count of scenes drawn ([`RenderBackend::history`]), as
+    /// of the last frame: one that waits for its turn on the GPU draws none.
+    ///
+    /// [`RenderBackend::history`]: super::extract::RenderBackend::history
+    count: u64,
     /// The streaming groups models of the last frame are hidden for.
     waiting: BTreeSet<String>,
     /// All that was ever left for a frame, and what is left of it now. What
@@ -57,9 +62,12 @@ pub(crate) struct Opening {
 }
 
 impl Opening {
-    /// A frame was drawn without the models of these streaming groups.
-    pub(crate) fn drawn(&mut self, waiting: &BTreeSet<String>) {
-        if !self.whole {
+    /// A frame was drawn without the models of these streaming groups, the
+    /// renderer's `count`th if it counts them.
+    pub(crate) fn drawn(&mut self, waiting: &BTreeSet<String>, count: Option<u64>) {
+        let drew = count.is_none_or(|n| n != self.count);
+        self.count = count.unwrap_or_default();
+        if !self.whole && drew {
             self.drawn = true;
             self.waiting.clone_from(waiting);
         }
@@ -107,9 +115,10 @@ pub fn opening(id: u32) -> EngineOpening {
     let o = &mut rs.opening;
     o.asked += left.saturating_sub(o.left);
     o.left = left;
+    let drawn = std::mem::take(&mut o.drawn);
     if scene + pipelines > 0 {
         o.clear = 0;
-    } else if std::mem::take(&mut o.drawn) {
+    } else if drawn {
         // What came for one frame may ask for more, which the next finds.
         o.clear += 1;
         let renderer = rs.backend.as_ref().and_then(|b| b.room_renderer());
@@ -142,7 +151,11 @@ fn begin(eng: &Engine) -> bool {
 /// The cover goes up again, for a scene or a level: what it waits for is
 /// counted afresh.
 pub(super) fn again(eng: &Engine) {
-    eng.render.borrow_mut().opening = Opening::default();
+    let mut rs = eng.render.borrow_mut();
+    rs.opening = Opening {
+        count: rs.opening.count,
+        ..Default::default()
+    };
 }
 
 /// The host's clock goes on (`og_present_resume`), whole or not.
