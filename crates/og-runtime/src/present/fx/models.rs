@@ -7,7 +7,7 @@ use super::*;
 /// Ensures the skinned copies of a model's primitives exist the first time it
 /// is drawn posed (both og.load.gltf and og.load.animation of it are needed),
 /// returning borrowed slices of its full meshes and coarser LOD levels.
-pub(super) fn ensure_skinned_meshes<'a>(
+pub(crate) fn ensure_skinned_meshes<'a>(
     scene: &mut og_render::RenderScene,
     info: &ModelInfo,
     skin: &'a mut SkinnedModel,

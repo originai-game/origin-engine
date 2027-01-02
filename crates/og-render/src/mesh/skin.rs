@@ -599,14 +599,6 @@ impl Vec4Array {
         }
     }
 
-    /// Writes `data` from the start, then `after` right after it.
-    fn upload(&self, queue: &wgpu::Queue, data: &[[f32; 4]], after: &[[f32; 4]]) {
-        self.upload_at(queue, 0, data);
-        if !after.is_empty() {
-            self.upload_at(queue, data.len() as u32, after);
-        }
-    }
-
     fn resource(&self) -> wgpu::BindingResource<'_> {
         wgpu::BindingResource::TextureView(
             &self.texture.as_ref().expect("written before binding").view,
@@ -810,7 +802,7 @@ impl GpuPalette {
     pub fn new() -> GpuPalette {
         GpuPalette {
             palette: Vec4Array::new(wgpu::TextureUsages::STORAGE_BINDING),
-            morphs: Vec4Array::new(wgpu::TextureUsages::empty()),
+            morphs: Vec4Array::new(wgpu::TextureUsages::COPY_SRC),
             baked: Vec4Array::new(wgpu::TextureUsages::COPY_SRC),
             bakes: BakeCache::default(),
             bind_group: None,
@@ -855,11 +847,29 @@ impl GpuPalette {
         self.bakes.drawn
     }
 
+    /// Upload on asset sync, even behind a loading cover without a draw.
+    pub fn write_morphs(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        first: usize,
+        data: &[[f32; 4]],
+    ) {
+        let moved = if first == 0 {
+            self.morphs.reserve(device, data.len())
+        } else {
+            self.morphs.grow(device, queue, first + data.len())
+        };
+        if moved {
+            self.bind_group = None;
+        }
+        self.morphs.upload_at(queue, first as u32, data);
+    }
+
     /// Uploads only the CPU-populated joint/weight slots (skipping GPU-only
     /// garment and pre-skin output slots, eliminating 128 B/vtx zero uploads),
-    /// reserving `total_slots` 4x4 slots in the palette texture, and, when
-    /// `morphs_changed` (or their storage was recreated), the scene's morph
-    /// deltas; rebinds, and says so, when a resource was recreated.
+    /// reserving `total_slots` 4x4 slots in the palette texture. Rebinds,
+    /// and says so, when a resource was recreated.
     #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
@@ -870,8 +880,6 @@ impl GpuPalette {
         cur_matrices: &[[[f32; 4]; 4]],
         prev_matrices: Option<(u32, &[[[f32; 4]; 4]])>,
         crowd_previous: Option<(u32, &[[[f32; 4]; 4]])>,
-        morphs: &[[f32; 4]],
-        morphs_changed: bool,
     ) -> bool {
         let mut rebind = self.palette.reserve(device, total_slots * 4);
         self.palette
@@ -884,11 +892,7 @@ impl GpuPalette {
             self.palette
                 .upload_at(queue, slot * 4, bytemuck::cast_slice(crowd));
         }
-        if morphs_changed {
-            let morphs_grew = self.morphs.reserve(device, morphs.len());
-            self.morphs.upload(queue, morphs, &[]);
-            rebind |= morphs_grew;
-        } else if self.bind_group.is_none() {
+        if self.bind_group.is_none() {
             rebind |= self.morphs.reserve(device, 0);
         }
         let rebind = rebind || self.bind_group.is_none();

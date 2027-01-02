@@ -161,6 +161,7 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     scene.look.range_limit = Default::default();
     scene.objects.joint_palettes.clear();
     scene.objects.skinned_instances.clear();
+    scene.objects.prepare_morphs.clear();
     rs.fx.surface_instances.clear();
     scene.objects.crowds.clear();
     scene.objects.deformed_vertices.clear();

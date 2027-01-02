@@ -509,23 +509,31 @@ impl Renderer {
             deferred_meshes = remaining_len - to_upload.len();
         }
         MESHES_DEFERRED.store(deferred_meshes as u32, std::sync::atomic::Ordering::Relaxed);
-        // Every morphed mesh's deltas sit after the previous one's, so a
-        // change to one moves those after it.
+        let cache = &mut self.rw.cache;
         if morphs_moved {
-            self.rw.cache.pending_morphs =
-                Some(pack_scene_morphs(scene, &mut self.rw.cache.morph_ranges));
-        } else {
-            self.rw.cache.morph_ranges.resize(mesh_count, (0, 0));
+            cache.morph_ranges.fill((0, 0));
+            cache.morph_end = 0;
         }
+        let first = cache.morph_end;
+        let packed = sync_morphs(scene, &mut cache.morph_ranges, first, |i| {
+            cache.skins[i].is_some()
+        });
+        cache.morph_end += packed.len();
         // Keep rejecting an oversized upload on retries until the scene changes.
-        if let Some(packed) = &self.rw.cache.pending_morphs {
+        if cache.morph_end != 0 {
             let limit = crate::gpu::data_texture::DataTexture::max_texels(&self.device)
                 .min(f32::INFINITY.to_bits() - 1.0f32.to_bits() - 1);
-            if packed.len() > limit as usize {
+            if cache.morph_end > limit as usize {
                 return Err(RenderError::InvalidData(format!(
                     "morph targets need {} texels, device supports {limit}",
-                    packed.len()
+                    cache.morph_end
                 )));
+            }
+            if !packed.is_empty() {
+                self.rw
+                    .instances
+                    .palette
+                    .write_morphs(&self.device, &self.queue, first, &packed);
             }
         }
         let synced_meshlet = self.sync_meshlet_pool(scene);
@@ -1869,8 +1877,7 @@ fn skin_source(
 impl Renderer {
     /// Uploads mesh `index`'s joints and weights ([`skin_source`]; its old
     /// buffer is dropped), its joint boxes and its morphs' reaches. Whether the
-    /// morph storage's layout moved: the mesh has blendshape targets, or had
-    /// some.
+    /// morph storage's layout moved: only edits to a resident range invalidate it.
     fn set_skin(&mut self, scene: &RenderScene, index: usize, source: Option<&SkinData>) -> bool {
         self.rw.cache.skins[index] = source.map(|skin| {
             let data: Vec<skin::SkinVertex> = skin
@@ -1908,35 +1915,41 @@ impl Renderer {
             .as_ref()
             .map(skin::morph_reaches)
             .unwrap_or_default();
-        scene.morphs()[index].is_some()
-            || self
-                .rw
-                .cache
-                .morph_ranges
-                .get(index)
-                .is_some_and(|&(_, targets)| targets > 0)
+        self.rw
+            .cache
+            .morph_ranges
+            .get(index)
+            .is_some_and(|&(_, targets)| targets > 0)
     }
 }
 
-/// The scene's morphed meshes in the order their deltas are packed, with
-/// each one's vertex count.
-fn scene_morphs(scene: &RenderScene) -> impl Iterator<Item = (usize, &MorphTargets, usize)> {
-    scene
-        .morphs()
-        .iter()
-        .enumerate()
-        .filter_map(|(i, m)| Some((i, m.as_ref()?, scene.meshes()[i].vertices.len())))
-}
-
-/// Assign each mesh's (first header, targets) while packing: the size
-/// depends on how many vertices share a deformation.
-fn pack_scene_morphs(scene: &RenderScene, ranges: &mut Vec<(u32, u32)>) -> Vec<[f32; 4]> {
-    ranges.clear();
+/// Baked clips and crowds never read morphs. Append only the new live
+/// meshes, including poses prepared before their first visible frame.
+fn sync_morphs(
+    scene: &RenderScene,
+    ranges: &mut Vec<(u32, u32)>,
+    first: usize,
+    ready: impl Fn(usize) -> bool,
+) -> Vec<[f32; 4]> {
     ranges.resize(scene.meshes().len(), (0, 0));
     let mut out = Vec::new();
-    for (i, m, n) in scene_morphs(scene) {
-        ranges[i] = (out.len() as u32, m.positions.len() as u32);
-        pack_morphs(m, n, &mut out);
+    let live = scene
+        .objects
+        .skinned_instances
+        .iter()
+        .filter(|s| s.baked.is_none())
+        .map(|s| s.mesh);
+    for mesh in live.chain(scene.objects.prepare_morphs.iter().copied()) {
+        let i = mesh.index();
+        if scene.contains_mesh(mesh)
+            && ranges[i].1 == 0
+            && ready(i)
+            && let Some(m) = &scene.morphs()[i]
+            && !m.positions.is_empty()
+        {
+            ranges[i] = ((first + out.len()) as u32, m.positions.len() as u32);
+            pack_morphs(m, scene.meshes()[i].vertices.len(), first, &mut out);
+        }
     }
     out
 }
@@ -1950,7 +1963,7 @@ fn morph_headers(m: &MorphTargets) -> usize {
 /// (`skin.rs`, the palette buffer's layout): each vertex's headers (its first
 /// entry and the targets that move it), then its entries for those targets,
 /// the position delta and the normal delta.
-fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32; 4]>) {
+fn pack_morphs(m: &MorphTargets, vertices: usize, offset: usize, out: &mut Vec<[f32; 4]>) {
     let base = out.len();
     let headers = morph_headers(m);
     out.resize(base + vertices * headers, [0.0; 4]);
@@ -1981,7 +1994,7 @@ fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32; 4]>) {
             }
         }
         let [a, b, c, d, e, f] = skin::target_words(moving.iter().copied());
-        out[base + v * headers] = [skin::morph_address(first as u32), a, b, c];
+        out[base + v * headers] = [skin::morph_address((offset + first) as u32), a, b, c];
         if headers == 2 {
             out[base + v * headers + 1] = [d, e, f, 0.0];
         }
@@ -2006,7 +2019,7 @@ mod tests {
         };
         let pose = |base: usize| {
             let mut packed = vec![[0.0; 4]; base];
-            pack_morphs(&m, 2, &mut packed);
+            pack_morphs(&m, 2, 0, &mut packed);
             let palette_z = skin::morph_address(base as u32);
             let header = packed[morph_index(palette_z) + 1];
             let delta = Vec3::from_slice(&packed[morph_index(header[0])]);
@@ -2038,7 +2051,36 @@ mod tests {
         let third = morphed(&mut scene, 3.0);
         assert_eq!(third.index(), first.index(), "the released slot is reused");
         let mut ranges = Vec::new();
-        let packed = pack_scene_morphs(&scene, &mut ranges);
+        let material = scene.add_material(crate::Material::default());
+        let mut actor = skin::SkinnedInstance::new(second, material, Mat4::IDENTITY, 0);
+        actor.baked = Some(skin::BakedPose {
+            clip: 0,
+            frame: 0.,
+            previous_clip: 0,
+            previous_frame: 0.,
+            previous_transform: Mat4::IDENTITY,
+        });
+        scene.objects.skinned_instances.push(actor);
+        assert!(sync_morphs(&scene, &mut ranges, 0, |_| true).is_empty());
+        scene.objects.prepare_morphs.push(second);
+        let mut packed = sync_morphs(&scene, &mut ranges, 0, |_| true);
+        assert!(!packed.is_empty());
+        scene.objects.prepare_morphs.clear();
+        for mesh in [second, third] {
+            scene
+                .objects
+                .skinned_instances
+                .push(skin::SkinnedInstance::new(
+                    mesh,
+                    material,
+                    Mat4::IDENTITY,
+                    0,
+                ));
+        }
+        let tail = sync_morphs(&scene, &mut ranges, packed.len(), |_| true);
+        assert_eq!(tail.len(), packed.len());
+        packed.extend(tail);
+        assert!(sync_morphs(&scene, &mut ranges, packed.len(), |_| true).is_empty());
         assert_eq!(
             packed.len(),
             scene
@@ -2054,6 +2096,17 @@ mod tests {
             assert_eq!(moving, 1.0, "its first target alone");
             assert_eq!(packed[morph_index(entry)][1], lift);
         }
+        let empty = scene.add_mesh(crate::shapes::plane(1., 1.));
+        scene.set_morph_targets(
+            empty,
+            MorphTargets {
+                positions: vec![],
+                normals: None,
+            },
+        );
+        scene.objects.prepare_morphs.push(empty);
+        assert!(skin_source(&scene, empty.index()).is_err());
+        assert!(sync_morphs(&scene, &mut ranges, packed.len(), |_| true).is_empty());
     }
 
     /// A step of quality in a scene of many materials: no display frame gives

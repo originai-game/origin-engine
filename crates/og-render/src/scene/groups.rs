@@ -415,6 +415,9 @@ pub struct SceneObjects {
     /// shadow batch with static geometry. `0` leaves all instances unsplit.
     pub static_count: usize,
     pub skinned_instances: Vec<SkinnedInstance>,
+    /// Hidden models with a live skeleton. Prepare their blendshapes before
+    /// the first visible pose, without drawing them or warming baked crowds.
+    pub prepare_morphs: Vec<MeshHandle>,
     /// `instance_keys` for `skinned_instances`: a model's rigid and skinned
     /// parts share its entity.
     pub skinned_keys: Vec<(u64, u32)>,

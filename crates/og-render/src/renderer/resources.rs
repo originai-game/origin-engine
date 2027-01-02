@@ -350,8 +350,8 @@ pub(crate) struct SceneCache {
     pub(crate) morph_reaches: Vec<Vec<f32>>,
     /// Per mesh: (first header, targets) in the GPU morph storage.
     pub(crate) morph_ranges: Vec<(u32, u32)>,
-    /// Packed when the layout changes and dropped after upload.
-    pub(crate) pending_morphs: Option<Vec<[f32; 4]>>,
+    /// First unused texel, excluding spare capacity.
+    pub(crate) morph_end: usize,
     /// Colour LUTs as 3D textures with the bytes each allocates (`None`:
     /// removed), and the scene's revision of each when it was uploaded.
     pub(crate) luts: Vec<Option<(wgpu::TextureView, u64)>>,

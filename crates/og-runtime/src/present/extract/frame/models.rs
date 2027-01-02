@@ -92,11 +92,33 @@ pub(super) fn models(
                         let lane = |l| v.lane(s, l).map_or(1.0, |x| x as f32);
                         Vec3::new(lane("r"), lane("g"), lane("b"))
                     };
+                    let asset = v.num(&asset).unwrap_or(0.0) as u64;
                     if !on(&visible, true) {
+                        if posed.contains(&e)
+                            && let Some(info) = fx_models.get(&asset)
+                            && let Some(skin) = rs.fx.skins.get_mut(&info.id)
+                            && !skin.deformation.morphs.is_empty()
+                            && !crate::world::stream::model_hidden(
+                                &rs.decoded,
+                                fx_models,
+                                asset,
+                                waiting,
+                            )
+                        {
+                            let (meshes, _) = super::fx::ensure_skinned_meshes(
+                                &mut rs.scene,
+                                info,
+                                skin,
+                                info.prim_mesh.len(),
+                            );
+                            rs.scene
+                                .objects
+                                .prepare_morphs
+                                .extend(meshes.iter().flatten().copied());
+                        }
                         return None;
                     }
                     let bias = num(&lod_bias, 1.0).max(0.0);
-                    let asset = v.num(&asset).unwrap_or(0.0) as u64;
                     // Texture readiness is presentation only. Never expose
                     // a streamed model's untextured stand-in while its
                     // entities and colliders are already live in the world.

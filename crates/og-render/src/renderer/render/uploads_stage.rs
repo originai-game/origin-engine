@@ -72,7 +72,6 @@ impl Renderer {
                     std::slice::from_ref(&(0..bytes.len())),
                 );
             }
-            let packed_morphs = self.rw.cache.pending_morphs.take();
             let moved = self.rw.instances.palette.write(
                 &self.device,
                 &self.queue,
@@ -81,8 +80,6 @@ impl Renderer {
                 joint_matrices,
                 prev_joint_matrices,
                 crowd_previous_slot.map(|at| (at, crowd_frame.previous.as_slice())),
-                packed_morphs.as_deref().unwrap_or_default(),
-                packed_morphs.is_some(),
             );
             self.particles.gpu.effect_meshes.bind_pose(
                 &self.device,
