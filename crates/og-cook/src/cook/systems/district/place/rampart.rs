@@ -29,6 +29,9 @@ const PARAPET: f64 = 0.5;
 const SILL: f64 = 1.0;
 const MERLON: f64 = 1.9;
 const CRENEL: [f64; 2] = [0.7, 1.8];
+/// How much longer a merlon is that turns a corner: two walls' stones bond
+/// there.
+const CORNER: f64 = 0.5;
 /// The flags of the walk, on the wall.
 const PAVED: f64 = 0.12;
 /// A doorway and an arrow slit: width and height.
@@ -84,11 +87,12 @@ fn cut(s: f64, [wide, high]: [f64; 2], y: f64, rise: f64) -> Cut {
 }
 
 /// The crenels of a parapet `long` metres long whose walk is at `y`: a
-/// merlon stands at both its ends.
-fn crenels(long: f64, y: f64) -> Vec<Cut> {
-    let n = (long / CRENEL[1]).round().max(1.0);
+/// merlon stands at both its ends, `end` metres longer than half of one.
+fn crenels(long: f64, y: f64, end: f64) -> Vec<Cut> {
+    let run = long - 2.0 * end;
+    let n = (run / CRENEL[1]).round().max(1.0);
     (0..n as usize)
-        .map(|i| (i as f64 + 0.5) * long / n)
+        .map(|i| end + (i as f64 + 0.5) * run / n)
         .map(|s| cut(s, [CRENEL[0], MERLON - SILL], y + SILL, 0.0))
         .collect()
 }
@@ -173,7 +177,7 @@ fn curtain([a, b]: [DVec2; 2], seed: u64) -> Result<Mass, String> {
     let under = WALK - PAVED;
     let wall = straight(a + out, b + out, Vec::new());
     lay(&mut mass, &[wall], WALL, [-FOOT, under], seed)?;
-    let parapet = straight(a + out, b + out, crenels(long, WALK));
+    let parapet = straight(a + out, b + out, crenels(long, WALK, 0.0));
     let y = [under, WALK + MERLON];
     lay(&mut mass, &[parapet], PARAPET, y, seed ^ 1)?;
     // In a frame with the wall along z: from its inner side to the parapet.
@@ -224,21 +228,33 @@ fn tower(p: &Plan, i: usize, seed: u64) -> Result<Mass, String> {
     let round = points[0].distance(points[1]) * SIDES as f64;
     let s = |a: f64| (a - seam).rem_euclid(TAU) / TAU * round;
     let top = WALK + ROOM + DECK;
-    let mut cuts = vec![cut(s(angle(inwards)), DOORWAY, 0.0, DOORWAY[0] / 2.0)];
-    cuts.extend(doors.map(|a| cut(s(a), DOORWAY, WALK, DOORWAY[0] / 2.0)));
-    for a in slits {
-        cuts.extend([1.3, WALK + 0.9].map(|y| cut(s(a), SLIT, y, 0.0)));
-    }
-    cuts.extend(crenels(round, top));
-    let face = Face {
-        points,
-        closed: true,
-        corners: [None, None],
-        cuts,
-        broken: Vec::new(),
-    };
+    let slits = |y: f64| slits.map(|a| cut(s(a), SLIT, y, 0.0));
+    let mut below = vec![cut(s(angle(inwards)), DOORWAY, 0.0, DOORWAY[0] / 2.0)];
+    below.extend(slits(1.3));
+    let mut above = doors
+        .map(|a| cut(s(a), DOORWAY, WALK, DOORWAY[0] / 2.0))
+        .to_vec();
+    above.extend(slits(WALK + 0.9));
+    // A ring to each storey: an opening goes straight through a round wall,
+    // and takes room from all that stand beside it at any height.
     let mut mass = Mass::default();
-    lay(&mut mass, &[face], SHELL, [-FOOT, top + MERLON], seed)?;
+    for (k, (cuts, thick, y)) in [
+        (below, SHELL, [-FOOT, WALK]),
+        (above, SHELL, [WALK, top]),
+        (crenels(round, top, 0.0), PARAPET, [top, top + MERLON]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let face = Face {
+            points: points.clone(),
+            closed: true,
+            corners: [None, None],
+            cuts,
+            broken: Vec::new(),
+        };
+        lay(&mut mass, &[face], thick, y, seed ^ k as u64)?;
+    }
     for y in [0.02, WALK, top] {
         disc(&mut mass, up(t.at, y), t.radius - SHELL + 0.1, DECK);
     }
@@ -269,9 +285,13 @@ fn gatehouse(g: &Block, seed: u64) -> Result<Mass, String> {
         } else {
             f.cuts.push(cut(mid, DOORWAY, WALK, DOORWAY[0] / 2.0));
         }
-        f.cuts.extend(crenels(long, top));
     }
-    lay(&mut mass, &faces, SHELL, [-FOOT, top + MERLON], seed)?;
+    lay(&mut mass, &faces, SHELL, [-FOOT, top], seed)?;
+    for f in &mut faces {
+        f.cuts = crenels(f.points[0].distance(f.points[1]), top, CORNER);
+    }
+    let y = [top, top + MERLON];
+    lay(&mut mass, &faces, PARAPET, y, seed ^ 1)?;
     // The way's own walls, each faced to it.
     let (front, back) = (g.at.y + half.y - SHELL, g.at.y - half.y + SHELL);
     for (k, (x, from, to)) in [(-WAY / 2.0, front, back), (WAY / 2.0, back, front)]
