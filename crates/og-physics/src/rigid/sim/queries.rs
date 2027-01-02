@@ -32,7 +32,9 @@ pub(super) fn keep(
             return false;
         }
     }
-    if f.mask != 0 && c.collision_groups().memberships.bits() & f.mask == 0 {
+    // No mask is every layer; what is on none, such as an idle ragdoll, is found by nobody.
+    let layers = c.collision_groups().memberships.bits();
+    if layers == 0 || (f.mask != 0 && layers & f.mask == 0) {
         return false;
     }
     if let Some(ex) = f.exclude {

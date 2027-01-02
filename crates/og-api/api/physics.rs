@@ -240,7 +240,7 @@ pub struct Collider {
     pub density: f32,
     /// A sensor reports SensorEntered and SensorExited and pushes nothing; false is a solid.
     pub sensor: bool,
-    /// The collision layers this collider is on, as bits.
+    /// The collision layers this collider is on, as bits; on none, nothing meets it and no query finds it.
     #[og::default(1)]
     pub layers: u32,
     /// The layers it collides with, as bits. Two colliders interact when each one's layers meet the other's mask.
