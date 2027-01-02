@@ -11,12 +11,14 @@ const SIZE: usize = 256;
 
 /// The green light of each pixel an eye at `eye` sees round `at`, `fov`
 /// degrees across, of white `blocks` (a size and where it stands) under a
-/// grey sky and, towards `sun`, the sun.
+/// grey sky and, towards `sun`, the sun: after `played` frames of play, or in
+/// a capture where there are none.
 fn seen(
     antialias: Antialias,
     (eye, at, fov): (Vec3, Vec3, f32),
     sun: Option<Vec3>,
     blocks: &[(Vec3, Mat4)],
+    played: usize,
 ) -> Vec<f32> {
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: SIZE as u32,
@@ -53,9 +55,17 @@ fn seen(
         let block = scene.add_mesh(shapes::cuboid(size));
         scene.add_instance(block, white, stands);
     }
-    renderer
-        .render_capture(&scene, &RenderTarget::Offscreen)
-        .expect("render");
+    for _ in 0..played {
+        scene.frame.tick += 1;
+        renderer
+            .render(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+    }
+    if played == 0 {
+        renderer
+            .render_capture(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+    }
     let image = renderer.read_offscreen().expect("capture");
     let pixels = image.pixels.as_chunks::<4>().0;
     pixels.iter().map(|p| f32::from(p[1])).collect()
@@ -92,7 +102,7 @@ fn the_side_of_a_post_a_pixel_wide_is_lit_as_the_air_before_its_wall() {
         turn.transform_point3(view.1),
         view.2,
     );
-    let light = seen(Antialias::Off, view, None, &house);
+    let light = seen(Antialias::Off, view, None, &house, 0);
     // Down each column the light changes slowly.
     let mut worst = (1.0f32, 0, 0);
     for x in 0..SIZE {
@@ -107,6 +117,43 @@ fn the_side_of_a_post_a_pixel_wide_is_lit_as_the_air_before_its_wall() {
     }
     println!("the darkest pixel beside its column's: {worst:?}");
     assert!(worst.0 > 0.8, "{worst:?} of the light above and below it");
+}
+
+/// Slits in a wall, each three to four pixels wide, stay dark in play, where
+/// the light between surfaces is gathered at half resolution and over many
+/// frames.
+#[test]
+#[ignore = "requires GPU"]
+fn a_slit_far_off_stays_dark_over_many_frames() {
+    // A pixel is 5 cm of the wall.
+    const SLITS: usize = 8;
+    const APART: f32 = 1.23;
+    const WIDE: f32 = 0.18;
+    let mut wall = vec![
+        block([60.0, 1.0, 60.0], [0.0, -0.5, 0.0]),
+        block([30.0, 4.0, 0.2], [0.0, 2.0, -0.1]),
+        block([30.0, 4.0, 0.2], [0.0, 7.5, -0.1]),
+        block([30.0, 10.0, 0.5], [0.0, 5.0, -0.45]),
+    ];
+    for i in 0..=SLITS {
+        let x = (i as f32 - 4.0) * APART;
+        wall.push(block([APART - WIDE, 1.5, 0.2], [x, 4.75, -0.1]));
+    }
+    let (away, across) = (60.0, 0.05 * SIZE as f32);
+    let fov = 2.0 * (0.5 * across / away).atan().to_degrees();
+    let view = (Vec3::new(0.0, 4.75, away), Vec3::new(0.0, 4.75, 0.0), fov);
+    let light = seen(Antialias::Taa, view, None, &wall, 90);
+    let mean = |x: f32| {
+        let x = (SIZE as f32 * (0.5 + x / across)) as usize;
+        (118..138).map(|y| light[y * SIZE + x]).sum::<f32>() / 20.0
+    };
+    let shares: Vec<f32> = (0..SLITS)
+        .map(|i| (i as f32 - 3.5) * APART)
+        .map(|x| mean(x) / mean(x + 0.5 * APART))
+        .collect();
+    println!("the light in the slits over the wall's: {shares:.3?}");
+    let most = shares.iter().copied().fold(0.0, f32::max);
+    assert!(most < 0.8, "a slit is lit as the wall: {shares:.3?}");
 }
 
 #[test]
@@ -128,7 +175,7 @@ fn the_edge_of_an_eaves_shadow_is_straight_where_the_sun_grazes_the_wall() {
         )
     };
     for away in [12.0, 23.0] {
-        let light = seen(Antialias::Taa, view(away), Some(sun), &wall);
+        let light = seen(Antialias::Taa, view(away), Some(sun), &wall, 0);
         // Where each row goes from the shadow to the light, and how far that
         // lies from the line through all of them.
         let edge: Vec<(f32, f32)> = (0..SIZE)
@@ -160,7 +207,7 @@ fn the_edge_of_an_eaves_shadow_is_straight_where_the_sun_grazes_the_wall() {
     // edge one still frame does, not a pattern of the two.
     for away in [28.5, 29.0, 29.5] {
         let [one, many] = [Antialias::Off, Antialias::Taa]
-            .map(|antialias| seen(antialias, view(away), Some(sun), &wall));
+            .map(|antialias| seen(antialias, view(away), Some(sun), &wall, 0));
         let apart = one
             .iter()
             .zip(&many)

@@ -139,7 +139,8 @@ fn cs_gi_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
   if (fxp.gi2.w > 0.5 && fxp.cam.w < 0.5) {
     let prev_uv = uv - textureLoad(tex_gbuffer, px, 0).zw;
     let hsize = vec2<i32>(textureDimensions(prev_color));
-    let at = prev_uv * vec2<f32>(hsize) - 0.5;
+    // (A texel stands at its pixel, not at the middle of those it spans.)
+    let at = (prev_uv * fxp.screen.xy - 0.5) / f32(gi_divisor());
     let base = vec2<i32>(floor(at));
     let f = at - floor(at);
     for (var k = 0; k < 4; k++) {
