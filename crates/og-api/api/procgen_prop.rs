@@ -259,6 +259,8 @@ pub enum PropStuff {
     coachwork,
     /// Dark glass; takes a colour.
     tinted,
+    /// What grows in a box: leaves and flowers; takes a colour.
+    foliage,
 }
 
 /// One slot's stuff and colour.

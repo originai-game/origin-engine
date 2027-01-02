@@ -127,7 +127,7 @@ pub(super) fn write(
     let joins = if look.joined.unwrap_or(false) {
         made.parts.iter_mut().for_each(|p| p.on = None);
         coarse_still = true;
-        joined(&mut made, look)
+        joined(&mut made, look, form)
     } else {
         BTreeMap::new()
     };
@@ -160,7 +160,15 @@ pub(super) fn write(
                     .flat_map(|p| p.mesh.colors.iter().map(move |c| (c, worn_as(p.slot).1)))
                     .flat_map(|(c, by)| [c[0] * by.x, c[1] * by.y, c[2] * by.z])
                     .fold(1.0_f32, f32::max);
-                own(name, p, f, raised, surfaces, out.materials, out.images)?
+                own(
+                    name,
+                    p,
+                    (f, form),
+                    raised,
+                    surfaces,
+                    out.materials,
+                    out.images,
+                )?
             }
         };
         dresses.insert(f.slot, dress);
@@ -377,9 +385,11 @@ fn add(m: &mut og_shape::generators::Mesh, part: &og_shape::generators::Mesh, by
 /// is worn as when they are joined, and what its colours are times there: all
 /// that is solid as the widest of what takes any colour, else as the widest. A
 /// lamp's clear glass is left out: worn as its glow, it would shine all over.
+/// What grows is foliage in a style's `form` ([`own`]), and stays apart.
 fn joined(
     made: &mut Made,
     look: &input::PropLook,
+    form: Form,
 ) -> BTreeMap<shape::stuff::Slot, (shape::stuff::Slot, glam::Vec3)> {
     let shines = |f: &stuff::Finish| stuff_look(f.stuff).glow > 0.0;
     let clear = |f: &stuff::Finish| stuff_look(f.stuff).opacity < 1.0;
@@ -404,7 +414,8 @@ fn joined(
     let used = |f: &&stuff::Finish| {
         !look.materials.contains_key(f.slot) && made.parts.iter().any(|p| p.slot == f.slot)
     };
-    let all = || made.finishes.iter().filter(used);
+    let grows = |f: &stuff::Finish| f.stuff == stuff::Stuff::Foliage && !form.is_life();
+    let all = || made.finishes.iter().filter(used).filter(|f| !grows(f));
     let glow = all().find(|f| shines(f));
     let takes_any = |f: &stuff::Finish| stuff_look(f.stuff).color == DVec3::ONE;
     let body = all().filter(|f| !shines(f) && !clear(f)).max_by(|a, b| {
@@ -484,11 +495,12 @@ pub(crate) fn lights(made: &Made) -> Vec<Light> {
     )]
 }
 
-/// The material of a slot in its stuff.
+/// The material of a slot in its stuff. In a style's `form` what grows is
+/// foliage, lit and lined as one clump, as a crown is.
 fn own(
     name: &str,
     p: &Item,
-    f: &stuff::Finish,
+    (f, form): (&stuff::Finish, Form),
     raised: f32,
     surfaces: &Surfaces,
     materials: &mut Vec<serde_json::Value>,
@@ -516,6 +528,8 @@ fn own(
     let repeat = match d {
         Some((d, _)) => {
             m = surfaces.dressed(&m, &id(f.stuff, old))?;
+            m.translucency = (f.stuff == stuff::Stuff::Foliage && !form.is_life())
+                .then_some(super::plant_model::MASS_PASSES);
             Some(d.size)
         }
         None => {

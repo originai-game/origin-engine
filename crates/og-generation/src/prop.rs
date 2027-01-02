@@ -35,12 +35,12 @@ same!(fill: wire::PropFill => Fill { Open Door Doors Glass Drawer Panel });
 same!(stuff: wire::PropStuff => Stuff {
     Pine Oak Walnut Mahogany Weathered Painted Iron Steel Brass Copper Enamel Lacquer Stone Marble
     Concrete Brick Ceramic Clay Glass Mirror Leather Cloth Canvas Wicker Rope Rubber Plastic Paper
-    Light Coachwork Tinted
+    Light Coachwork Tinted Foliage
 });
 same!(stuff_out: Stuff => wire::PropStuff {
     Pine Oak Walnut Mahogany Weathered Painted Iron Steel Brass Copper Enamel Lacquer Stone Marble
     Concrete Brick Ceramic Clay Glass Mirror Leather Cloth Canvas Wicker Rope Rubber Plastic Paper
-    Light Coachwork Tinted
+    Light Coachwork Tinted Foliage
 });
 same!(purpose: Use => wire::PropUse { Sit Lie Put Hold Stand Emit Mount Strike });
 
@@ -334,7 +334,9 @@ pub fn stuff_look(s: Stuff) -> StuffLook {
         },
         Stuff::Mirror => look(0.88, 0.9, 0.9, 0.03, 1.0),
         Stuff::Leather => of(P::Leather, 0.3, 0.3, 0.0008, look(1.0, 1.0, 1.0, 0.45, 0.0)),
-        Stuff::Cloth => of(P::Cloth, 0.06, 0.06, 0.0005, look(1.0, 1.0, 1.0, 0.9, 0.0)),
+        Stuff::Cloth | Stuff::Foliage => {
+            of(P::Cloth, 0.06, 0.06, 0.0005, look(1.0, 1.0, 1.0, 0.9, 0.0))
+        }
         Stuff::Canvas => of(P::Cloth, 0.12, 0.12, 0.001, look(1.0, 1.0, 1.0, 0.92, 0.0)),
         Stuff::Wicker => of(
             P::Wood,

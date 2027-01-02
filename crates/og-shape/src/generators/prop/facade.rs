@@ -351,7 +351,7 @@ fn window_box(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
         }
     }
     let soil = a.go(0.0, h - 0.035, z);
-    w.coloured(GOODS, Stuff::Cloth, DVec3::ONE);
+    w.coloured(GOODS, Stuff::Foliage, DVec3::ONE);
     w.m.tint = DVec3::new(0.05, 0.032, 0.02);
     w.m.board(GOODS, soil, size.x - 2.0 * t, 0.02, deep - 2.0 * t);
     // What grows in it.

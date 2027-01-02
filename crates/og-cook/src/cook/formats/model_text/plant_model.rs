@@ -9,7 +9,7 @@ use crate::cook::source_schemas::world::model::plant as input;
 use og_shape::generators::{Canopy, LeafKind, LeafShape, PlantMesh, plant};
 
 /// How much light a style's round mass of leaves lets through.
-const MASS_PASSES: f64 = 0.12;
+pub(super) const MASS_PASSES: f64 = 0.12;
 
 /// Where a texture the cook painted goes: its PNG's buffer view, the
 /// material it is set on and in which slot.

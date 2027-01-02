@@ -64,6 +64,7 @@ pub enum Stuff {
     Light,
     Coachwork,
     Tinted,
+    Foliage,
 }
 
 /// A slot's stuff and its colour: for a stuff with one of its own (oak,
@@ -136,6 +137,7 @@ impl Stuff {
                 | Light
                 | Coachwork
                 | Tinted
+                | Foliage
         )
     }
 
@@ -147,7 +149,7 @@ impl Stuff {
         match self {
             Stuff::Painted | Stuff::Enamel | Stuff::Plastic => m.pick(&PAINTS) * near,
             Stuff::Lacquer => m.pick(&PAINTS) * 1.1,
-            Stuff::Cloth | Stuff::Canvas => m.pick(&DYES) * near,
+            Stuff::Cloth | Stuff::Canvas | Stuff::Foliage => m.pick(&DYES) * near,
             Stuff::Leather => {
                 m.pick(&[
                     rgb(0.16, 0.075, 0.035),
