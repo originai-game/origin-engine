@@ -682,6 +682,28 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
   }
   var path = select(max(under_at - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05), 1e4, is_sky_depth(under_at));
   if (water_is(FORM_RIVER)) { path = river_run(path, dot(v, lie), in.uv); }
+  // At grazing angles the straight ray can miss a shallow seabed altogether. Project the bent
+  // ray's foot onto the captured bed and use the distance it travelled in water, not in air.
+  if (water_is(FORM_SEA) && water.form.map.w == 1.0 && path * luma(water_extinction()) > 0.5) {
+    let bed = shore_at(p.xz);
+    let down = refract(-v, n, 1.0 / WATER_IOR);
+    let run = max(bed.depth + p.y - water.body.model[3].y, 0.0) / max(-down.y, 0.1);
+    if (bed.inside > 0.0 && run < path && run > 0.0) {
+      let foot = p + down * run;
+      let at = water_capture_uv(uv, screen_uv(foot));
+      let z = textureLoad(under_depth, under_texel(at), 0).r;
+      // A slope can put the visible bottom nearer than the surface's original pixel. Fade the
+      // correction for occluders, missing bottom and at the edge of the surveyed seabed.
+      let miss = abs(z - view_depth_of(foot)) / max(run, 0.1);
+      let weight = bed.inside * (1.0 - smoothstep(0.5, 2.0, miss)) * smoothstep(run, 2.0 * run, path);
+      // The survey misses local relief; give the two estimates equal weight in inverse distance
+      // so a straight ray reaching the sky does not overwhelm a finite depth. Keep the near field
+      // where even the straight ray still transmits the bottom.
+      let lost = smoothstep(0.5, 2.0, path * luma(water_extinction()));
+      ruv = mix(ruv, at, weight * lost);
+      path = 1.0 / mix(1.0 / path, 1.0 / run, 0.5 * weight * lost);
+    }
+  }
   let o = water_optics(px, p, v, l, path, ws.crest, frame.light_color.rgb, sun, sky_e);
   var body = refracted_color(ruv, path, water_roughness(cov), pw.footprint) * o.through + o.light;
   if (water.body.look.w > 0.0 && luma(o.blurred) > 0.002) {

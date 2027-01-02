@@ -226,7 +226,7 @@ impl Survey {
         let most = BURSTS[0] + (BURSTS[1] - BURSTS[0]) * torn;
         let sites = sites.into_iter().take(most.round() as usize);
         for (k, (_, pos, heading, strength)) in sites.enumerate() {
-            let count = (96.0 * strength * share * sea.mist).round() as u32;
+            let count = (192.0 * strength * share * sea.mist).round() as u32;
             if count == 0 {
                 continue;
             }
@@ -273,9 +273,11 @@ fn emitter(time: f32, count: u32, speed: f32, torn: f32) -> ParticleEmitter {
         },
         lifetime: [0.32 + 0.18 * torn, 0.68 + 0.87 * torn],
         speed: [speed * 0.65, speed * 1.25],
-        size: [0.045 - 0.015 * torn, 0.21 - 0.09 * torn],
-        size_over_life: Curve::new(&[(0.0, 0.55), (1.0, 2.2)]),
-        color: [1.0, 1.0, 1.0, 0.38],
+        // A drop stretches along its flight during the exposure. It breaks
+        // into smaller drops as it flies, never inflates like a smoke puff.
+        size: [0.009, 0.044 - 0.014 * torn],
+        size_over_life: Curve::new(&[(0.0, 1.0), (1.0, 0.55)]),
+        color: [1.0, 1.0, 1.0, 0.85],
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0, 1.0, 1.0, 0.0]),
             (0.12, [1.0; 4]),
@@ -284,12 +286,16 @@ fn emitter(time: f32, count: u32, speed: f32, torn: f32) -> ParticleEmitter {
         gravity: -Vec3::Y * (GRAVITY * (1.0 - 0.5 * torn)),
         drag: 1.2,
         wind: 0.45 + 0.4 * torn,
-        look: Some(FxLook::MEDIUM),
+        look: Some(FxLook::Medium {
+            phase: 0.55,
+            thick: 0.8,
+            torn: 0.0,
+        }),
         space: SimulationSpace::World,
         align: ParticleAlign::Velocity {
             stretch: 1.0 / 48.0,
         },
-        soft_distance: 0.2,
+        soft_distance: 0.05,
         ..ParticleEmitter::default()
     }
 }
@@ -307,6 +313,8 @@ pub(super) fn spindrift(time: f32, count: u32, wind: f32) -> ParticleEmitter {
         size: [0.012, 0.075],
         size_over_life: Curve::new(&[(0.0, 0.7), (1.0, 1.8)]),
         color: [1.0, 1.0, 1.0, 0.32],
+        look: Some(FxLook::MEDIUM),
+        soft_distance: 0.2,
         gravity: -Vec3::Y * (0.2 * GRAVITY),
         wind: 0.9,
         align: ParticleAlign::Velocity { stretch: 0.03 },
