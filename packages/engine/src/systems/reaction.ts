@@ -51,6 +51,8 @@ const MASS = 70;
 const [GO, GIVE, BACK] = [0.04, 0.12, 0.25];
 /** The motors that hold a struck trunk to the animation. */
 const [STIFF, DAMP] = [300, 20];
+/** What pushes each knee ahead as it is thrown straight back, newton seconds. */
+const BUCKLE = 10;
 /** Slower than this a fallen body lies, metres a second; and it gets up after this long even if it does not, seconds. */
 const [STILL, LONGEST] = [0.2, 5];
 /** It draws its limbs in, still simulated, so that the ground holds them; comes to rest, at the longest; goes over into the clip; and from the clip into the walk, seconds. */
@@ -71,6 +73,8 @@ interface Person {
   trunk: number[];
   all: number[];
   hips: number;
+  /** Each thigh and the shin under it. */
+  legs: (readonly [number, number])[];
   chest: number;
   head: number;
 }
@@ -108,7 +112,7 @@ function person(world: World, body: Entity): Person {
   const at = (...any: string[]) => names.indexOf(any.find(n => names.includes(n))!);
   const value: Person = {
     clips, k, rig: { ...rig, bones: bent }, middles: made.map(b => vec3.scale(b.axis ?? UP, (b.length ?? 0) / 2)), rest: made[at("hips")]!.quaternion ?? { x: 0, y: 0, z: 0, w: 1 }, all: names.map((_, i) => i), trunk: names.flatMap((n, i) => TRUNK.includes(n) ? [i] : []),
-    hips: at("hips"), chest: at("upperChest", "chest", "spine"), head: at("head", "neck"),
+    hips: at("hips"), legs: [[at("leftUpperLeg"), at("leftLowerLeg")], [at("rightUpperLeg"), at("rightLowerLeg")]], chest: at("upperChest", "chest", "spine"), head: at("head", "neck"),
   };
   known.set(asset as number, value);
   return value;
@@ -154,6 +158,12 @@ function pushed(world: World, e: Entity, g: Reacting, p: Person, among: readonly
   const at = pose[bone];
   // What struck beside the body still pushes the body, from its nearest bone.
   if (at) og.physics.applyRagdollImpulse(world, g.body, bone, g.blow, g.bone < 0 && least >= 0.35 ? at.position : g.point);
+  if (g.bone >= 0) {
+    // Thrown back, its knees give: on straight legs it would go over like a board.
+    const ahead = vec3.applyQuaternion({ x: 0, y: 0, z: 1 }, must(world.get(e, og.Transform)).quaternion);
+    const way = vec3.scale(ahead, BUCKLE * p.k * Math.max(0, -vec3.dot(unit(flat(g.blow)), ahead)));
+    for (const [thigh, shin] of p.legs) if (pose[shin]) og.physics.applyRagdollImpulse(world, g.body, thigh, way, pose[shin].position);
+  }
   must(world.set(e, og.Reacting, { blow: ZERO, point: ZERO }));
 }
 
