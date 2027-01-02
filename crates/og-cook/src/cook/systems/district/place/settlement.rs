@@ -12,7 +12,7 @@ impl Move {
     /// A building's own spots where it stands: with its name before their
     /// ids, on `street`, their links after `links` others. Where one starts
     /// before it is not where one starts on the street.
-    fn spots(self, own: Spots, name: &str, street: &str, links: u32, all: &mut Spots) {
+    pub fn spots(self, own: Spots, name: &str, street: &str, links: u32, all: &mut Spots) {
         for mut row in own.rows {
             if row["id"] == "start" {
                 continue;
@@ -80,14 +80,14 @@ fn before(made: &b::Built, size: [f64; 2]) -> Result<Outhouse, String> {
 
 /// Buildings and what stands among them, as they are put up one by one.
 pub(super) struct Settlement<'a> {
-    rel: &'a str,
+    pub rel: &'a str,
     seed: u32,
     /// Metres from a building within which its rooms' things are there.
     near: f64,
     /// Where the navmesh of them all counts its cells from.
     corner: DVec3,
     /// What they are drawn in.
-    form: Form,
+    pub form: Form,
     pub stand: Stand<'a>,
     pub entities: Vec<Value>,
     pub spots: Spots,
@@ -97,8 +97,7 @@ pub(super) struct Settlement<'a> {
     /// What stands outdoors: its kit, its kind there, its place and how it is
     /// drawn out.
     pub outside: Vec<(usize, usize, Move, DVec3)>,
-    kits: Vec<((String, u64), Kit)>,
-    links: u32,
+    pub kits: Vec<((String, u64), Kit)>,
     scenes: Vec<(String, SceneInput)>,
 }
 
@@ -124,13 +123,12 @@ impl<'a> Settlement<'a> {
             doors: Vec::new(),
             outside: Vec::new(),
             kits: Vec::new(),
-            links: 0,
             scenes: Vec::new(),
         }
     }
 
     /// The kit of things made so, by its number.
-    fn kit(&mut self, make: Make, density: f64) -> Result<usize, String> {
+    pub fn kit(&mut self, make: Make, density: f64) -> Result<usize, String> {
         let how = (format!("{make:?}"), density.to_bits());
         if let Some(at) = self.kits.iter().position(|(h, _)| *h == how) {
             return Ok(at);
@@ -176,8 +174,8 @@ impl<'a> Settlement<'a> {
         }
         let front = to.of(spots.reach.start.as_dvec3());
         self.doors.push(DVec2::new(front.x, front.z));
-        to.spots(spots, &name, street, self.links, &mut self.spots);
-        self.links += leaves(&made).len() as u32;
+        let links = self.stand.raiser.link;
+        to.spots(spots, &name, street, links, &mut self.spots);
         for l in dress::front(&w, kit, &made, seed) {
             let place = Move {
                 to: to.of(l.position),
@@ -207,7 +205,23 @@ impl<'a> Settlement<'a> {
                 json!(there.turn().as_quat().to_array());
             self.entities.push(entity);
         }
-        // Its rooms, there while someone is near.
+        let size = DVec3::new(size[0], 2.0 * made.top, size[1]);
+        self.rooms(&name, inside, to, size)
+    }
+
+    /// The rooms of building `name`, `size` metres about the foot of it at
+    /// `to`, and all that is `inside`: there while someone is near.
+    pub fn rooms(
+        &mut self,
+        name: &str,
+        inside: Vec<Value>,
+        to: Move,
+        size: DVec3,
+    ) -> Result<(), String> {
+        let (house, id) = (
+            format!("{}/{name}", self.rel),
+            format!("{}#{name}", self.rel),
+        );
         let rooms = format!("{id}#rooms");
         let mut scene = scene_of(inside)?;
         let beams = (self.stand.raiser.models.iter())
@@ -222,12 +236,11 @@ impl<'a> Settlement<'a> {
         }))
         .map_err(|e| format!("its scene: {e}"))?;
         self.scenes.push((rooms.clone(), scene));
-        let bounds = DVec3::new(size[0], 2.0 * made.top, size[1]);
         let cell = texts::cell(
             &format!("{house}/rooms"),
             &rooms,
             (to.to, to.turn()),
-            bounds,
+            size,
             self.near,
         );
         (self.entities).push(serde_json::to_value(cell).map_err(|e| e.to_string())?);

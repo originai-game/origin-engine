@@ -260,6 +260,7 @@ fn a_street_is_one_walk_into_every_building_along_it() {
     crate::init_project(&root);
     cook(&root, "{use:'street',seed:3}").unwrap_or_else(|e| panic!("{e}"));
     let buildings = walked(&root);
+    assert!(driven(&root), "no roadway for traffic");
     assert!((6..=9).contains(&buildings.len()), "{buildings:?}");
 }
 
@@ -284,6 +285,7 @@ fn a_village_on_a_slope_is_one_walk_into_every_building() {
     )
     .unwrap_or_else(|e| panic!("{e}"));
     let buildings = walked(&root);
+    assert!(driven(&root), "no roadway for traffic");
     assert_eq!(buildings.len(), 12, "{buildings:?}");
 }
 
@@ -308,25 +310,12 @@ fn a_dungeon_s_lair_is_behind_a_locked_door_and_its_key_before_it() {
     let mut open = shut.clone();
     assert!(open.set_link_open(*door, true));
 
-    let bytes = bundle.read("base/inn#spots").unwrap();
-    let spots = bundle.table("base/inn#spots", &bytes).unwrap();
-    let position = og_core::Layout::of(&spots.schema)
-        .range(spots.schema.field_index("position").unwrap())
-        .start;
-    let places: std::collections::BTreeMap<&str, Vec3> = (spots.rows.iter())
-        .map(|r| {
-            let axis = |k: usize| {
-                let i = position + 4 * k;
-                f32::from_le_bytes(r.bytes[i..i + 4].try_into().unwrap())
-            };
-            (r.id.as_str(), Vec3::new(axis(0), axis(1), axis(2)))
-        })
-        .collect();
+    let places = positions(&bundle);
     let walks = |mesh: &NavMesh, to: &str| {
         mesh.find_path(places["start"], places[to], Vec3::new(0.7, 0.5, 0.7))
             .is_some_and(|p| p.complete)
     };
-    let rooms = || places.keys().filter(|id| id.starts_with("room-"));
+    let rooms = || (places.keys().map(String::as_str)).filter(|id| id.starts_with("room-"));
     assert_eq!(rooms().count(), 4);
     for id in rooms() {
         assert!(walks(&open, id), "no way to {id}");
@@ -349,14 +338,71 @@ fn a_dungeon_s_lair_is_behind_a_locked_door_and_its_key_before_it() {
     assert_eq!(bytes[disabled], 1, "its door opens without the key");
 }
 
+/// Where each spot of the place is.
+fn positions(bundle: &Bundle) -> std::collections::BTreeMap<String, Vec3> {
+    let bytes = bundle.read("base/inn#spots").unwrap();
+    let spots = bundle.table("base/inn#spots", &bytes).unwrap();
+    let position = og_core::Layout::of(&spots.schema)
+        .range(spots.schema.field_index("position").unwrap())
+        .start;
+    (spots.rows.iter())
+        .map(|r| {
+            let axis = |k: usize| {
+                let i = position + 4 * k;
+                f32::from_le_bytes(r.bytes[i..i + 4].try_into().unwrap())
+            };
+            (r.id.to_string(), Vec3::new(axis(0), axis(1), axis(2)))
+        })
+        .collect()
+}
+
+/// A castle's walk is reached from before its gate while that stands open and
+/// not when it is shut, and goes on from every tower to the next, over the
+/// gate too, without coming down; and each building in the ward has its door.
+#[test]
+fn a_castle_s_walk_goes_round_on_its_walls() {
+    let root = crate::temp::TempDir::new("places-castle");
+    crate::init_project(&root);
+    cook(&root, "{use:'castle',seed:1,plan:{towers:5,ward:[44,40]}}")
+        .unwrap_or_else(|e| panic!("{e}"));
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let bytes = bundle.read("base/inn#nav").unwrap();
+    let (meta, tiles) = bundle.navmesh("base/inn#nav", &bytes).unwrap();
+    let links = bundle.navmesh_links("base/inn#nav", &bytes).unwrap();
+    let mesh = NavMesh::from_tiles(meta, tiles)
+        .unwrap()
+        .with_links(links.clone());
+    let mut shut = mesh.clone();
+    for (door, _) in &links {
+        assert!(shut.set_link_open(*door, false));
+    }
+    let places = positions(&bundle);
+    let way = |mesh: &NavMesh, from: &str, to: &str| {
+        mesh.find_path(places[from], places[to], Vec3::new(0.5, 0.5, 0.5))
+            .filter(|p| p.complete)
+    };
+    for i in 0..5 {
+        let (guard, next) = (format!("guard-{i}"), format!("guard-{}", (i + 1) % 5));
+        assert!(way(&mesh, "start", &guard).is_some(), "no way to {guard}");
+        assert!(way(&shut, "start", &guard).is_none(), "in by a shut gate");
+        let up = places[&guard].y;
+        let on = way(&shut, &guard, &next).unwrap_or_else(|| panic!("{guard} to {next}"));
+        let low = on.points.iter().fold(f32::MAX, |y, p| y.min(p.y));
+        assert!(
+            low > up - 0.5,
+            "from {guard} to {next} one comes down to {low}"
+        );
+    }
+    assert!(walked(&root).contains(&"keep".to_string()));
+}
+
 /// The buildings of the place cooked at `root`, each with a way in from
 /// where one starts by its own front door alone.
 fn walked(root: &std::path::Path) -> Vec<String> {
     let bundle = Bundle::open(&root.join("cooked")).unwrap();
     let scene = bundle.load_scene("base/inn").unwrap();
     let buildings: Vec<String> = (scene.entities.iter())
-        .filter_map(|e| e.name.strip_prefix("base/inn/"))
-        .filter(|n| n.starts_with("building-") && !n.contains('/'))
+        .filter_map(|e| e.name.strip_prefix("base/inn/")?.strip_suffix("/rooms"))
         .map(str::to_owned)
         .collect();
     assert!(
@@ -427,13 +473,14 @@ fn walked(root: &std::path::Path) -> Vec<String> {
             "{rooms}"
         );
     }
-    assert!(
-        bundle
-            .read(&og_cook::format::world_semantics_id("base/inn"))
-            .is_ok(),
-        "no roadway for traffic"
-    );
     buildings
+}
+
+/// Whether traffic finds a roadway in the place cooked at `root`.
+fn driven(root: &std::path::Path) -> bool {
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let id = og_cook::format::world_semantics_id("base/inn");
+    bundle.read(&id).is_ok()
 }
 
 #[test]

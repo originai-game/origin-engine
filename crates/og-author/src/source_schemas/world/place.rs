@@ -59,8 +59,19 @@ use std::sync::OnceLock;
 /// the key is found. Its spots are `start` on the land by the stairs, a `room`
 /// and a `spawn` for each chamber with what it is for as `role`, and `key`,
 /// where the key belongs: always this side of the locked door.
+///
+/// A `castle` is a ring of round towers (`plan.towers`) with a curtain wall
+/// from each to the next, a gatehouse in its front whose two leaves stand open,
+/// and in the ward (`plan.ward`) a keep that rises past the walls, one great
+/// hall within open to its roof, a well and, as far as there is room, lodgings,
+/// a kitchen and a store: the cook warns of each it leaves out. Flights of
+/// steps lead up to the walk on the walls, which goes round through every tower
+/// and over the gate. Its buildings and spots are named as a street's, by what
+/// each is: `<id>/keep`, `keep/bench-1`; `start` is before the gate, and each
+/// tower has a `spawn` on the ground (`tower-0`) and one on the walk
+/// (`guard-0`).
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, street, high street, row of houses, level, playable scene, enterable building, village, hamlet, settlement, farmstead, village green, dungeon, crypt, catacombs, underground"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, street, high street, row of houses, level, playable scene, enterable building, village, hamlet, settlement, farmstead, village green, dungeon, crypt, catacombs, underground, castle, fortress, stronghold, keep, citadel, battlements, curtain wall"))]
 #[serde(deny_unknown_fields)]
 pub struct PlaceInput {
     /// Another seed is another of the same: other rooms, other furniture.
@@ -96,10 +107,11 @@ pub struct PlaceInput {
     /// `backbar` (the shelf behind a counter), `shelf`, `cabinet`,
     /// `wardrobe`, `drawers`, `bed`, `chest`, `crate`, `barrel`, `sack`,
     /// `basket`, `hearth`, `stove`, `chandelier`, `pendant`, `sconce`, `rug`,
+    /// in a castle's hall `fireplace`, `highseat` and `corona`,
     /// `candlestick`, `plate`, `bowl`, `mug`, `jug`, `bottle`, `pot`; out of
     /// doors `streetlamp`, `seat`, `sign` (its wall at -x), `well`, `cart`,
     /// `trough` and `fence` (2.4 m of it along x). Each
-    /// stands on its origin (a chandelier and a pendant hang from it), faces
+    /// stands on its origin (a chandelier, a corona and a pendant hang from it), faces
     /// +z, and takes the room of the one it replaces, whose colliders, spots
     /// and lights stay; its doors and drawers go.
     #[serde(default)]
@@ -110,7 +122,7 @@ pub struct PlaceInput {
     pub plan: Option<Plan>,
 }
 
-/// The ground of a street, a village or a dungeon; what is left out is filled in.
+/// The ground of a street, a village, a dungeon or a castle; what is left out is filled in.
 #[derive(Default, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
@@ -131,6 +143,13 @@ pub struct Plan {
     /// 3 to 24, omitted 9.
     #[schemars(range(min = 1, max = 64))]
     pub count: Option<u32>,
+    /// How many towers a castle's ring has, the gatehouse aside; omitted, 6.
+    #[schemars(range(min = 4, max = 10))]
+    pub towers: Option<u32>,
+    /// Metres across a castle's ring, along its front and from front to back;
+    /// omitted, 62 by 56, and 10 more each way for every tower over six.
+    #[schemars(extend("items" = {"type":"number", "minimum":40, "maximum":160}, "x-og-unit" = "m"))]
+    pub ward: Option<[f64; 2]>,
     /// The terrain a village lies on, as a district's; omitted, its own.
     /// Its lanes and green are then in that terrain's metres.
     /// It levels the ground under each building alone; its `section` paints
@@ -161,7 +180,7 @@ pub struct Plan {
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct Building {
-    /// Any but `street`, `village` and `dungeon`.
+    /// Any but `street`, `village`, `dungeon` and `castle`.
     pub r#use: Use,
     /// Its share of the places each kind has not taken once; omitted, 1. 0: it
     /// stands once.
@@ -192,6 +211,7 @@ pub enum Use {
     Street,
     Village,
     Dungeon,
+    Castle,
 }
 
 /// How furniture is made, as og.procgen.prop's PropMake.
@@ -228,6 +248,8 @@ pub struct Room {
 #[serde(rename_all = "lowercase")]
 pub enum Purpose {
     Taproom,
+    /// A great hall: long tables and a fire.
+    Hall,
     Shop,
     Living,
     Kitchen,

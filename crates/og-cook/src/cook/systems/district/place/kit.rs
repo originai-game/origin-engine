@@ -116,6 +116,16 @@ static SPECS: &[Spec] = &[
     ),
     used(
         spec(
+            "highseat",
+            1,
+            false,
+            r#"{"kind":"chair","size":{"x":0.7,"y":1.65,"z":0.6},"arms":true}"#,
+        ),
+        "seat",
+        ["eat", "", "sit"],
+    ),
+    used(
+        spec(
             "bench",
             1,
             false,
@@ -215,6 +225,17 @@ static SPECS: &[Spec] = &[
         "",
         ["meet", "", "warm"],
     ),
+    // A hall's, of stone.
+    used(
+        spec(
+            "fireplace",
+            1,
+            true,
+            r#"{"kind":"hearth","size":{"x":3.0,"y":2.1,"z":1.15},"filled":1,"finishes":[{"slot":"main","stuff":"stone"}]}"#,
+        ),
+        "",
+        ["meet", "", "warm"],
+    ),
     used(
         spec(
             "stove",
@@ -230,6 +251,12 @@ static SPECS: &[Spec] = &[
         1,
         false,
         r#"{"kind":"chandelier","size":{"x":0.95,"y":0.8,"z":0.95}}"#,
+    ),
+    spec(
+        "corona",
+        1,
+        false,
+        r#"{"kind":"chandelier","size":{"x":1.7,"y":0.9,"z":1.7},"count":12}"#,
     ),
     spec(
         "pendant",
