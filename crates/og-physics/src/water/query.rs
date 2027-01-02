@@ -150,6 +150,8 @@ pub struct WaterAt {
     pub height: f32,
     /// How far the enclosing point is under the surface.
     pub depth: f32,
+    /// How much of `height` is the waves things raise.
+    pub raised: f32,
     /// The water's velocity and acceleration at the surface there.
     pub velocity: Vec3,
     pub acceleration: Vec3,
@@ -176,8 +178,8 @@ impl Candidate {
 }
 
 /// The surface of one candidate over world (`x`, `z`), with the waves bodies
-/// raised on its own height field or springs: its world height and its motion;
-/// `None` outside it.
+/// raised on its own height field or springs: its world height and its motion,
+/// and how much of the height things raise; `None` outside it.
 fn drawn(
     waters: &[WaterBody],
     surfaces: &IdMap<u64, SurfaceState>,
@@ -185,43 +187,49 @@ fn drawn(
     candidate: Candidate,
     (x, z): (f32, f32),
     seconds: f64,
-) -> Option<SurfacePoint> {
+) -> Option<(SurfacePoint, f32)> {
     match candidate {
         Candidate::Field { entity, centre } => {
             let body = waters.iter().find(|w| w.entity == entity);
-            let sea = body.map(|w| w.surface(f64::from(x), f64::from(z), seconds));
+            let sea = body.map(|w| w.lifted(f64::from(x), f64::from(z), seconds));
             if let Some(s) = surfaces.get(&entity) {
                 let half = s.size * 0.5;
                 if (x - centre.x).abs() > half || (z - centre.z).abs() > half {
                     return None;
                 }
-                let sea = sea.flatten().unwrap_or_default();
-                return Some(SurfacePoint {
-                    height: centre.y + sea.height + s.height_at(centre, x, z),
-                    velocity: sea.velocity + Vec3::Y * s.velocity_at(centre, x, z),
-                    ..sea
-                });
+                let (sea, stirred) = sea.flatten().unwrap_or_default();
+                let raised = s.height_at(centre, x, z);
+                return Some((
+                    SurfacePoint {
+                        height: centre.y + sea.height + raised,
+                        velocity: sea.velocity + Vec3::Y * s.velocity_at(centre, x, z),
+                        ..sea
+                    },
+                    raised + stirred.height,
+                ));
             }
             if let Some(l) = lines.get(&entity) {
                 if (x - centre.x).abs() > l.width * 0.5 {
                     return None;
                 }
                 let flat = Vec2::new(centre.x, centre.y);
-                return Some(SurfacePoint {
-                    height: centre.y + l.height_at(flat, x),
-                    velocity: Vec3::new(l.flow_at(flat, x), l.velocity_at(flat, x), 0.0),
-                    acceleration: Vec3::ZERO,
-                });
+                let raised = l.height_at(flat, x);
+                return Some((
+                    SurfacePoint {
+                        height: centre.y + raised,
+                        velocity: Vec3::new(l.flow_at(flat, x), l.velocity_at(flat, x), 0.0),
+                        acceleration: Vec3::ZERO,
+                    },
+                    raised,
+                ));
             }
             None
         }
         Candidate::Body(idx) => {
             let w = &waters[idx];
-            let p = w.surface(f64::from(x), f64::from(z), seconds)?;
-            Some(SurfacePoint {
-                height: w.position.y + p.height,
-                ..p
-            })
+            let (p, raised) = w.lifted(f64::from(x), f64::from(z), seconds)?;
+            let height = w.position.y + p.height;
+            Some((SurfacePoint { height, ..p }, raised.height))
         }
     }
 }
@@ -252,9 +260,9 @@ pub(crate) fn at(
         .enumerate()
         .filter(|(_, w)| !surfaces.contains_key(&w.entity) && !lines.contains_key(&w.entity))
         .map(|(idx, _)| Candidate::Body(idx));
-    let mut best: Option<(Candidate, SurfacePoint)> = None;
+    let mut best: Option<(Candidate, SurfacePoint, f32)> = None;
     for cand in fields.chain(alone) {
-        let Some(p) = read(cand, point.x, point.z) else {
+        let Some((p, raised)) = read(cand, point.x, point.z) else {
             continue;
         };
         let depth = match cand {
@@ -276,18 +284,18 @@ pub(crate) fn at(
             continue;
         }
         let key = cand.key(waters);
-        if best.is_none_or(|(b, bp)| {
+        if best.is_none_or(|(b, bp, _)| {
             p.height > bp.height || (p.height == bp.height && key < b.key(waters))
         }) {
-            best = Some((cand, p));
+            best = Some((cand, p, raised));
         }
     }
-    let (cand, p) = best?;
+    let (cand, p, raised) = best?;
     let entity = cand.key(waters).0;
     // The slope by central differences; a side off the water reads the middle.
     let rise = |dx: f32, dz: f32| {
-        let high = read(cand, point.x + dx, point.z + dz).map_or(p.height, |s| s.height);
-        let low = read(cand, point.x - dx, point.z - dz).map_or(p.height, |s| s.height);
+        let high = read(cand, point.x + dx, point.z + dz).map_or(p.height, |s| s.0.height);
+        let low = read(cand, point.x - dx, point.z - dz).map_or(p.height, |s| s.0.height);
         (high - low) / (2.0 * SLOPE)
     };
     let along = rise(SLOPE, 0.0);
@@ -300,6 +308,7 @@ pub(crate) fn at(
         water: entity,
         height: p.height,
         depth: p.height - point.y,
+        raised,
         velocity: p.velocity,
         acceleration: p.acceleration,
         // Level water's normal is (0, 1, 0), not (-0, 1, -0).
