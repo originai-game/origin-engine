@@ -60,6 +60,10 @@ impl RenderBackend for Drawn {
 /// Draws the frames of a screen with the clock held, until it lifts. The queue
 /// of pipelines is the process's, so it may first wait for another test's.
 fn lift(engine: u32) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "how long the test may wait, never simulation time"
+    )]
     let asked = std::time::Instant::now();
     while !og_present_opening(engine).whole {
         assert_eq!(og_engine_frame(engine, 0.0).tick, Some(1.0));
