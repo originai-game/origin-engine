@@ -1,5 +1,6 @@
 // Contracts of the mechanisms a game takes from the engine instead of copying:
 // - og.rig: each view's camera controller and projection, and where `rig.move` moves a hero
+// - og.systems.climb: what it climbs, where its hands are, and what it gives back
 // - og.nav.gridFromBoxes and og.nav.slideBox
 // - og.abilities.statValue, og.abilities.view and og.abilities.statuses
 // - useRecord, useResource and useRead: the world as a component reads it for each frame drawn
@@ -10,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { testTempDir } from "./support/temp.ts";
 import { cookProject } from "./support/og-bin.ts";
-import { defineResource, defineSystem, f64, og, vec3 } from "@origingame/engine";
+import { NAV_MOVING, defineResource, defineSystem, f64, og, vec3 } from "@origingame/engine";
 import type { Entity, RigView, Vector3, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
@@ -93,23 +94,28 @@ test("a library pair turns in the lead's frame and uses the lead's legs for spac
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+/** A project at `root` with a woman and the everyday pack's files. */
+function everyday(root: string, files: readonly string[]): void {
+  const pack = fileURLToPath(new URL("../../anim-packs/everyday", import.meta.url));
+  for (const dir of ["assets/anim/everyday", "content/anim/everyday", "src"]) mkdirSync(join(root, dir), { recursive: true });
+  writeFileSync(join(root, "src/main.ts"), "export {};");
+  writeFileSync(join(root, "og-project.json"), '{"engine":"0.1.1"}');
+  writeFileSync(join(root, "project.ts"), `import { defineProject } from "@origingame/engine/author"; export default defineProject({ name: "Stride", id: "stride", entry: "src/main.ts" });`);
+  for (const name of files) {
+    copyFileSync(join(pack, `${name}.glb`), join(root, `assets/anim/everyday/${name}.glb`));
+    copyFileSync(join(pack, `content/${name}.ts`), join(root, `content/anim/everyday/${name}.ts`));
+  }
+  writeFileSync(join(root, "content/woman.ts"), `import { file } from "@origingame/engine/author"; export default file.model({ kind: "geometry", desc: { items: [
+    { name: "cloth", input: { kind: "material", desc: {} } },
+    { name: "woman", input: { kind: "human", desc: { height: 1.6, sex: 1, suit: {}, materials: { suit: "cloth" } } } },
+  ] } });`);
+  cookProject(root, root);
+}
+
 test("og.anim.travel walks, stops and turns a person with still feet and level hips", () => {
   const root = testTempDir("stride-");
-  const pack = fileURLToPath(new URL("../../anim-packs/everyday", import.meta.url));
   try {
-    for (const dir of ["assets/anim/everyday", "content/anim/everyday", "src"]) mkdirSync(join(root, dir), { recursive: true });
-    writeFileSync(join(root, "src/main.ts"), "export {};");
-    writeFileSync(join(root, "og-project.json"), '{"engine":"0.1.1"}');
-    writeFileSync(join(root, "project.ts"), `import { defineProject } from "@origingame/engine/author"; export default defineProject({ name: "Stride", id: "stride", entry: "src/main.ts" });`);
-    for (const name of ["walk", "run"]) {
-      copyFileSync(join(pack, `${name}.glb`), join(root, `assets/anim/everyday/${name}.glb`));
-      copyFileSync(join(pack, `content/${name}.ts`), join(root, `content/anim/everyday/${name}.ts`));
-    }
-    writeFileSync(join(root, "content/woman.ts"), `import { file } from "@origingame/engine/author"; export default file.model({ kind: "geometry", desc: { items: [
-      { name: "cloth", input: { kind: "material", desc: {} } },
-      { name: "woman", input: { kind: "human", desc: { height: 1.6, sex: 1, suit: {}, materials: { suit: "cloth" } } } },
-    ] } });`);
-    cookProject(root, root);
+    everyday(root, ["walk", "run"]);
     // From each second on, the speed and the heading asked for.
     const plan = [[0, 0, 0], [0.5, 1.4, 0], [3, 3.6, 0], [5, 0, 0], [7, 1.4, Math.PI / 2],
       // Stops, and thinks better of it while still under way.
@@ -207,6 +213,93 @@ test("og.anim.travel walks, stops and turns a person with still feet and level h
     } finally { engine.destroy(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 60_000);
+
+test("og.systems.climb takes a player over a wall and onto a ledge and an agent up a ladder, hands on the edge, the same each time", () => {
+  const root = testTempDir("climb-");
+  try {
+    everyday(root, ["walk", "run", "climb"]);
+    const play = () => {
+      const people: { motor: Entity; actor: Entity; x: number }[] = [];
+      const drive = defineSystem("Drive", { reads: [og.Transform, og.NavAgent], writes: [og.CharacterController, og.Climber] }, (_, _t, w) => {
+        for (const { motor, x } of people) {
+          const agent = w.get(motor, og.NavAgent), { z } = must(w.get(motor, og.Transform)).position;
+          const go = agent.ok ? agent.value.status === NAV_MOVING : z < (x === 0 ? 6 : 4.5);
+          must(w.set(motor, og.CharacterController, { move: { x: 0, y: 0, z: go ? 1.4 : 0 } }));
+          must(w.set(motor, og.Climber, { climb: !agent.ok && z < 4 }));
+        }
+      });
+      const engine = must(createEngine(og.game({ tick: 60, systems: [drive, ...og.systems.climb] }) as unknown as GameToken, { root }));
+      try {
+        const w = engine.world;
+        const box = (x: number, height: number, deep: number) => {
+          const e = must(w.spawn({ position: { x, y: height / 2, z: 4 + deep / 2 } }));
+          must(w.insert(e, og.Collider, { shape: "box", size: { x: 2, y: height, z: deep } }));
+        };
+        const ground = must(w.spawn({ position: { x: 0, y: -0.25, z: 0 } }));
+        must(w.insert(ground, og.Collider, { shape: "box", size: { x: 100, y: 0.5, z: 100 } }));
+        box(0, 1, 0.5);
+        box(5, 1.6, 4);
+        box(10, 3, 4);
+        const ladder = must(w.spawn({ position: { x: 10, y: 0, z: 3.94 }, quaternion: og.transform.fromHeading(Math.PI) }));
+        must(w.insert(ladder, og.Ladder, { height: 3 }));
+        const floor = (z0: number, z1: number, y: number) => [9, y, z0, 9, y, z1, 11, y, z1, 11, y, z0];
+        const { mesh } = must(og.nav.bakeTriangles(w, {
+          positions: new Float32Array([...floor(0, 4, 0), ...floor(4, 8, 3)]), indices: new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]), agentRadius: 0.3,
+        }));
+        must(og.nav.setLink(w, mesh, 1, { start: { x: 10, y: 0, z: 3.4 }, end: { x: 10, y: 3, z: 4.5 }, kind: "ladder", game: true }));
+        const { skeleton } = must(og.load.animation(w, "base/woman"));
+        const clip = (id: string) => must(og.anim.libraryClip(w, { id: `base/anim/everyday/${id}`, target: skeleton }));
+        for (const x of [0, 5, 10]) {
+          const motor = must(w.spawn({ position: { x, y: 0, z: 1.5 } })), actor = must(w.spawn({ parent: motor }));
+          must(w.insert(motor, og.Collider, { shape: "capsule", radius: 0.27, height: 1.04, offset: { x: 0, y: 0.81, z: 0 } }));
+          must(w.insert(motor, og.CharacterController, {}));
+          must(w.insert(motor, og.Climber, { body: actor }));
+          if (x === 10) must(w.insert(motor, og.NavAgent, { nav: mesh, target: { x, y: 3, z: 6 }, seeking: true, drive: false, speed: 1.4, radius: 0.3 }));
+          must(w.insert(actor, og.Skeleton, { asset: skeleton }));
+          must(w.insert(actor, og.AnimationGraph, { asset: must(og.anim.graph(w, og.anim.stride({
+            still: clip("walk#still"), start: clip("walk#start"), walk: clip("walk#walk"), run: clip("run#run"),
+            stop: clip("walk#stop"), turnLeft: clip("walk#turnLeft"), turnRight: clip("walk#turnRight"),
+          }))) }));
+          people.push({ motor, actor, x });
+        }
+        const bones = must(og.anim.humanoid(w, { skeleton })).bones;
+        const wrist = bones.find(b => b.bone === "rightHand")!.nodeIndex;
+        const moves: string[][] = [[], [], []], held = [0, 0, 0], path: number[] = [];
+        const was: Vector3[] = [];
+        for (let i = 0; i < 12 * 60; i++) {
+          must(engine.advance(1));
+          people.forEach(({ motor, actor }, k) => {
+            const { position } = must(w.get(motor, og.Transform)), { move } = must(w.get(motor, og.Climber));
+            if (move !== moves[k]!.at(-1)) moves[k]!.push(move);
+            path.push(position.x, position.y, position.z);
+            const e = must(og.anim.getNodeMatrix(w, actor, wrist)).elements;
+            const hand = { x: position.x + e[12]!, y: position.y + e[13]!, z: position.z + e[14]! };
+            // A hand that bears on the top's edge: at its height, over the wall, and still.
+            const top = [1, 1.6, 3][k]!;
+            if (was[k] && hand.y > top && hand.y < top + 0.15 && Math.abs(hand.z - 4.1) < 0.25 && vec3.length(vec3.sub(hand, was[k]!)) < 0.002) held[k]!++;
+            was[k] = hand;
+          });
+        }
+        expect(moves).toEqual([["none", "vault", "none"], ["none", "climb", "none"], ["none", "ladder", "climb", "none"]]);
+        for (const n of held) expect(n, "ticks the right hand rests on the edge").toBeGreaterThan(9);
+        const ends = people.map(({ motor }) => must(w.get(motor, og.Transform)).position);
+        expect(ends[0]!.y).toBeCloseTo(0, 1);
+        expect(ends[0]!.z).toBeGreaterThan(5.9);
+        expect(ends[1]!.y).toBeCloseTo(1.6, 1);
+        expect(ends[2]!.y).toBeCloseTo(3, 1);
+        expect(ends[2]!.z).toBeGreaterThan(5.8);
+        // What the move took from the game it gives back.
+        for (const { motor } of people) {
+          expect(must(w.get(motor, og.Collider)).mask).not.toBe(0);
+          expect(must(w.get(motor, og.CharacterController))).toMatchObject({ gravityScale: 1, footLock: true });
+        }
+        expect(must(w.get(people[2]!.motor, og.NavAgent)).drive).toBe(false);
+        return path;
+      } finally { engine.destroy(); }
+    };
+    expect(play()).toEqual(play());
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 120_000);
 
 test("a hand closes on what it holds until its fingers meet it, and `grip: 0` leaves them", () => {
   const root = testTempDir("grip-");

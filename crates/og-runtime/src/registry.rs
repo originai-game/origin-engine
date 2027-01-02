@@ -776,6 +776,15 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: INTERACT[5],
         enable: |_, _| Ok(()),
     },
+    // og.systems.climb's records, the same way.
+    Lazy {
+        name: CLIMB[0],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: CLIMB[1],
+        enable: |_, _| Ok(()),
+    },
     // og.systems.cast's records, the same way.
     Lazy {
         name: CAST[0],
@@ -875,6 +884,10 @@ const INTERACT: [&str; 6] = [
     "og.Grab",
 ];
 
+/// The records of og.systems.climb (IDL `climb`), which ships in
+/// TypeScript (packages/engine/src/systems/climb.ts).
+const CLIMB: [&str; 2] = ["og.Climber", "og.Ladder"];
+
 /// The records of og.systems.cast (IDL `cast`), which ships in
 /// TypeScript (packages/engine/src/systems/cast.ts).
 const CAST: [&str; 2] = ["og.Cast", "og.CastHit"];
@@ -940,6 +953,7 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
     &crate::bind::bounds::RECORDS,
     &COMBAT,
     &INTERACT,
+    &CLIMB,
     &CAST,
     &ENCOUNTER,
     &[

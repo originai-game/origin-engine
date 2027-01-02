@@ -21,6 +21,10 @@ pub const combat: List<System> = value;
 #[og::value]
 pub const interact: List<System> = value;
 
+/// The climbing system: og.climb (each og.Climber over low walls, onto ledges and up and down og.Ladders, its hands and feet on their edges and rungs). Idle without that record. List it after the systems that move the character. Usage: `systems: [...yours, ...og.systems.climb]`.
+#[og::value]
+pub const climb: List<System> = value;
+
 /// The inventory system: og.inventory (places each container's missing slots, then moves each og.Pickup into the og.Collector inside its sensor). Idle without those records. Usage: `systems: [...og.systems.inventory, ...yours]`.
 #[og::value]
 pub const inventory: List<System> = value;
