@@ -288,7 +288,7 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
     assert_eq!(native.elements[0].offset, glam::Vec3::new(1.0, 2.0, 3.0));
     assert!((native.elements[0].life - 0.7).abs() < 0.000001);
     assert!(
-        matches!(&native.elements[0].kind,VfxKind::Emitter{id,seed:16777219} if id=="north/emitter")
+        matches!(&native.elements[0].kind,VfxKind::Emitter{id,seed:16777219,..} if id=="north/emitter")
     );
     let bytes = native.to_bytes().unwrap();
     let decoded = Vfx::from_bytes(&bytes).unwrap();
