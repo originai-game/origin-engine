@@ -682,6 +682,7 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
   }
   var path = select(max(under_at - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05), 1e4, is_sky_depth(under_at));
   if (water_is(FORM_RIVER)) { path = river_run(path, dot(v, lie), in.uv); }
+  var footprint = pw.footprint;
   // At grazing angles the straight ray can miss a shallow seabed altogether. Project the bent
   // ray's foot onto the captured bed and use the distance it travelled in water, not in air.
   if (water_is(FORM_SEA) && water.form.map.w == 1.0 && path * luma(water_extinction()) > 0.5) {
@@ -692,24 +693,29 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
       let foot = p + down * run;
       let at = water_capture_uv(uv, screen_uv(foot));
       let z = textureLoad(under_depth, under_texel(at), 0).r;
-      // A slope can put the visible bottom nearer than the surface's original pixel. Fade the
-      // correction for occluders, missing bottom and at the edge of the surveyed seabed.
-      let miss = abs(z - view_depth_of(foot)) / max(run, 0.1);
+      // On a grazing ray a small rise in the bed moves the hit many metres towards the eye.
+      // Compare heights along the projected ray, not distances along the view axis.
+      let depth = view_depth_of(foot);
+      let rise = clamp(abs(foot.y - frame.view_pos.y) / max(depth, 0.1), 0.05, 1.0);
+      let miss = abs(z - depth) * select(rise, 1.0, frame.view_pos.w > 0.5) / max(run, 0.1);
       let weight = bed.inside * (1.0 - smoothstep(0.5, 2.0, miss)) * smoothstep(run, 2.0 * run, path);
       // The survey misses local relief; give the two estimates equal weight in inverse distance
       // so a straight ray reaching the sky does not overwhelm a finite depth. Keep the near field
       // where even the straight ray still transmits the bottom.
       let lost = smoothstep(0.5, 2.0, path * luma(water_extinction()));
+      // The long axis of a grazing pixel lies along the view. Measure the refracted cone
+      // across it instead, or the most distant bottom reads the sharpest mip.
+      footprint = mix(footprint, pw.area / max(footprint, 1e-4), weight * lost);
       ruv = mix(ruv, at, weight * lost);
       path = 1.0 / mix(1.0 / path, 1.0 / run, 0.5 * weight * lost);
     }
   }
   let o = water_optics(px, p, v, l, path, ws.crest, frame.light_color.rgb, sun, sky_e);
-  var body = refracted_color(ruv, path, water_roughness(cov), pw.footprint) * o.through + o.light;
+  var body = refracted_color(ruv, path, water_roughness(cov), footprint) * o.through + o.light;
   if (water.body.look.w > 0.0 && luma(o.blurred) > 0.002) {
-    body += refracted_color(ruv, path, WATER_BLUR, pw.footprint) * o.blurred;
+    body += refracted_color(ruv, path, WATER_BLUR, footprint) * o.blurred;
   } else {
-    body += refracted_color(ruv, path, water_roughness(cov), pw.footprint) * o.blurred;
+    body += refracted_color(ruv, path, water_roughness(cov), footprint) * o.blurred;
   }
   let deep = water_deep(water_bent(v), l, sun_e, sky_e) * WATER_LEAVING;
 
