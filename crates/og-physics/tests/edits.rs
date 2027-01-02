@@ -830,6 +830,50 @@ fn footfalls_measure_progress_relative_to_the_conveyor() {
 }
 
 #[test]
+fn a_character_falls_and_jumps_the_same_however_it_turns() {
+    let (mut w, _) = world(Physics::default(), 7);
+    spawn_static(
+        &mut w,
+        at(0., -0.5, 0.),
+        Collider::cuboid(Vec3::new(100., 1., 100.)),
+    );
+    // Two fall from high up, two stand and jump; the second of each turns.
+    let people = [(0., 30.), (10., 30.), (20., 0.7), (30., 0.7)].map(|(x, y)| {
+        w.spawn((
+            at(x, y, 0.),
+            Collider::capsule(0.3, 0.8),
+            CharacterController::default(),
+        ))
+        .unwrap()
+    });
+    let mut top = [0f32; 4];
+    for tick in 1..=90 {
+        for e in people {
+            let mut c = w.get::<CharacterController>(e).unwrap();
+            c.jump = tick > 30;
+            w.insert(e, c).unwrap();
+        }
+        for e in [people[1], people[3]] {
+            let mut t = transform(&w, e);
+            t.quaternion = og_core::math::quat_from_axis_angle(Vec3::Y, tick as f32 * 0.05);
+            w.insert(e, t).unwrap();
+        }
+        w.step().unwrap();
+        for (top, e) in top.iter_mut().zip(people) {
+            *top = top.max(transform(&w, e).position.y);
+        }
+    }
+    let [straight, turning] = [people[0], people[1]].map(|e| transform(&w, e).position.y);
+    assert!(straight < 25., "{straight}");
+    assert!(
+        (turning - straight).abs() < 1e-3,
+        "{turning} {straight} {top:?}"
+    );
+    assert!(top[2] > 1.5, "{top:?}");
+    assert!((top[3] - top[2]).abs() < 1e-3, "{top:?}");
+}
+
+#[test]
 fn controller_travel_reports_the_completed_sweep_even_across_hit_stop() {
     let (mut w, p) = world(Physics::default(), 60);
     let actor = w
