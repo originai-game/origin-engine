@@ -93,6 +93,17 @@ pub enum Surface {
     Model(u64),
 }
 
+/// What a skeleton's controller wants of its humanoid's feet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Feet {
+    /// It has no controller: a graph's gait locks them, and og.FootLock.
+    Alone,
+    /// Locked to the ground though no og.FootLock names them, up to this step.
+    Held(f32),
+    /// Left where the clips put them, a gait's too.
+    Clips,
+}
+
 /// The host's environment queries and controller input. Animation owns the
 /// constraints; the assembly layer supplies the other domains' answers.
 pub trait AnimationEnvironment: Send + Sync {
@@ -104,11 +115,9 @@ pub trait AnimationEnvironment: Send + Sync {
     fn body(&self, _ctx: &SystemContext<'_>, skeleton: Entity) -> Result<Entity> {
         Ok(skeleton)
     }
-    /// Whether `skeleton` stands on its feet by a controller, and how high a
-    /// step that one climbs: a humanoid's feet are then locked to the ground
-    /// though no og.FootLock names them.
-    fn walks(&self, _ctx: &SystemContext<'_>, _skeleton: Entity) -> Result<Option<f32>> {
-        Ok(None)
+    /// What the controller that moves `skeleton` wants of its feet.
+    fn walks(&self, _ctx: &SystemContext<'_>, _skeleton: Entity) -> Result<Feet> {
+        Ok(Feet::Alone)
     }
     /// Every entity that walks by an og.Gait, each tick, and the feet that came
     /// down in it, in the same order.
@@ -2551,7 +2560,11 @@ fn run(
     for w in work.iter().filter(|w| w.stride.is_none()) {
         let e = w.entity.to_bits();
         let step_height = match &sh.environment {
-            Some(env) => env.walks(ctx, w.entity)?,
+            Some(env) => match env.walks(ctx, w.entity)? {
+                Feet::Clips => continue,
+                Feet::Held(step_height) => Some(step_height),
+                Feet::Alone => None,
+            },
             None => None,
         };
         let gait = w

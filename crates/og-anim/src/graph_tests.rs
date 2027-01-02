@@ -817,9 +817,9 @@ fn morph_index_lookup_resolves_names() {
     assert_eq!(anim.morph_index(77, "missing"), None);
 }
 
-/// [`SlopedGround`] under a skeleton, whether its controller walks it, and
-/// the prints told.
-struct Walked(SlopedGround, bool, Arc<Mutex<Vec<Footprint>>>);
+/// [`SlopedGround`] under a skeleton, what its controller wants of its feet,
+/// and the prints told.
+struct Walked(SlopedGround, Feet, Arc<Mutex<Vec<Footprint>>>);
 
 impl AnimationEnvironment for Walked {
     fn with_rays(
@@ -829,8 +829,8 @@ impl AnimationEnvironment for Walked {
     ) -> og_core::Result<()> {
         self.0.with_rays(ctx, run)
     }
-    fn walks(&self, _: &SystemContext<'_>, _: Entity) -> og_core::Result<Option<f32>> {
-        Ok(self.1.then_some(0.3))
+    fn walks(&self, _: &SystemContext<'_>, _: Entity) -> og_core::Result<Feet> {
+        Ok(self.1)
     }
     fn tell_prints(
         &self,
@@ -1090,6 +1090,39 @@ fn check_walking_support(speed: f32, forefoot_first: bool, skinned: bool) {
     assert_eq!(roll(&mut world), after);
 }
 
+/// A gait holds its feet to the ground as the body moves on, unless the
+/// controller leaves them to the clips.
+#[test]
+fn a_controller_can_leave_a_gait_s_feet_to_the_clips() {
+    let foot = |feet: Feet, pace: f32| {
+        let (mut world, anim) = new_world();
+        anim.set_environment(Walked(SlopedGround(None), feet, Arc::default()));
+        anim.add_skeleton(1, shoe_skeleton()).unwrap();
+        idle_walk_graph(&anim);
+        let graph = AnimationGraph {
+            asset: 1,
+            ..Default::default()
+        };
+        let skeleton = Skeleton {
+            asset: 1,
+            ..Default::default()
+        };
+        let e = world
+            .spawn((Transform::default(), skeleton, graph))
+            .unwrap();
+        for k in 0..12 {
+            let at = Transform::at(Vec3::Z * (pace * k as f32));
+            world.insert(e, at).unwrap();
+            world.step().unwrap();
+        }
+        anim.output(e).unwrap().nodes[7].w_axis.truncate()
+    };
+    for held in [Feet::Alone, Feet::Held(0.3)] {
+        assert!(foot(held, 0.004).distance(foot(held, 0.)) > 0.02);
+    }
+    assert_eq!(foot(Feet::Clips, 0.004), foot(Feet::Clips, 0.));
+}
+
 /// A walked humanoid's feet are held as by an og.FootLock on each, one named
 /// lock takes both over, and a restore goes on alike.
 #[test]
@@ -1106,7 +1139,8 @@ fn a_controller_locks_its_humanoid_s_feet_unless_a_foot_lock_names_them() {
     let steps = |walked: bool, named: &[u32], restored: bool| {
         let (mut world, anim) = new_world();
         let prints = Arc::new(Mutex::new(Vec::new()));
-        anim.set_environment(Walked(SlopedGround(None), walked, prints.clone()));
+        let feet = if walked { Feet::Held(0.3) } else { Feet::Alone };
+        anim.set_environment(Walked(SlopedGround(None), feet, prints.clone()));
         anim.add_skeleton(1, shoe_skeleton()).unwrap();
         anim.add_clip(2, make_dummy_clip("stand")).unwrap();
         let player = AnimationPlayer {

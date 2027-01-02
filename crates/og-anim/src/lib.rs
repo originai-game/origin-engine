@@ -98,8 +98,8 @@ pub use skeleton2d::{
     install_skeleton2d, skeleton_frame, skeleton_pose,
 };
 pub use system::{
-    AnimOutput, AnimationEnvironment, AnimationSystem, DrivenMorph, FootContact, FootRig, Footfall,
-    Footprint, GroundRay, JointPalette, MorphDriver, PaletteSink, SYSTEM_NAME, StepDefault,
-    Surface, SurfaceHit, install, install_with,
+    AnimOutput, AnimationEnvironment, AnimationSystem, DrivenMorph, Feet, FootContact, FootRig,
+    Footfall, Footprint, GroundRay, JointPalette, MorphDriver, PaletteSink, SYSTEM_NAME,
+    StepDefault, Surface, SurfaceHit, install, install_with,
 };
 pub use xform::{Trs, nlerp, rotation_arc, twist_y, unit};

@@ -440,10 +440,12 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         &self,
         ctx: &og_ecs::SystemContext<'_>,
         skeleton: og_ecs::Entity,
-    ) -> og_core::Result<Option<f32>> {
-        Ok(controller(ctx, skeleton)?
-            .filter(|(_, c)| c.foot_lock)
-            .map(|(_, c)| c.step_height))
+    ) -> og_core::Result<og_anim::Feet> {
+        Ok(match controller(ctx, skeleton)? {
+            None => og_anim::Feet::Alone,
+            Some((_, c)) if c.foot_lock => og_anim::Feet::Held(c.step_height),
+            Some(_) => og_anim::Feet::Clips,
+        })
     }
 
     fn tell_prints(
