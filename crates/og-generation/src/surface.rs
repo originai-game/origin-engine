@@ -1,6 +1,7 @@
 //! Differentiate unquantized relief across the wrap of a tile or beyond a cut's edges.
 mod drawn;
 mod solid;
+mod stony;
 use og_api::wire::{self, SurfaceDesc, SurfaceMaps, SurfacePattern};
 use og_core::color::{linear_to_srgb8, srgb8_to_linear};
 use og_core::form::Form;
@@ -242,6 +243,14 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
                 ],
                 0.93 - 0.33 * packed + 0.05 * loose,
             );
+        }
+        SurfacePattern::Stony => {
+            let crowd = noise(140, u, v, 3, 3) + 0.5 * noise(141, u, v, 7, 7);
+            let soil = [noise(142, u, v, 19, 19), {
+                let n = (k.most / 4).max(64);
+                noise(143, x, y, n, n) + 0.6 * noise(144, y, x, 2 * n - 3, 2 * n - 3)
+            }];
+            return stony::sample(seed, [u, v], k.size, crowd, soil, age);
         }
         SurfacePattern::Metal => {
             let brush = noise(75, u, v, 3, 179);
