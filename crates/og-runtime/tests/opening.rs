@@ -57,6 +57,18 @@ impl RenderBackend for Drawn {
     }
 }
 
+/// Draws the frames of a screen with the clock held, until it lifts. The queue
+/// of pipelines is the process's, so it may first wait for another test's.
+fn lift(engine: u32) {
+    let asked = std::time::Instant::now();
+    while !og_present_opening(engine).whole {
+        assert_eq!(og_engine_frame(engine, 0.0).tick, Some(1.0));
+        let left = og_present_opening(engine);
+        assert!(asked.elapsed().as_secs() < 300, "never lifted: {left:?}");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn the_loading_screen_waits_for_the_opening_and_for_nothing_else() {
     let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -202,12 +214,7 @@ fn the_opening_has_its_streamed_ground_after_one_tick() {
         assert_eq!(ask(0), (9, 0), "delay {delay}, budget {budget}");
         assert!(og_engine_advance(engine, 1).ok);
         if screen {
-            let mut frames = 0;
-            while !og_present_opening(engine).whole {
-                assert_eq!(og_engine_frame(engine, 0.0).tick, Some(1.0));
-                frames += 1;
-                assert!(frames < 4000, "the screen never lifted");
-            }
+            lift(engine);
         }
         // A script's ticks wait for what is due; the display's take a late
         // tile at a later tick, which is the machine's load and no fault.
@@ -268,13 +275,7 @@ fn the_opening_has_the_cells_the_first_tick_left_wanted() {
         assert_eq!(here(), [early; 3]);
         spawn(0.0, "og.StreamAnchor", json!({}));
         if screen {
-            for _ in 0..100 {
-                if og_present_opening(engine).whole {
-                    break;
-                }
-                assert_eq!(og_engine_frame(engine, 0.0).tick, Some(1.0));
-            }
-            assert!(og_present_opening(engine).whole);
+            lift(engine);
             assert_eq!(here(), [true; 3], "early {early}");
         }
         let hashes = [1, 1, 5].map(|n| {
