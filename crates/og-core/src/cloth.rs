@@ -166,7 +166,8 @@ impl Sheet {
         };
         // Each triangle's way along the warp, in its plane.
         let along = |ids: [u32; 3], normal: Vec3| {
-            let own: Vec3 = (ids.iter().filter_map(|&i| warp.get(i as usize))).sum();
+            let own = (ids.iter().filter_map(|&i| warp.get(i as usize)))
+                .fold(Vec3::ZERO, |sum, w| sum + *w * 1f32.copysign(sum.dot(*w)));
             [own, Vec3::Y, Vec3::X, Vec3::Z]
                 .into_iter()
                 .map(|w| w.reject_from_normalized(normal))
@@ -289,4 +290,21 @@ pub fn tethers(reach: &[f32], edges: &[(u32, u32, f32)]) -> Vec<Option<(u32, f32
         open = next.into_iter().collect();
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A thread has no front end: points that name it from either end are of
+    /// one weave, and do not cancel to the way cloth is cut by default.
+    #[test]
+    fn a_warp_named_from_either_end_is_the_same_warp() {
+        let rest = [Vec3::ZERO, Vec3::X, Vec3::Y];
+        let of = |warp: [Vec3; 3]| Sheet::new(&rest, &[[0, 1, 2]], &warp, &[]).strains;
+        let same = of([Vec3::X; 3]);
+        assert_eq!(same, of([Vec3::X, Vec3::NEG_X, Vec3::ZERO]));
+        assert_eq!(same, of([Vec3::X, Vec3::NEG_X, Vec3::NEG_X]));
+        assert_ne!(same, of([Vec3::Y; 3]));
+    }
 }

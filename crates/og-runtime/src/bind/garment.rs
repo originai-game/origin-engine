@@ -290,7 +290,10 @@ fn warp(scene: &RenderScene, info: &crate::present::fx::ModelInfo, w: &Weld) -> 
                 let along = (e * t.x - f * s.x) / det;
                 let way = along.normalize_or_zero() * e.cross(f).length();
                 for k in [a.0, b.0, c.0] {
-                    out[k] += way;
+                    // A thread runs both ways: across a seam it may be
+                    // unrolled the other way up.
+                    let same = 1f32.copysign(out[k].dot(way));
+                    out[k] += way * same;
                 }
             }
         }
