@@ -33,10 +33,10 @@
 //!
 //! What the volume holds per texel is the same march at the column's
 //! direction and the slice's distance; it is filled every frame (the camera
-//! and the sun move it), at about a thousandth of the frame's pixels. It
-//! alone knows of roofs: with the eye under one, the air round it takes as
-//! much light as the irradiance field sees of the sky there. A surface that
-//! marches its own air takes it as in the open.
+//! and the sun move it), at about a thousandth of the frame's pixels. With
+//! the eye under a roof the air round it takes as much light as the
+//! irradiance field sees of the sky there (roof.rs), in the volume and in a
+//! surface's own march alike.
 //!
 //! The sun lights the air as the clouds over it let it through (their
 //! shadow, frame.wgsl `cloud_shadow`, at each sample of the march), so the
@@ -93,6 +93,8 @@ pub(crate) fn source() -> String {
 
 /// The volume, its passes and their bindings.
 pub(crate) struct Aerial {
+    /// What a roof hides of the sky from each view's eye.
+    pub(crate) roof: super::roof::Roof,
     /// The fill's group 0 (the frame uniform, the irradiance field and the
     /// clouds' shadow, as the compute stage sees them) and group 1 (the
     /// volume it writes).
@@ -129,7 +131,7 @@ struct Volume {
 }
 
 impl Aerial {
-    pub(crate) fn new(device: &wgpu::Device) -> Aerial {
+    pub(crate) fn new(device: &wgpu::Device, frame_layout: &wgpu::BindGroupLayout) -> Aerial {
         let compute = wgpu::ShaderStages::COMPUTE;
         let fill_frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aerial fill frame"),
@@ -218,6 +220,7 @@ impl Aerial {
             ..Default::default()
         });
         Aerial {
+            roof: super::roof::Roof::new(device, frame_layout),
             fill_frame_layout,
             fill_layout,
             apply_layout,

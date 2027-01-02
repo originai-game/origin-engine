@@ -110,6 +110,12 @@ impl Renderer {
             for face in 0..6 * probe_frame.due.len() as u64 {
                 (self.post.exposure.pre).encode_weight(encoder, buffer, face * stride + row);
             }
+            if let Some(roof) = self.air_roof(scene) {
+                for (d, groups) in face_groups.as_chunks::<6>().0.iter().enumerate() {
+                    let faces = (0..6).map(|face| (buffer, (6 * d as u64 + face) * stride));
+                    roof.encode(encoder, &groups[0], faces);
+                }
+            }
         }
         for (d, &(slot, _)) in probe_frame.due.iter().enumerate() {
             let s = &self.probes.slots[slot];

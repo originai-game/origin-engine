@@ -475,6 +475,7 @@ impl Renderer {
                     )
                     .ahead(),
             !air || self.aerial.fill_pipeline(&self.device).ahead(),
+            !crate::aerial::wanted(scene) || self.aerial.roof.pipeline.ahead(),
             !quality.bloom || post.bloom.is_none() || self.post.bloom_spd.ahead(),
             !auto || self.post.exposure_hist.ahead(),
             !quality.contact_shadows || !self.reach.world || self.post.contact.ahead(),

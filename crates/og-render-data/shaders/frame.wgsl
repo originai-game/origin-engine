@@ -147,7 +147,7 @@ struct Frame {
   // z the samples the sky's shafts take (aerial.wgsl `air_shafts`; 0: none).
   aerial: vec4<f32>,
   // The main camera's froxel light grid (froxel_light.rs, froxel_light.wgsl): x its reach in view depth (0: none this
-  // frame), y unused, z 1/width, w 1/height.
+  // frame), z 1/width, w 1/height. y, every view's: how much of the sky a roof hides from its eye (roof.rs).
   vol_light: vec4<f32>,
   // The exposure the frame's HDR target is written in (post/pre_exposure.rs; `exposed` below): x what a radiance is
   // multiplied by where it is written there, y its inverse, z the inverse of the frame before's, w `unmetered`'s. All 1 in

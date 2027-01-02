@@ -911,7 +911,7 @@ impl Renderer {
 
         let lost = LostFlag::watch(&device);
         let ssr = ssr::SsrRenderer::new(&device, caps.contains(Caps::RG32_STORAGE));
-        let aerial = aerial::Aerial::new(&device);
+        let aerial = aerial::Aerial::new(&device, &frame_layout);
         let shadows = Shadows::new(
             (&device, &queue),
             shadow_atlas,

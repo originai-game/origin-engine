@@ -111,6 +111,9 @@ impl Renderer {
         let frame_row = std::mem::offset_of!(crate::frame::FrameUniform, exposure) as u64;
         let fx_row = std::mem::offset_of!(post::FxPostUniform, exposure) as u64;
         let prepare_exposure = |encoder: &mut Encoder| {
+            if let Some(roof) = self.air_roof(ctx.scene) {
+                roof.encode(encoder, frame_bind_group, [(&self.lights.frame_buffer, 0)]);
+            }
             if matches!(
                 ctx.scene.frame.camera.exposure,
                 crate::Exposure::Auto { .. }

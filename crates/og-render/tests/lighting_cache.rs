@@ -1485,8 +1485,9 @@ fn rooms_are_captured_a_face_a_frame_in_play() {
 }
 
 /// The brightest an eye sees in a hollow of `size` round `middle`, sealed in
-/// 60 m of rock under `sky`, at an exposure of `ev`; of 255.
-fn in_the_rock(middle: Vec3, size: Vec3, sky: Background, ev: f32) -> u8 {
+/// 60 m of rock under `sky`, at an exposure of `ev`, through a pane as clear as
+/// air; of 255. And the brightest a reflection probe there holds.
+fn in_the_rock(middle: Vec3, size: Vec3, sky: Background, ev: f32) -> (u8, f32) {
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: 64,
         height: 64,
@@ -1526,6 +1527,17 @@ fn in_the_rock(middle: Vec3, size: Vec3, sky: Background, ev: f32) -> u8 {
             scene.add_instance(wall, rock, Mat4::from_translation(at));
         }
     }
+    let pane = scene.add_mesh(shapes::cuboid(Vec3::new(0.01, size.y, size.z)));
+    let clear = scene.add_material(Material {
+        base_color: [0.0, 0.0, 0.0, 0.01],
+        alpha_mode: og_render::AlphaMode::Blend,
+        ..Default::default()
+    });
+    let before = middle + Vec3::X * (0.2 * size.x);
+    scene.add_instance(pane, clear, Mat4::from_translation(before));
+    let mut room = ReflectionProbe::new(1, middle, size);
+    room.resolution = 32;
+    scene.lighting.reflection_probes.push(room);
     for _ in 0..160 {
         scene.frame.tick += 1;
         renderer
@@ -1534,7 +1546,13 @@ fn in_the_rock(middle: Vec3, size: Vec3, sky: Background, ev: f32) -> u8 {
     }
     let image = renderer.read_offscreen().expect("frame");
     let pixels = image.pixels.as_chunks::<4>().0;
-    pixels.iter().map(|p| p[1].max(p[2])).max().unwrap()
+    let seen = pixels.iter().map(|p| p[1].max(p[2])).max().unwrap();
+    let (_, levels) = (renderer.read_reflection_probe(1))
+        .expect("a capture")
+        .expect("read back");
+    let reflected = levels[0].iter().copied().fold(0.0, f32::max);
+    println!("in the rock: {seen} of 255, {reflected} reflected");
+    (seen, reflected)
 }
 
 /// The floor and the wall of a hall that lie between one and two cells inside
@@ -1545,7 +1563,7 @@ fn in_the_rock(middle: Vec3, size: Vec3, sky: Background, ev: f32) -> u8 {
 fn a_hall_as_deep_as_the_probes_is_dark() {
     // The coarsest probes, 8 m apart, stand from 40 m under the eye to 16 m over it.
     let sky = Background::Color(Vec3::splat(16.0));
-    let seen = in_the_rock(Vec3::ZERO, Vec3::new(30.0, 56.0, 30.0), sky, 0.0);
+    let (seen, _) = in_the_rock(Vec3::ZERO, Vec3::new(30.0, 56.0, 30.0), sky, 0.0);
     assert!(seen < 8, "{seen} of 255");
 }
 
@@ -1682,13 +1700,15 @@ fn a_ledge_under_a_thin_roof_takes_none_of_the_day() {
 }
 
 /// The air in a cave is lit by what comes in: none, in one that is sealed,
-/// however bright the day over it.
+/// however bright the day over it. Not before its rock, nor before a pane, nor
+/// in its reflections.
 #[test]
 #[ignore = "requires GPU"]
 fn the_air_in_a_cave_takes_none_of_the_sky() {
     let hall = Vec3::new(80.0, 9.0, 40.0);
-    let seen = in_the_rock(Vec3::Y * 1.3, hall, Background::Procedural, 5.0);
+    let (seen, reflected) = in_the_rock(Vec3::Y * 1.3, hall, Background::Procedural, 9.0);
     assert!(seen < 8, "{seen} of 255");
+    assert!(reflected < 0.0001, "{reflected} reflected");
 }
 
 /// Two houses stand 0.3 m apart, less than the probes: every one near is in a

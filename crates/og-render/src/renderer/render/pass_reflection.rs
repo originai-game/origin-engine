@@ -254,6 +254,10 @@ impl Renderer {
             (target, None)
         };
         let depth = self.graph.view(GraphTarget::ReflectionDepth(k as u8));
+        if let Some(roof) = self.air_roof(scene) {
+            let buffer = &self.reflections.reflection_buffer[k];
+            roof.encode(encoder, &reflection_frame_group[k], [(buffer, 0)]);
+        }
         let frustum = Frustum::from_view_proj(reflections[k].3);
         let cut = k >= cut_from;
         let count = if cut {

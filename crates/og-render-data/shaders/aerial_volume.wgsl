@@ -2,7 +2,7 @@
 // air (aerial.wgsl `air_along`) from the eye to each texel's distance along its column's ray; `fs_aerial` blends it,
 // and the fog in front of it, over the opaque surfaces and the water at the view depth. Texel (x, y, k) holds the ray through the
 // column's middle out to AIR_RANGE ((k + 1) / slices)²: rgb the air's light, a what it lets through. The
-// air round an eye under a roof is as dark as the sky is hidden there (`air_open`).
+// air round an eye under a roof is as dark as the sky is hidden there (`air_under_roof`).
 
 // The most samples a texel's march takes (at the volume's far end).
 const AIR_VOLUME_STEPS: f32 = 24.0;
@@ -22,9 +22,9 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
   let f = f32(id.z + 1u) / f32(size.z);
   let t = AIR_RANGE * f * f;
   let d = air_ray(uv);
-  var a = air_along(d, t, air_steps(t, AIR_VOLUME_STEPS));
   // The first slice tells no nearer air apart.
-  a = vec4<f32>(a.rgb - air_roofed(d, min(t, max(AIR_ROUND, AIR_RANGE / f32(size.z * size.z)))), a.a);
+  let near = max(AIR_ROUND, AIR_RANGE / f32(size.z * size.z));
+  let a = air_under_roof(air_along(d, t, air_steps(t, AIR_VOLUME_STEPS)), d, t, near);
   textureStore(air_out, id, finite_half(vec4<f32>(exposed(max(a.rgb, vec3<f32>(0.0))), clamp(a.a, 0.0, 1.0))));
 }
 

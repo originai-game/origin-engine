@@ -10,6 +10,7 @@ pub(crate) mod atmosphere;
 pub(crate) mod aurora;
 pub(crate) mod clouds;
 pub(crate) mod froxel_light;
+pub(crate) mod roof;
 pub(crate) mod sky;
 pub(crate) mod sky_capture;
 pub(crate) mod sky_clear;
@@ -26,5 +27,6 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("sky ground", crate::sky_ground_source());
     add("sky view lut", sky_lut::source());
     add("aerial volume", aerial::source());
+    add("air under a roof", roof::source());
     add("ground open", crate::ground_heights::open_source());
 }

@@ -166,7 +166,9 @@ pub(crate) struct FrameUniform {
     pub aerial: [f32; 4],
     /// The main camera's froxel light grid (`froxel_light.rs`,
     /// froxel_light.wgsl): x its reach in view depth (0: none this frame),
-    /// y unused, z 1/width, w 1/height.
+    /// z 1/width, w 1/height. y, every view's own: how much of the sky a roof
+    /// hides from its eye, 0 as the renderer writes it, the GPU's where the
+    /// view has the sky's air (`media/roof.rs`).
     pub vol_light: [f32; 4],
     /// The exposure the view's HDR target is written in (frame.wgsl
     /// `exposed`): x the scale, y its inverse, z the inverse of the frame

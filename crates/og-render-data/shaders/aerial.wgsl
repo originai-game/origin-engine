@@ -163,19 +163,14 @@ fn air_shafts(d: vec3<f32>, pixel: vec2<f32>, mean: f32) -> vec3<f32> {
 // The air round the eye that a roof over it shades (m): a building or a cave is less, and past it a view has left either.
 const AIR_ROUND: f32 = 128.0;
 
-// How open the sky stands over the eye, by the irradiance field; 1 where it does not reach.
-fn air_open() -> f32 {
-  if (!OG_GI) { return 1.0; }
-  if (probe_data.v[GI_HEADER_AT].x < 0.5) { return 1.0; }
-  let s = gi_gather(frame.view_pos.xyz, vec3<f32>(0.0), vec3<f32>(0.0), 0.0, true);
-  return mix(1.0, gi_open_sky(s), s.w);
-}
-
-// The light the first `near` metres along unit `d` lack for the roof over the eye.
-fn air_roofed(d: vec3<f32>, near: f32) -> vec3<f32> {
-  let hidden = 1.0 - air_open();
-  if (hidden <= 0.0) { return vec3<f32>(0.0); }
-  return hidden * air_along(d, near, 2u).rgb;
+// `air`, the air along unit `d` for `t` metres, where a roof over the eye hides part of the sky from it
+// (`frame.vol_light.y`, air_roof.wgsl): its first `near` metres lack that share of their light.
+fn air_under_roof(air: vec4<f32>, d: vec3<f32>, t: f32, near: f32) -> vec4<f32> {
+  let hidden = frame.vol_light.y;
+  if (hidden <= 0.0) { return air; }
+  var near_light = air.rgb;
+  if (t > near) { near_light = air_along(d, near, 2u).rgb; }
+  return vec4<f32>(max(air.rgb - hidden * near_light, vec3<f32>(0.0)), air.a);
 }
 
 // The air between the eye and the point `p` (frame coordinates), marched here: (light, share let through), as dark
@@ -185,8 +180,8 @@ fn air_to(p: vec3<f32>) -> vec4<f32> {
   let to = p - frame.view_pos.xyz;
   let t = length(to);
   if (t < 1e-3) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let air = air_along(to / t, t, air_steps(t, frame.aerial.y));
-  return vec4<f32>(max(air.rgb - air_roofed(to / t, min(t, AIR_ROUND)), vec3<f32>(0.0)), air.a);
+  let d = to / t;
+  return air_under_roof(air_along(d, t, air_steps(t, frame.aerial.y)), d, t, AIR_ROUND);
 }
 
 // The physical sky's radiance along unit `d` as the sky pass draws it (sky.wgsl `sky_physical_look`) without the sun's

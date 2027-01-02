@@ -59,3 +59,12 @@ impl Pass for AerialPass {
         st.encode_fill(cx.encoder);
     }
 }
+
+impl Renderer {
+    /// What a roof hides of the sky from a view's eye, for a frame whose views
+    /// have the air and a field that tells it.
+    pub(super) fn air_roof(&self, scene: &RenderScene) -> Option<&crate::media::roof::Roof> {
+        (crate::aerial::wanted(scene) && self.lights.field.has_probes())
+            .then_some(&self.aerial.roof)
+    }
+}

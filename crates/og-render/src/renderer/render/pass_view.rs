@@ -95,6 +95,9 @@ impl Renderer {
         let slot = self.views.slots[p.index]
             .as_ref()
             .expect("made for the plan");
+        if let Some(roof) = self.air_roof(scene) {
+            roof.encode(encoder, &view_groups[i].0, [(&slot.frame_buffer, 0)]);
+        }
         let load_depth = if let Some(pre) = &slot.prepass {
             let share = post::shares_prepass_depth(!terrain_draws.is_empty(), self.samples);
             stats.draw_calls += ctx.depth_prepass(
