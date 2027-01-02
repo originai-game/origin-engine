@@ -7,7 +7,7 @@
 // To change a rule, copy this file into the game and list the copies in
 // GameDesc.systems instead of og.systems.reaction.
 
-import type { ClipInfo, Entity, Quaternion, RagdollRigDesc, Reacting, Reaction, Vector3, World } from "@origingame/engine";
+import type { ClipInfo, Entity, Quaternion, Ragdoll, RagdollRigDesc, Reacting, Reaction, Vector3, World } from "@origingame/engine";
 import { og } from "../index.ts";
 import { atan2, math, quat, vec3 } from "../math.ts";
 import { defineSystem, BUILTINS, type SystemToken, type Token } from "../runtime.ts";
@@ -136,19 +136,31 @@ function wayOf(world: World, e: Entity, hit: { source: Entity; point: Vector3; k
   return vec3.applyQuaternion({ x: 0, y: 0, z: -1 }, must(world.get(e, og.Transform)).quaternion);
 }
 
-/** Keeps a push for the next tick, on the bone nearest to where it struck. */
-function strike(world: World, e: Entity, g: Reacting, p: Person, among: readonly number[], push: Vector3, point: Vector3): void {
+/** Keeps a push for the next tick, when the bones are simulated: on `bone`, or on the one nearest to where it struck. */
+function strike(world: World, e: Entity, push: Vector3, point: Vector3, bone = -1): void {
+  must(world.set(e, og.Reacting, { blow: vec3.add(must(world.get(e, og.Reacting)).blow, push), bone, point }));
+}
+
+/** Pushes what was struck a tick ago. A bone that is not simulated any more takes no push. */
+function pushed(world: World, e: Entity, g: Reacting, p: Person, among: readonly number[]): void {
   const pose = must(og.physics.ragdollPose(world, g.body));
-  let bone = p.chest, least = Infinity;
-  for (const i of among) {
+  let bone = g.bone, least = Infinity;
+  if (bone < 0) for (const i of among) {
     const b = pose[i];
     if (!b) continue;
-    const middle = vec3.add(b.position, vec3.applyQuaternion(p.middles[i]!, b.quaternion)), far = vec3.length(vec3.sub(middle, point));
+    const far = vec3.length(vec3.sub(vec3.add(b.position, vec3.applyQuaternion(p.middles[i]!, b.quaternion)), g.point));
     if (far < least) [bone, least] = [i, far];
   }
+  const at = pose[bone];
   // What struck beside the body still pushes the body, from its nearest bone.
-  const on = pose[bone]?.position ?? point;
-  must(world.set(e, og.Reacting, { blow: vec3.add(g.blow, push), bone, point: least < 0.35 ? point : on }));
+  if (at) og.physics.applyRagdollImpulse(world, g.body, bone, g.blow, g.bone < 0 && least >= 0.35 ? at.position : g.point);
+  must(world.set(e, og.Reacting, { blow: ZERO, point: ZERO }));
+}
+
+/** Gives a body its bones, where the animation has them: only while they are needed, for they cost more than all else of a person who stands. */
+function bones(world: World, body: Entity, p: Person, how: Partial<Ragdoll>): void {
+  must(world.insert(body, og.Ragdoll, { mass: MASS, damping: AIR, layers: 0, mask: 0, ...how }));
+  must(og.physics.setRagdollRig(world, body, p.rig));
 }
 
 function fall(world: World, e: Entity, r: Reaction, g: Reacting, p: Person, thrown: Vector3, point: Vector3): void {
@@ -161,7 +173,7 @@ function fall(world: World, e: Entity, r: Reaction, g: Reacting, p: Person, thro
   must(world.set(g.body, og.Ragdoll, {
     boneMask: p.all, weight: 1, blendTime: 0.08, motorStiffness: 0, motorDamping: 3, damping: AIR, layers: collider?.layers ?? 1, mask: r.mask || 0xffffffff, impulse: vec3.scale(thrown, MASS * 0.5),
   }));
-  strike(world, e, g, p, [p.chest], vec3.scale(thrown, MASS * 0.35), point);
+  strike(world, e, vec3.scale(thrown, MASS * 0.35), point, p.chest);
   const pose = must(og.physics.ragdollPose(world, g.body));
   must(world.set(e, og.Reacting, { hips: pose[p.hips]?.position ?? must(world.get(e, og.Transform)).position }));
   must(world.set(e, og.Reaction, { state: "down", since: 0, still: 0, knock: false, thrown: ZERO }));
@@ -197,7 +209,9 @@ function lying(world: World, g: Reacting, p: Person, only?: boolean): { front: b
 /** It draws its limbs in to where the clip begins. */
 function rise(world: World, e: Entity, g: Reacting, p: Person): void {
   const { front } = lying(world, g, p);
-  must(world.set(g.body, og.AnimationPlayer, { clip: p.clips[front ? 1 : 0]!.clip, time: 0, speed: 0, loop: false, fade: 0, weight: 1 }));
+  const clip = { clip: p.clips[front ? 1 : 0]!.clip, time: 0, speed: 0, loop: false, fade: 0, weight: 1 };
+  if (world.has(g.body, og.AnimationPlayer)) must(world.set(g.body, og.AnimationPlayer, clip));
+  else must(world.insert(g.body, og.AnimationPlayer, clip));
   must(world.set(g.body, og.Ragdoll, { motorStiffness: PULL, motorDamping: EASE }));
   must(world.set(e, og.Reaction, { state: "rise", since: 0, time: 0, front }));
 }
@@ -211,12 +225,21 @@ function goOver(world: World, e: Entity, g: Reacting, p: Person, r: Reaction): v
   if (world.has(e, og.CharacterController)) must(world.set(e, og.CharacterController, { footLock: false }));
 }
 
-/** The clip it got up by fades out under the walk. */
-function fade(world: World, body: Entity, clips: readonly ClipInfo[] | null, dt: number): void {
-  const player = maybe(world.get(body, og.AnimationPlayer));
-  if (!player || player.speed !== 0 || (clips && !clips.some(c => c.clip === player.clip))) return;
+/** The clip it got up by fades out under the walk; true once it has. */
+function faded(world: World, body: Entity, clips: readonly ClipInfo[], dt: number): boolean {
+  const player = world.has(body, og.AnimationPlayer) ? must(world.get(body, og.AnimationPlayer)) : null;
+  if (!player || player.speed !== 0 || !clips.some(c => c.clip === player.clip)) return true;
   const graph = world.has(body, og.AnimationGraph), weight = graph ? Math.max(0, player.weight - dt / LEAVE) : 0;
   must(world.set(body, og.AnimationPlayer, weight > 0 ? { weight } : { speed: 1, loop: true, weight: graph ? 0 : 1 }));
+  return weight === 0;
+}
+
+/** Whether nothing happens to it: most people, most of the time. */
+function idle(world: World, e: Entity): boolean {
+  const { state, since, knock, thrown, dies } = must(world.get(e, og.Reaction));
+  return state === "none" && since === 0 && !knock && thrown.x === 0 && thrown.y === 0 && thrown.z === 0
+    && world.has(e, og.Reacting) && !(world.has(e, og.Climbing) && (must(world.get(e, og.Climbing)).taken || must(world.get(e, og.Reacting)).climbs))
+    && !(dies && world.has(e, og.Health) && must(world.get(e, og.Health)).dead);
 }
 
 function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: number): void {
@@ -224,23 +247,18 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
   if (!world.has(body, og.Skeleton)) return;
   const p = person(world, body), g = maybe(world.get(e, og.Reacting));
   if (!g) {
-    // Until it falls its bones touch nothing, so that og.climb looks past them for the wall.
-    if (!world.has(body, og.Ragdoll)) must(world.insert(body, og.Ragdoll, { mass: MASS, layers: 0, mask: 0 }));
-    if (!world.has(body, og.AnimationPlayer)) must(world.insert(body, og.AnimationPlayer, { weight: world.has(body, og.AnimationGraph) ? 0 : 1 }));
-    must(og.physics.setRagdollRig(world, body, p.rig));
     must(world.insert(e, og.Reacting, { body }));
     return;
   }
-  const climbs = maybe(world.get(e, og.Climbing))?.taken === true;
+  const climbs = world.has(e, og.Climbing) && must(world.get(e, og.Climbing)).taken;
   if (climbs !== g.climbs) must(world.set(e, og.Reacting, { climbs }));
   const health = maybe(world.get(e, og.Health)), dead = health?.dead === true && r.dies, down = r.state === "down";
-  if (vec3.length(g.blow) > 0) {
-    // The bone is simulated since the last step; one that is not any more takes no push.
-    og.physics.applyRagdollImpulse(world, body, g.bone, g.blow, g.point);
-    must(world.set(e, og.Reacting, { blow: ZERO }));
-  }
+  const limp = world.has(body, og.Ragdoll);
+  if (limp && vec3.length(g.blow) > 0) pushed(world, e, g, p, down ? p.all : p.trunk);
 
-  let worst = 0, thrown = r.thrown, point = vec3.add(must(world.get(e, og.Transform)).position, { x: 0, y: 1.2 * p.k, z: 0 });
+  let worst = 0, thrown = r.thrown, push = ZERO, touched = ZERO;
+  // A fall that waited for its bones starts from where the blow was.
+  let point = r.knock && vec3.length(g.point) > 0 ? g.point : vec3.add(must(world.get(e, og.Transform)).position, { x: 0, y: 1.2 * p.k, z: 0 });
   for (const hit of hits) {
     const share = health && health.max > 0 ? hit.amount / health.max : 0, way = wayOf(world, e, hit), at = vec3.length(hit.point) > 0 ? hit.point : point;
     const falls = (r.fall > 0 && share >= r.fall) || dead;
@@ -248,29 +266,37 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
       if (share >= worst) [worst, point] = [share, at];
       thrown = vec3.add(thrown, vec3.scale(vec3.add(way, { x: 0, y: 0.25, z: 0 }), r.throwSpeed));
     } else if (r.push > 0 && r.state !== "rise") {
-      const now = must(world.get(e, og.Reacting));
-      strike(world, e, now, p, down ? p.all : p.trunk, vec3.scale(way, r.push * (share >= r.heavy ? 3 : 1)), at);
-      if (!down) {
-        must(world.set(body, og.Ragdoll, { boneMask: p.trunk, weight: 1, blendTime: GO, motorStiffness: STIFF, motorDamping: DAMP, damping: AIR, layers: 0, mask: 0, impulse: ZERO }));
-        must(world.set(e, og.Reaction, { state: "flinch", since: 0 }));
-      }
+      push = vec3.add(push, vec3.scale(way, r.push * (share >= r.heavy ? 3 : 1)));
+      touched = at;
     }
   }
   if (!down && (r.knock || dead || vec3.length(thrown) > 0)) {
     if (climbs || g.climbs) {
       // It lets go first, and og.climb puts it clear of the wall: a bone that is moved as it starts to fall flies.
       if (climbs) must(world.set(e, og.Climber, { release: true }));
-      must(world.set(e, og.Reaction, { knock: true, thrown }));
+    } else if (limp) return fall(world, e, r, must(world.get(e, og.Reacting)), p, thrown, point);
+    // Its bones follow the animation for a tick, and go on as fast as that had them.
+    if (!limp) bones(world, body, p, { weight: 0 });
+    must(world.set(e, og.Reaction, { knock: true, thrown }));
+    must(world.set(e, og.Reacting, { point }));
+    return;
+  }
+  if (vec3.length(push) > 0) {
+    strike(world, e, push, touched);
+    if (!down) {
+      const gives: Partial<Ragdoll> = { boneMask: p.trunk, weight: 1, blendTime: GO, motorStiffness: STIFF, motorDamping: DAMP, damping: AIR, layers: 0, mask: 0, impulse: ZERO };
+      if (limp) must(world.set(body, og.Ragdoll, gives));
+      else bones(world, body, p, gives);
+      must(world.set(e, og.Reaction, { state: "flinch", since: 0 }));
       return;
     }
-    return fall(world, e, r, must(world.get(e, og.Reacting)), p, thrown, point);
   }
 
   const now = must(world.get(e, og.Reaction)), since = now.since + dt;
   if (now.state === "flinch") {
     const ragdoll = must(world.get(body, og.Ragdoll));
     if (since >= GIVE && ragdoll.weight > 0) must(world.set(body, og.Ragdoll, { weight: 0, blendTime: BACK }));
-    must(world.set(e, og.Reaction, since >= GIVE + dt && ragdoll.weight === 0 && ragdoll.blend === 0 ? { state: "none", since: 0 } : { since }));
+    must(world.set(e, og.Reaction, since >= GIVE + dt && ragdoll.weight === 0 && ragdoll.blend === 0 ? { state: "none" } : { since }));
   } else if (now.state === "down") {
     const pose = must(og.physics.ragdollPose(world, body)), hips = pose[p.hips]!.position, was = must(world.get(e, og.Transform)).position;
     keep(world, e, { x: hips.x, y: under(world, e, r, hips) ?? hips.y - 0.1, z: hips.z }, tick);
@@ -296,19 +322,26 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
     must(world.set(e, og.Reaction, { time, since }));
     if (time >= clip.stands) {
       giveBack(world, e, must(world.get(e, og.Reacting)));
-      must(world.set(e, og.Reaction, { state: "none", since: 0 }));
+      must(world.set(e, og.Reaction, { state: "none" }));
     }
-  } else fade(world, body, p.clips, dt);
+  } else if (now.since > 0) {
+    // What it had of the system goes before it is idle.
+    if (limp) must(world.remove(body, og.Ragdoll));
+    if (faded(world, body, p.clips, dt)) must(world.set(e, og.Reaction, { since: 0 }));
+  }
 }
 
 /** The og.Reaction is gone: the body is the game's again. */
 function leave(world: World, e: Entity): void {
   const g = must(world.get(e, og.Reacting));
   giveBack(world, e, g);
+  const ragdoll = maybe(world.get(g.body, og.Ragdoll));
   // Its bones let go of the ground first: they would push the body that stands up among them.
-  if (world.has(g.body, og.Ragdoll)) must(world.set(g.body, og.Ragdoll, { weight: 0, blendTime: BACK, motorStiffness: 0, damping: SET, layers: 0, mask: 0 }));
+  if (ragdoll && ragdoll.weight > 0) must(world.set(g.body, og.Ragdoll, { weight: 0, blendTime: BACK, motorStiffness: 0, damping: SET, layers: 0, mask: 0 }));
   const player = maybe(world.get(g.body, og.AnimationPlayer));
   if (player?.speed === 0) must(world.set(g.body, og.AnimationPlayer, { speed: 1, loop: true, weight: world.has(g.body, og.AnimationGraph) ? 0 : 1 }));
+  if (ragdoll && (ragdoll.weight > 0 || ragdoll.blend > 0)) return;
+  if (ragdoll) must(world.remove(g.body, og.Ragdoll));
   must(world.remove(e, og.Reacting));
 }
 
@@ -324,7 +357,10 @@ export const reactionStep = defineSystem(
   (_q: unknown, time: { tick: number; scaledDt: number }, world: World) => {
     if (!(time.scaledDt > 0)) return;
     const hits = (world.events(og.Damaged) as unknown as readonly Hit[]).filter(h => !h.overTime);
-    for (const e of must(og.play.entitiesWith(world, "og.Reaction"))) step(world, e, hits.filter(h => h.target === e), time.scaledDt, time.tick);
+    for (const e of must(og.play.entitiesWith(world, "og.Reaction"))) {
+      const own = hits.filter(h => h.target === e);
+      if (own.length > 0 || !idle(world, e)) step(world, e, own, time.scaledDt, time.tick);
+    }
     for (const e of must(og.play.entitiesWith(world, "og.Reacting"))) if (!world.has(e, og.Reaction)) leave(world, e);
   },
 );

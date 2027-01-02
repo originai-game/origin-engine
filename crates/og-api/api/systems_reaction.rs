@@ -174,21 +174,21 @@ pub struct Reaction {
 /// Written by og.systems.reaction beside an og.Reaction: a blow on its way into the body, and what a fall has taken from the body until it stands again. Removing the og.Reaction half way gives it back.
 #[og::component]
 pub struct Reacting {
-    /// The entity whose og.Skeleton it moves, and which it gives an og.Ragdoll.
+    /// The entity whose og.Skeleton it moves, and which has an og.Ragdoll from a blow until it has passed.
     #[og::weak]
     #[og::readonly]
     pub body: Entity,
     /// What the next tick pushes `bone` with: a bone takes a push once it is simulated.
     #[og::readonly]
     pub blow: Vector3,
-    /// Where the blow struck.
+    /// Where the blow struck; zero once it is dealt with.
     #[og::unit(m)]
     #[og::worldspace(world)]
     #[og::readonly]
     pub point: Vector3,
-    /// The ragdoll bone it struck.
+    /// The ragdoll bone it pushes; -1 is the one nearest to `point`.
     #[og::readonly]
-    pub bone: u32,
+    pub bone: i32,
     /// Where the fallen hips were a tick ago.
     #[og::unit(m)]
     #[og::worldspace(world)]

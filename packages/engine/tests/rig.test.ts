@@ -406,7 +406,9 @@ test("og.systems.reaction flinches, falls and gets up by how hard it is struck, 
             path.push(at.x, at.y, at.z);
           });
         }
-        expect(people.map(p => p.states)).toEqual([["flinch", "none"], ["down", "rise", "none"], ["down", "rise", "none"], ["down"], ["down"]]);
+        expect(people.map(p => p.states)).toEqual([["flinch", "none"], ["none", "down", "rise", "none"], ["none", "down", "rise", "none"], ["none", "down"], ["none", "down"]]);
+        // Thirty people who only stand there would else cost four milliseconds a tick.
+        expect(people.map(p => w.has(p.actor, og.Ragdoll)), "only who lies dead keeps its bones").toEqual([false, false, false, true, false]);
         for (const p of people) expect(p.moved, "the head gives way to the blow, far enough to be seen").toBeGreaterThan(0.04);
         expect(people[0]!.low, "who flinches stands").toBeGreaterThan(stood[0]!.y - 0.15);
         for (const p of people.slice(1)) expect(p.low, "who falls lies").toBeLessThan(0.4);
