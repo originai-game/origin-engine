@@ -4,24 +4,40 @@
 //!
 //! **Rest.** A joint's `OFFSET` with no rotation. Most files put the root at
 //! 0, so only the frames say how high it is: a skeleton whose lowest joint is
-//! further than a tenth of its height from the ground is stood on it.
+//! further than a tenth of its height from the ground is stood on it, and one
+//! as far to the side is brought back over the origin.
+//!
+//! In many files (MotionBuilder's, and those of bones along X or Y) the joints
+//! unturned are no person standing but a line of bones, or one with its arms
+//! straight up, and the rest pose is nowhere. Where the names tell the body,
+//! the rest is then the frame it stands straightest in, one with its arms out
+//! to the sides before any other, turned to face +Z, and the clip's turns are
+//! as they were. Where they do not, or it never
+//! stands straight, a note says that the rest is wrong.
+//!
 //! An `End Site` is a node `<joint>_end`, the tip of its bone.
 //!
 //! **Channels** turn a joint in the order they are listed, each about the
 //! axis the ones before it left. A joint's position channels take the place
 //! of its `OFFSET`, as Blender and MotionBuilder write them.
 //!
-//! **Axes.** +Y is up by convention, but Blender writes +Z: a skeleton more
-//! than twice as long along Z as along Y is taken for that and turned.
+//! **Axes.** +Y is up by convention, but Blender writes +Z: the axis the head
+//! is over the feet along, or for a body the names do not tell the one the
+//! skeleton is more than twice as long along, is taken for up.
 //!
 //! **Unit.** The file names none. Of metres, centimetres, millimetres and the
 //! unit of the Carnegie Mellon captures, it is the one that leaves the
 //! skeleton nearest a person's height; the import's `unit` says it outright.
+//!
+//! The same bytes on every host: the trigonometry is `og_core::math::double`.
 
 use super::foreign::Converted;
 use super::vox::Bin;
 use glam::{DMat3, DQuat, DVec3};
+use og_anim::{HumanoidMap, SkeletonAsset, SkeletonNode, Trs};
+use og_core::math::double;
 use serde_json::json;
+use std::cmp::Reverse;
 
 /// What a file's numbers may count: the name the report uses, and metres.
 const UNITS: [(&str, f64); 4] = [
@@ -183,43 +199,231 @@ fn parse(text: &str) -> Result<File, String> {
     })
 }
 
+/// Every joint's turn and place within its parent at a frame.
+type Pose = Vec<(DQuat, DVec3)>;
+
+impl File {
+    /// The joints at each frame, in the file's own unit and axes.
+    fn poses(&self) -> Vec<Pose> {
+        let mut last = vec![DQuat::IDENTITY; self.joints.len()];
+        (self.frames.iter())
+            .map(|frame| {
+                let mut values = frame.iter();
+                (self.joints.iter().zip(&mut last))
+                    .map(|(joint, last)| {
+                        let (mut q, mut at) = (DQuat::IDENTITY, joint.offset);
+                        for (channel, &v) in joint.channels.iter().zip(&mut values) {
+                            match *channel {
+                                Channel::Position(axis) => at[axis] = v,
+                                Channel::Rotation(axis) => {
+                                    let (sin, cos) = double::sin_cos(double::to_radians(v) * 0.5);
+                                    let mut turn = [0.0, 0.0, 0.0, cos];
+                                    turn[axis] = sin;
+                                    q *= DQuat::from_array(turn);
+                                }
+                            }
+                        }
+                        // Neighbouring keys on one hemisphere interpolate the short way.
+                        *last = if q.dot(*last) < 0.0 { -q } else { q }.normalize();
+                        (*last, at)
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Each joint's turn and place in the file's space.
+    fn placed(&self, pose: &Pose) -> Pose {
+        let mut out: Pose = Vec::with_capacity(pose.len());
+        for (joint, &(q, at)) in self.joints.iter().zip(pose) {
+            out.push(match joint.parent {
+                Some(p) => (out[p].0 * q, out[p].1 + out[p].0 * at),
+                None => (q, at),
+            });
+        }
+        out
+    }
+
+    /// The joints a body's names tell, by human bone.
+    fn body(&self) -> Option<impl Fn(&str) -> Option<usize> + use<>> {
+        let nodes = self.joints.iter().map(|j| SkeletonNode {
+            name: j.name.clone(),
+            parent: j.parent.map_or(og_anim::NONE, |p| p as u32),
+            rest: Trs::IDENTITY,
+            mesh: og_anim::NONE,
+        });
+        let map = HumanoidMap::detect(&SkeletonAsset {
+            nodes: nodes.collect(),
+            ..Default::default()
+        });
+        map.is_person()
+            .then_some(move |bone: &str| map.node(bone).map(|n| n as usize))
+    }
+}
+
+/// How straight a body stands, 1 upright on straight legs with straight arms
+/// not held up: the cosine of whatever is furthest from it.
+fn upright(pose: &Pose, up: DVec3, bone: &dyn Fn(&str) -> Option<usize>) -> f64 {
+    let way = |from: &str, to: &str| {
+        let (from, to) = (bone(from)?, bone(to)?);
+        (pose[to].1 - pose[from].1).try_normalize()
+    };
+    let mut least = f64::MAX;
+    let mut hold = |cos: Option<f64>| least = least.min(cos.unwrap_or(1.0));
+    hold(
+        way("hips", "neck")
+            .or(way("hips", "head"))
+            .map(|v| v.dot(up)),
+    );
+    for [hip, knee, foot, shoulder, elbow, hand] in [
+        [
+            "leftUpperLeg",
+            "leftLowerLeg",
+            "leftFoot",
+            "leftUpperArm",
+            "leftLowerArm",
+            "leftHand",
+        ],
+        [
+            "rightUpperLeg",
+            "rightLowerLeg",
+            "rightFoot",
+            "rightUpperArm",
+            "rightLowerArm",
+            "rightHand",
+        ],
+    ] {
+        hold(way(hip, knee).map(|v| -v.dot(up)));
+        hold(way(knee, foot).map(|v| -v.dot(up)));
+        let arm = way(shoulder, elbow).zip(way(elbow, hand));
+        // Bones along +Y unturned hold the arms straight up, where nothing
+        // tells which way a shoulder is rolled.
+        hold(arm.map(|(upper, lower)| upper.dot(lower).min(1.5 - upper.dot(up))));
+    }
+    least
+}
+
+/// Whether both arms are held at least 30° out to their sides, as in a T-pose
+/// or an A-pose: one put into a take to be rested in, which hanging arms,
+/// however straight, are not told from a walk by.
+fn arms_out(pose: &Pose, bone: &dyn Fn(&str) -> Option<usize>) -> bool {
+    let at = |name: &str| bone(name).map(|j| pose[j].1);
+    let out = || {
+        let across = (at("leftUpperLeg")? - at("rightUpperLeg")?).try_normalize()?;
+        let arm = |from, to| (at(to)? - at(from)?).try_normalize();
+        let left = arm("leftUpperArm", "leftLowerArm")?.dot(across);
+        let right = arm("rightUpperArm", "rightLowerArm")?.dot(-across);
+        Some(left.min(right) >= 0.5)
+    };
+    out().unwrap_or(false)
+}
+
+/// An upright pose unturned but for what it is taken for: about 45°, which a
+/// skeleton with its legs astride or its arms bent at rest is still within.
+const STANDING: f64 = 0.7;
+/// What a frame must come to to be the rest of a file without one: 25°.
+const STRAIGHT: f64 = 0.9;
+
 /// A file as a glTF binary. `name` is its clip's, `unit` the metres one of
 /// its units is, inferred when absent.
 pub(super) fn to_glb(bytes: &[u8], name: &str, unit: Option<f64>) -> Result<Converted, String> {
-    let File {
-        joints,
-        step,
-        frames,
-    } = parse(&String::from_utf8_lossy(bytes))?;
-    let mut places: Vec<DVec3> = Vec::with_capacity(joints.len());
-    for j in &joints {
-        places.push(j.parent.map_or(DVec3::ZERO, |p| places[p]) + j.offset);
-    }
-    let low = places
-        .iter()
-        .copied()
-        .reduce(DVec3::min)
-        .unwrap_or_default();
-    let high = places
-        .iter()
-        .copied()
-        .reduce(DVec3::max)
-        .unwrap_or_default();
-    let size = high - low;
-    let z_up = size.z > 2.0 * size.y;
-    let (height, floor) = if z_up {
-        (size.z, low.z)
-    } else {
-        (size.y, low.y)
+    let file = parse(&String::from_utf8_lossy(bytes))?;
+    let poses = file.poses();
+    let unturned: Pose = (file.joints.iter())
+        .map(|j| (DQuat::IDENTITY, j.offset))
+        .collect();
+    let extent = |pose: &Pose, axis: DVec3| {
+        let along = file.placed(pose).into_iter().map(|(_, at)| at.dot(axis));
+        along.fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)))
+    };
+    let size = |axis| {
+        let (low, high) = extent(&unturned, axis);
+        high - low
     };
     let mut notes = Vec::new();
+    let body = file.body();
+    let mut z_up = size(DVec3::Z) > 2.0 * size(DVec3::Y);
+    let mut rest = unturned.clone();
+    if let Some(bone) = &body {
+        let (hips, feet) = (bone("hips"), [bone("leftLowerLeg"), bone("rightLowerLeg")]);
+        let over = poses.iter().fold(DVec3::ZERO, |sum, pose| {
+            let placed = file.placed(pose);
+            let at = |joint: Option<usize>| joint.map_or(DVec3::ZERO, |j| placed[j].1);
+            sum + at(hips) * 2.0 - at(feet[0]) - at(feet[1])
+        });
+        z_up = over.z > over.y;
+        let up = if z_up { DVec3::Z } else { DVec3::Y };
+        if upright(&file.placed(&unturned), up, bone) < STANDING {
+            let (_, cos, Reverse(frame)) = (poses.iter().enumerate())
+                .map(|(i, pose)| {
+                    let pose = file.placed(pose);
+                    let cos = upright(&pose, up, bone);
+                    (cos >= STRAIGHT && arms_out(&pose, bone), cos, Reverse(i))
+                })
+                .max_by(|a, b| {
+                    (a.0.cmp(&b.0))
+                        .then(a.1.total_cmp(&b.1))
+                        .then(a.2.cmp(&b.2))
+                })
+                .expect("a file has a frame");
+            let at = frame as f64 * file.step;
+            if cos >= STRAIGHT {
+                rest.clone_from(&poses[frame]);
+                notes.push(format!(
+                    "BVH: with its joints unturned the skeleton does not stand, so its rest is the frame it stands straightest in, at {at:.2} s; how its limbs are rolled there is not in the file, and is taken for how a person's are at rest"
+                ));
+            } else {
+                notes.push(format!(
+                    "warning: BVH: with its joints unturned the skeleton does not stand, and no frame stands straight enough to rest in (the nearest, at {at:.2} s, is {:.0}° off): on another body the motion is wrong. Add a frame of the actor in a T-pose and export again",
+                    double::to_degrees(double::acos(cos.clamp(-1.0, 1.0)))
+                ));
+            }
+        }
+    } else if 2.0 * size(DVec3::Y).max(size(DVec3::Z)) < size(DVec3::X) {
+        notes.push("warning: BVH: with its joints unturned the skeleton lies along X, and its names do not tell a person's bones, so its rest pose is unknown: on another body the motion is wrong. Export it with the joints unturned in a T-pose".into());
+    }
+    let up = if z_up { DVec3::Z } else { DVec3::Y };
+    let turn = if z_up {
+        notes.push("BVH: +Z is up in the file, as Blender writes it; turned to +Y".into());
+        DQuat::from_mat3(&DMat3::from_cols(DVec3::X, DVec3::NEG_Z, DVec3::Y))
+    } else {
+        DQuat::IDENTITY
+    };
+    let (mut floor, top) = extent(&rest, up);
+    let height = top - floor;
+    let root = (file.joints.iter())
+        .position(|j| j.parent.is_none())
+        .expect("a file has a root");
+    if rest[root].0 != DQuat::IDENTITY
+        && let Some(bone) = &body
+    {
+        // Face +Z over the origin: where the actor stood in the take is no rest.
+        let placed = file.placed(&rest);
+        let at = |name| bone(name).map_or(DVec3::ZERO, |j| placed[j].1);
+        let across = at("leftUpperLeg") - at("rightUpperLeg");
+        let across = (across - up * across.dot(up)).normalize_or(DVec3::X);
+        let face = DQuat::from_mat3(&DMat3::from_cols(DVec3::X, up, DVec3::X.cross(up)))
+            * DQuat::from_mat3(&DMat3::from_cols(across, up, across.cross(up))).inverse();
+        let (q, at) = rest[root];
+        rest[root] = (face * q, up * at.dot(up));
+    }
+    // Some write the root's first frame as its offset, others the capture
+    // volume's origin: no rest is so far from its own.
+    let aside = rest[root].1 - up * rest[root].1.dot(up);
+    if aside.length() > 0.1 * height {
+        rest[root].1 -= aside;
+    }
+    if floor.abs() <= 0.1 * height {
+        floor = 0.0;
+    }
+    rest[root].1 -= up * floor;
     let unit = match unit {
         Some(unit) => unit,
         None => {
             if height <= 0.0 {
                 return Err("BVH: the skeleton has no height to tell its unit by; say what one of its units is in metres: unit: 0.01".into());
             }
-            let off = |u: f64| (height * u / PERSON).ln().abs();
+            let off = |u: f64| (height * u / PERSON).max(PERSON / (height * u));
             let (what, unit) = UNITS
                 .into_iter()
                 .min_by(|a, b| off(a.1).total_cmp(&off(b.1)))
@@ -231,26 +435,18 @@ pub(super) fn to_glb(bytes: &[u8], name: &str, unit: Option<f64>) -> Result<Conv
             unit
         }
     };
-    let turn = if z_up {
-        notes.push("BVH: +Z is up in the file, as Blender writes it; turned to +Y".into());
-        DQuat::from_mat3(&DMat3::from_cols(DVec3::X, DVec3::NEG_Z, DVec3::Y))
-    } else {
-        DQuat::IDENTITY
-    };
     // Turning every joint's own axes alike leaves each one unturned at rest.
-    let place = |v: DVec3| turn * v * unit;
-    let axes = [DVec3::X, DVec3::Y, DVec3::Z].map(|a| turn * a);
+    let place = |v: DVec3| (turn * v * unit).as_vec3();
+    let turned = |q: DQuat| (turn * q * turn.inverse()).normalize().as_quat();
 
     // 0.016667 is a sixtieth of a second.
-    let rate = 1.0 / step;
+    let rate = 1.0 / file.step;
     let rate = if (rate - rate.round()).abs() < 0.01 {
         rate.round()
     } else {
         rate
     };
-    let times: Vec<f32> = (0..frames.len())
-        .map(|i| (i as f64 / rate) as f32)
-        .collect();
+    let times: Vec<f32> = (0..poses.len()).map(|i| (i as f64 / rate) as f32).collect();
     let mut bin = Bin::default();
     let input = bin.add(
         bytemuck::cast_slice(&times),
@@ -258,41 +454,26 @@ pub(super) fn to_glb(bytes: &[u8], name: &str, unit: Option<f64>) -> Result<Conv
         json!({ "componentType": 5126, "count": times.len(), "type": "SCALAR", "min": [0.0], "max": [times.last()] }),
     );
     let (mut nodes, mut channels, mut samplers) = (Vec::new(), Vec::new(), Vec::new());
-    let mut first = 0;
+    let joints = &file.joints;
     for (i, j) in joints.iter().enumerate() {
-        let mut rest = place(j.offset);
-        if j.parent.is_none() && floor.abs() > 0.1 * height {
-            // Stood on the ground.
-            rest.y -= floor * unit;
-        }
         let children: Vec<usize> = (0..joints.len())
             .filter(|&c| joints[c].parent == Some(i))
             .collect();
-        let mut node = json!({ "name": j.name, "translation": rest.as_vec3().to_array() });
+        let mut node = json!({
+            "name": j.name,
+            "translation": place(rest[i].1).to_array(),
+            "rotation": turned(rest[i].0).to_array(),
+        });
         if !children.is_empty() {
             node["children"] = json!(children);
         }
         nodes.push(node);
-        let columns = first..first + j.channels.len();
-        first = columns.end;
-        let (mut positions, mut rotations) = (Vec::new(), Vec::new());
-        let mut last = DQuat::IDENTITY;
-        for frame in &frames {
-            let (mut p, mut q) = (j.offset, DQuat::IDENTITY);
-            for (channel, &v) in j.channels.iter().zip(&frame[columns.clone()]) {
-                match *channel {
-                    Channel::Position(axis) => p[axis] = v,
-                    Channel::Rotation(axis) => {
-                        q *= DQuat::from_axis_angle(axes[axis], v.to_radians())
-                    }
-                }
-            }
-            // Neighbouring keys on one hemisphere interpolate the short way.
-            q = if q.dot(last) < 0.0 { -q } else { q };
-            last = q;
-            positions.push(place(p).as_vec3().to_array());
-            rotations.push(q.normalize().as_quat().to_array());
-        }
+        let positions: Vec<[f32; 3]> = (poses.iter())
+            .map(|pose| place(pose[i].1).to_array())
+            .collect();
+        let rotations: Vec<[f32; 4]> = (poses.iter())
+            .map(|pose| turned(pose[i].0).to_array())
+            .collect();
         let moves = |axis: fn(&Channel) -> bool| j.channels.iter().any(axis);
         let mut key = |path: &str, data: &[f32], kind: &str| {
             let output = bin.add(
@@ -305,7 +486,7 @@ pub(super) fn to_glb(bytes: &[u8], name: &str, unit: Option<f64>) -> Result<Conv
             samplers.push(json!({ "input": input, "output": output }));
         };
         // Blender gives every joint position channels that hold its offset.
-        let still = place(j.offset).as_vec3();
+        let still = place(rest[i].1);
         if moves(|c| matches!(c, Channel::Position(_)))
             && (j.parent.is_none()
                 || positions

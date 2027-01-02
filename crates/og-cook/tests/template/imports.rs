@@ -513,6 +513,69 @@ fn a_bvh_turns_by_its_channel_order_in_metres_and_y_up() {
 }
 
 #[test]
+fn a_bvh_of_bones_along_x_rests_in_the_frame_its_arms_are_out_in() {
+    let root = crate::temp::TempDir::new("bvh-x");
+    crate::init_project(&root);
+    let joint = |name: &str, offset: &str, inner: &str| {
+        format!(
+            "JOINT {name}\n{{\nOFFSET {offset}\nCHANNELS 3 Zrotation Xrotation Yrotation\n{inner}}}\n"
+        )
+    };
+    let limb = |names: [&str; 3], at: &str, upper: &str, lower: &str| {
+        let end = joint(names[2], lower, "");
+        joint(names[0], at, &joint(names[1], upper, &end))
+    };
+    let arm = |side: &str, at: &str| {
+        let names = ["Arm", "ForeArm", "Hand"].map(|n| format!("{side}{n}"));
+        limb(names.each_ref().map(|n| n.as_str()), at, "30 0 0", "25 0 0")
+    };
+    let leg = |side: &str, at: &str| {
+        let names = ["UpLeg", "Leg", "Foot"].map(|n| format!("{side}{n}"));
+        limb(names.each_ref().map(|n| n.as_str()), at, "40 0 0", "40 0 0")
+    };
+    let trunk = [
+        joint("Head", "30 0 0", ""),
+        arm("Left", "0 -15 0"),
+        arm("Right", "0 15 0"),
+    ];
+    let body = joint("Spine", "50 0 0", &trunk.concat())
+        + &leg("Left", "0 -10 0")
+        + &leg("Right", "0 10 0");
+    // The turns of the hips, then of the spine, the head, each arm and each leg.
+    let frame = |yaw: f32, left: f32, right: f32| {
+        let arm = |z: f32| format!("{z} 0 0 0 0 0 0 0 0");
+        let leg = "180 0 0 0 0 0 0 0 0";
+        format!(
+            "300 80 50 {yaw} 90 0 0 0 0 0 0 0 {} {} {leg} {leg}\n",
+            arm(left),
+            arm(right)
+        )
+    };
+    // Arms hanging, then out to the sides with the actor's back to +Z.
+    let source = format!(
+        "HIERARCHY\nROOT Hips\n{{\nOFFSET 0 0 0\nCHANNELS 6 Xposition Yposition Zposition Yrotation Zrotation Xrotation\n{body}}}\nMOTION\nFrames: 2\nFrame Time: 0.016667\n{}{}",
+        frame(0.0, 180.0, 180.0),
+        frame(180.0, -90.0, 90.0),
+    );
+    let motion = imported(&root, "motion.bvh", &source);
+    let skeleton = &motion.skeleton;
+    let map = og_anim::HumanoidMap::detect(skeleton);
+    let rest = skeleton.model_space(&skeleton.rest_pose());
+    for (bone, want) in [
+        ("head", [0.0, 1.6, 0.0]),
+        ("leftHand", [0.7, 1.3, 0.0]),
+        ("rightHand", [-0.7, 1.3, 0.0]),
+        ("leftFoot", [0.1, 0.0, 0.0]),
+    ] {
+        let at = rest[map.node(bone).unwrap() as usize].translation;
+        assert!(
+            at.distance(want.into()) < 1e-3,
+            "{bone}: {at} is not {want:?}"
+        );
+    }
+}
+
+#[test]
 fn an_fbx_bone_rests_where_its_skin_binds_it_not_as_it_was_exported() {
     let root = crate::temp::TempDir::new("fbx");
     crate::init_project(&root);
