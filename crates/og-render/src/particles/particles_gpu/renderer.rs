@@ -443,7 +443,8 @@ impl ParticleRenderer {
             cpu_bytes: Vec::new(),
             cpu_written: Vec::new(),
             view_buffer,
-            colliders: crate::scene_colliders::ColliderBuffer::new(device, "particle colliders"),
+            colliders: crate::scene_colliders::ColliderBuffer::new(device, "particle colliders")
+                .in_cells(),
             fields: field_buffer(device, 256),
             fields_gen: 1,
             systems: HashMap::new(),

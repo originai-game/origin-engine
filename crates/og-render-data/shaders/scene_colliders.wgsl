@@ -2,7 +2,7 @@
 // from `colliders` (an array<vec4<f32>> the including shader binds):
 // colliders[0].x the records, colliders[0].y the first word after them;
 // each record 8 vec4s from colliders[1]; a list (a word offset after the
-// records, 0xffffffff for none) is a count then record indices; height
+// records, 0xffffffff for none) is a count, then record indices; height
 // samples follow. `push_out` moves a point (a sphere of `radius`) out of
 // a list's colliders, each in turn (`push_collider`). Shared with the GPU
 // visual-body solver. colliders[0].z, when not 0, is the first vec4 of the
@@ -166,9 +166,9 @@ fn carry_end(p: vec3<f32>, c: Carry) -> vec3<f32> {
 
 fn carried_by_colliders(p: vec3<f32>, list: u32, seconds: f32) -> vec3<f32> {
   if (!colliders_move() || seconds <= 0.0) { return p; }
-  let l = collider_list(list);
+  let l = colliders_near(list, p, COLLIDER_CARRY);
   var c = Carry(p, vec3<f32>(0.0), 0.0);
-  for (var k = 0u; k < l.x; k++) { c = carry_past(bitcast<u32>(collider_word(l.y + k)), p, seconds, c); }
+  for (var k = 0u; k < near_count(l); k++) { c = carry_past(near_record(l, k), p, seconds, c); }
   return carry_end(p, c);
 }
 
@@ -177,6 +177,35 @@ fn collider_list(list: u32) -> vec2<u32> {
   if (list == 0xffffffffu) { return vec2<u32>(0u); }
   let words = bitcast<u32>(colliders[0].y) + list;
   return vec2<u32>(bitcast<u32>(collider_word(words)), words + 1u);
+}
+
+// The records a point may meet: counts and first words, of its list and of
+// what a grid keeps out of the lists.
+struct Near { own: vec2<u32>, rest: vec2<u32> }
+// SPARE in scene_colliders.rs.
+const CELL_SPARE: f32 = 1.25;
+
+// Those of `list` and, with a grid, those of the cell about `at`, or all
+// where a cell does not answer for `reach`.
+fn colliders_near(list: u32, at: vec3<f32>, reach: f32) -> Near {
+  let own = collider_list(list);
+  let first = bitcast<u32>(colliders[0].w);
+  if (list == 0xffffffffu || first == 0u) { return Near(own, vec2<u32>(0u)); }
+  let grid = colliders[first];
+  let all_of = bitcast<vec2<u32>>(colliders[first + 1u].xy);
+  let sides = vec2<u32>(bitcast<u32>(grid.w) & 0xffffu, bitcast<u32>(grid.w) >> 16u);
+  let c = floor((at.xz - grid.xy) / grid.z);
+  if (!(reach <= CELL_SPARE && all(c >= vec2<f32>(0.0)) && all(c < vec2<f32>(sides)))) { return Near(own, all_of); }
+  let cell = (first + 2u) * 4u + u32(c.y) * sides.x + u32(c.x);
+  let begin = bitcast<u32>(collider_word(cell));
+  return Near(own, vec2<u32>(bitcast<u32>(collider_word(cell + 1u)) - begin, begin));
+}
+
+fn near_count(n: Near) -> u32 { return n.own.x + n.rest.x; }
+
+fn near_record(n: Near, k: u32) -> u32 {
+  if (k < n.own.x) { return bitcast<u32>(collider_word(n.own.y + k)); }
+  return bitcast<u32>(collider_word(n.rest.y + k - n.own.x));
 }
 
 // Moves `p` (a sphere of `radius`) out of the collider of record `r`:

@@ -35,6 +35,14 @@
 //! vec4s a record (a point of the collider, that point's velocity, the
 //! spin about it; zeros at rest), and word 0's z is its first vec4 (u32
 //! bits; 0 without the table).
+//!
+//! A buffer made [`ColliderBuffer::in_cells`] ends with a grid over all the
+//! boxes, whose lists then hold only the wide ([`wide`]): word 0's w is its
+//! first vec4 (u32 bits; 0 without): the least x and z, a cell's side, the
+//! cells along x and z (u32 bits, 16:16); then how many the others are and
+//! the word their indices begin at; then where each cell's record indices
+//! begin and the last's end, as words of the buffer; then those indices, and
+//! the others' all. A cell names the others within [`SPARE`] of it.
 
 use crate::particles::{ColliderMotion, SceneCollider, local_box};
 use glam::{Mat4, Vec3};
@@ -63,6 +71,12 @@ const PATCH: u32 = 64;
 /// A patch begins and ends at every so many samples where it can, so the bodies
 /// about one place share it.
 const TILE: f32 = 8.0;
+/// The least side of a cell (m), and the most cells a side of the grid has.
+const CELL: f32 = 4.0;
+const CELLS: u32 = 64;
+/// How far past its cell a cell's records reach (m): `CELL_SPARE` in
+/// shaders/scene_colliders.wgsl.
+const SPARE: f32 = 1.25;
 /// A mesh of no more faces than this is written whole.
 const WHOLE: usize = 1024;
 
@@ -211,6 +225,7 @@ pub(crate) struct ColliderBuffer {
     front: Option<u64>,
     /// The last write held too many for a buffer, and said so.
     over: bool,
+    in_cells: bool,
 }
 
 impl ColliderBuffer {
@@ -224,7 +239,14 @@ impl ColliderBuffer {
             crops_written: 0,
             front: None,
             over: false,
+            in_cells: false,
         }
+    }
+
+    /// With a grid, for kernels that ask `colliders_near`.
+    pub(crate) fn in_cells(mut self) -> Self {
+        self.in_cells = true;
+        self
     }
 
     fn make(device: &wgpu::Device, label: &'static str, size: u64) -> wgpu::Buffer {
@@ -260,7 +282,7 @@ impl ColliderBuffer {
             words: mut front,
             lists,
             meshes,
-        } = pack(&mut self.crops, colliders, motion, bounds);
+        } = pack(&mut self.crops, colliders, motion, bounds, self.in_cells);
         // Room for the front to grow without moving the crops.
         if front.len() > self.crops_at {
             self.crops_at = front.len().next_power_of_two();
@@ -369,24 +391,20 @@ fn extent(c: &SceneCollider) -> Option<(Vec3, Vec3)> {
     }
 }
 
-/// Which of `bounds` the collider may meet. What it takes of the collider
-/// alone is worked out once, for a frame asks this of hundreds of pieces.
-fn near(c: &SceneCollider, bounds: &[(Vec3, Vec3)]) -> Vec<usize> {
-    let among = |meets: &dyn Fn(Vec3, Vec3) -> bool| {
-        let met = bounds.iter().enumerate().filter(|(_, b)| meets(b.0, b.1));
-        met.map(|(i, _)| i).collect()
-    };
+/// Whether the collider may meet a box. What it takes of the collider alone
+/// is worked out once, for a frame asks this of hundreds of pieces.
+fn meets(c: &SceneCollider) -> Box<dyn Fn(Vec3, Vec3) -> bool + '_> {
     if let Some((from, to)) = extent(c) {
-        return among(&|lo, hi| from.cmple(hi).all() && to.cmpge(lo).all());
+        return Box::new(move |lo, hi| from.cmple(hi).all() && to.cmpge(lo).all());
     }
     match c {
-        SceneCollider::Plane { .. } => among(&|_, _| true),
+        SceneCollider::Plane { .. } => Box::new(|_, _| true),
         SceneCollider::Sphere { center, radius } => {
-            among(&|lo, hi| (center.clamp(lo, hi) - *center).length() <= *radius)
+            Box::new(|lo, hi| (center.clamp(lo, hi) - *center).length() <= *radius)
         }
         SceneCollider::Convex { transform, planes } if !planes.is_empty() => {
             let inv = transform.inverse();
-            among(&|lo, hi| {
+            Box::new(move |lo, hi| {
                 let (lc, lr) = local_box(&inv, lo, hi);
                 planes
                     .iter()
@@ -395,10 +413,122 @@ fn near(c: &SceneCollider, bounds: &[(Vec3, Vec3)]) -> Vec<usize> {
         }
         SceneCollider::HeightField { data, transform } => {
             let inv = transform.inverse();
-            among(&|lo, hi| window(data, &inv, (lo, hi)).is_some())
+            Box::new(move |lo, hi| window(data, &inv, (lo, hi)).is_some())
         }
         // A stand's places are asked for one by one.
-        _ => Vec::new(),
+        _ => Box::new(|_, _| false),
+    }
+}
+
+/// Whether a collider stays in its boxes' lists and out of the cells: a plane
+/// is everywhere, and a height field's patch and a mesh's crop are of one
+/// box, another's beside them.
+fn wide(c: &SceneCollider) -> bool {
+    use SceneCollider::{HeightField, Plane, TriMesh};
+    matches!(c, Plane { .. } | HeightField { .. } | TriMesh { .. })
+}
+
+/// The grid over `bounds`, and the records each cell names.
+struct Grid {
+    /// The corner of least x and z, and the least and greatest y.
+    from: glam::Vec2,
+    tall: (f32, f32),
+    cell: f32,
+    sides: glam::UVec2,
+    /// All that the cells name.
+    all: Vec<u32>,
+    /// Cells and the records they name, a record at a time.
+    named: Vec<(u32, u32)>,
+}
+
+impl Grid {
+    fn over(bounds: &[(Vec3, Vec3)]) -> Option<Grid> {
+        use glam::Vec3Swizzles;
+        let (lo, hi) = (bounds.iter().copied()).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+        let mut cell = CELL;
+        loop {
+            // On a lattice, so it stays as the boxes drift.
+            let from = (lo.xz() / cell).floor();
+            let sides = (hi.xz() / cell).floor() - from + 1.0;
+            if sides.max_element() <= CELLS as f32 {
+                return Some(Grid {
+                    from: from * cell,
+                    tall: (lo.y, hi.y),
+                    cell,
+                    sides: sides.as_uvec2(),
+                    all: Vec::new(),
+                    named: Vec::new(),
+                });
+            }
+            if !sides.is_finite() {
+                return None;
+            }
+            cell *= 2.0;
+        }
+    }
+
+    /// Names `record`, of collider `c`, in each cell it `meets`: in those its
+    /// world box does, or a square of cells at a time, then its quarters.
+    fn name(&mut self, record: u32, c: &SceneCollider, meets: &dyn Fn(Vec3, Vec3) -> bool) {
+        use glam::Vec3Swizzles;
+        self.all.push(record);
+        if let Some((lo, hi)) = extent(c) {
+            let at = |p: glam::Vec2| ((p - self.from) / self.cell).floor();
+            let lo = at(lo.xz() - SPARE).max(glam::Vec2::ZERO).as_uvec2();
+            let hi = (at(hi.xz() + SPARE) + 1.0).as_uvec2().min(self.sides);
+            let cells = (lo.y..hi.y).flat_map(|z| (lo.x..hi.x).map(move |x| (z, x)));
+            (self.named).extend(cells.map(|(z, x)| (z * self.sides.x + x, record)));
+            return;
+        }
+        let mut squares = vec![(glam::UVec2::ZERO, CELLS)];
+        while let Some((at, side)) = squares.pop() {
+            if at.cmpge(self.sides).any() {
+                continue;
+            }
+            let lo = self.from + at.as_vec2() * self.cell - SPARE;
+            let hi = lo + side as f32 * self.cell + 2.0 * SPARE;
+            if !meets(
+                Vec3::new(lo.x, self.tall.0 - SPARE, lo.y),
+                Vec3::new(hi.x, self.tall.1 + SPARE, hi.y),
+            ) {
+                continue;
+            }
+            if side == 1 {
+                self.named.push((at.y * self.sides.x + at.x, record));
+                continue;
+            }
+            let half = side / 2;
+            let quarters = [(0, 0), (half, 0), (0, half), (half, half)];
+            squares.extend(quarters.map(|q| (at + glam::UVec2::from(q), half)));
+        }
+    }
+
+    /// As the buffer holds it from word `at`.
+    fn words(&self, at: usize) -> Vec<f32> {
+        let cells = (self.sides.x * self.sides.y) as usize;
+        let mut ends = vec![0u32; cells + 1];
+        for &(cell, _) in &self.named {
+            ends[cell as usize + 1] += 1;
+        }
+        let first = (at + 8 + cells + 1) as u32;
+        ends[0] = first;
+        for c in 0..cells {
+            ends[c + 1] += ends[c];
+        }
+        let mut next = ends.clone();
+        let mut names = vec![0u32; self.named.len()];
+        for &(cell, record) in &self.named {
+            let to = &mut next[cell as usize];
+            names[(*to - first) as usize] = record;
+            *to += 1;
+        }
+        let sides = f32::from_bits(self.sides.x | self.sides.y << 16);
+        let all = [self.all.len() as u32, first + names.len() as u32, 0, 0];
+        let mut out = vec![self.from.x, self.from.y, self.cell, sides];
+        let rest = all.into_iter().chain(ends).chain(names);
+        out.extend(rest.chain(self.all.iter().copied()).map(f32::from_bits));
+        out.resize(out.len().next_multiple_of(4), 0.0);
+        out
     }
 }
 
@@ -429,13 +559,15 @@ fn window(
 }
 
 /// `colliders` near each of `bounds`, less where the crops stand. `crops`
-/// is the last write's and becomes this one's.
+/// is the last write's and becomes this one's. `in_cells`: with a grid.
 fn pack<'a>(
     crops: &mut Vec<Crop>,
     colliders: impl IntoIterator<Item = &'a SceneCollider>,
     motion: &[ColliderMotion],
     bounds: &[(Vec3, Vec3)],
+    in_cells: bool,
 ) -> Packed {
+    let mut grid = in_cells.then(|| Grid::over(bounds)).flatten();
     let mut records: Vec<[[f32; 4]; 8]> = Vec::new();
     // Each record's motion, when its collider has one.
     let mut moving: Vec<Option<&ColliderMotion>> = Vec::new();
@@ -464,7 +596,14 @@ fn pack<'a>(
     });
     for (at, c) in solids {
         let c = &*c;
-        let near = near(c, bounds);
+        let meets = meets(c);
+        // For the cells, one box it is near is enough to know of.
+        let mut cells = grid.as_mut().filter(|_| !wide(c));
+        let near: Vec<usize> = (bounds.iter().enumerate())
+            .filter(|(_, b)| meets(b.0, b.1))
+            .map(|(i, _)| i)
+            .take(if cells.is_some() { 1 } else { usize::MAX })
+            .collect();
         if near.is_empty() {
             continue;
         }
@@ -661,18 +800,23 @@ fn pack<'a>(
                     .ok()
                     .map(|m| &motion[m]),
             );
+            if let Some(grid) = &mut cells {
+                grid.name(index, c, &*meets);
+                continue;
+            }
             for b in near {
                 members[b].push(index);
             }
         }
     }
+    let grid = grid.filter(|g| !g.all.is_empty());
     // Words after the records: the lists, then the heights.
     let base = 4 + records.len() * 32;
     let mut tail: Vec<u32> = Vec::new();
     let lists = members
         .iter()
         .map(|m| {
-            if m.is_empty() {
+            if m.is_empty() && grid.is_none() {
                 return u32::MAX;
             }
             let at = tail.len() as u32;
@@ -713,6 +857,11 @@ fn pack<'a>(
                 m.map_or([Vec3::ZERO; 3], |m| [m.about, m.linear, m.angular]);
             out.extend([about, linear, angular].map(|v| v.extend(0.0).to_array()));
         }
+    }
+    if let Some(grid) = grid {
+        out[0][3] = f32::from_bits(out.len() as u32);
+        let words = grid.words(out.len() * 4);
+        out.extend(words.as_chunks::<4>().0.iter().copied());
     }
     // The crops no body is about go.
     if met.contains(&false) {
@@ -781,10 +930,13 @@ fn a_stand_is_written_as_the_places_near_a_box() {
             transform: moved,
             stand: Arc::new(stand),
         }];
-        pack(&mut Vec::new(), &stand, &[], &bounds)
+        pack(&mut Vec::new(), &stand, &[], &bounds, false)
     };
     let flat: Vec<_> = places.iter().map(|m| block.placed(&(moved * *m))).collect();
-    let (a, b) = (written(&block), pack(&mut Vec::new(), &flat, &[], &bounds));
+    let (a, b) = (
+        written(&block),
+        pack(&mut Vec::new(), &flat, &[], &bounds, false),
+    );
     let bits = |w: &[[f32; 4]]| -> Vec<u32> { w.iter().flatten().map(|v| v.to_bits()).collect() };
     assert_eq!(bits(&a.words), bits(&b.words));
     assert_eq!((&a.lists, a.lists[2]), (&b.lists, u32::MAX));
@@ -799,6 +951,100 @@ fn a_stand_is_written_as_the_places_near_a_box() {
         "{records}: {}",
         c.words.len()
     );
+}
+
+/// Whatever a particle may reach from where it is, its cell or its list
+/// names, and a cell names few of the hundreds there are.
+#[test]
+fn a_cell_names_all_within_reach_of_it() {
+    let mut state = 11u32;
+    let mut unit = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as f32 / (1u32 << 24) as f32
+    };
+    let mut at = |y: f32| Vec3::new(unit() * 150.0 - 90.0, unit() * y, unit() * 110.0 - 30.0);
+    // How far each is from a point, by its own shape.
+    let (mut solids, mut centres) = (Vec::new(), Vec::new());
+    solids.push(SceneCollider::Plane {
+        normal: Vec3::Y,
+        offset: 0.0,
+    });
+    for k in 0..600 {
+        let center = at(12.0);
+        let radius = 0.2 + (k % 7) as f32;
+        centres.push((center, radius));
+        let transform = Mat4::from_translation(center);
+        // A ball, or the upright box or hull of one as wide.
+        solids.push(match k % 3 {
+            0 => SceneCollider::Sphere { center, radius },
+            1 => SceneCollider::Box {
+                transform,
+                half_extents: Vec3::splat(radius),
+            },
+            _ => SceneCollider::Convex {
+                transform,
+                planes: (Vec3::AXES.into_iter())
+                    .flat_map(|n| [n.extend(radius), (-n).extend(radius)])
+                    .collect(),
+            },
+        });
+    }
+    let bounds = [
+        (Vec3::new(-88.0, 0.0, -25.0), Vec3::new(20.0, 12.0, 60.0)),
+        (Vec3::new(-20.0, 1.0, -3.0), Vec3::new(55.0, 15.0, 75.0)),
+    ];
+    let packed = pack(&mut Vec::new(), &solids, &[], &bounds, true);
+    let words: Vec<u32> = (packed.words.iter().flatten())
+        .map(|w| w.to_bits())
+        .collect();
+    let base = words[1] as usize;
+    let header = words[3] as usize * 4;
+    let [x, z, cell] = std::array::from_fn(|k| f32::from_bits(words[header + k]));
+    let sides = (words[header + 3] & 0xffff, words[header + 3] >> 16);
+    let all = words[header + 5] as usize;
+    let all = &words[all..all + words[header + 4] as usize];
+    // The record of a solid, by the numbers it was written from.
+    let record = |c: Vec3, r: f32| {
+        (0..words[0] as usize).find(|i| {
+            let w = |k: usize| f32::from_bits(words[4 + i * 32 + k]);
+            match words[4 + i * 32] {
+                1 => [w(4), w(5), w(6), w(7)] == [c.x, c.y, c.z, r],
+                3 => [w(4), w(5), w(6)] == c.to_array(),
+                6 => [w(7), w(11), w(15)] == [-c.x, -c.y, -c.z],
+                _ => false,
+            }
+        })
+    };
+    let (mut named, mut asked) = (0, 0);
+    for (b, &(lo, hi)) in bounds.iter().enumerate() {
+        let list = base + packed.lists[b] as usize;
+        assert_eq!(words[list], 1, "the plane is the one wide record");
+        assert_eq!(words[4 + words[list + 1] as usize * 32], 0);
+        for _ in 0..200 {
+            // All within reach of it is near the box too.
+            let p = lo + SPARE + (at(900.0) * 0.37).rem_euclid(hi - lo - 2.0 * SPARE);
+            let c = [(p.x - x) / cell, (p.z - z) / cell].map(|v| v.floor() as u32);
+            assert!(c[0] < sides.0 && c[1] < sides.1);
+            let k = header + 8 + (c[1] * sides.0 + c[0]) as usize;
+            let cell = &words[words[k] as usize..words[k + 1] as usize];
+            for (i, &(centre, radius)) in centres.iter().enumerate() {
+                let d = (p - centre).abs();
+                let ball = i % 3 == 0;
+                let far = match ball {
+                    true => d.length() - radius,
+                    false => (d - radius).max(Vec3::ZERO).length(),
+                };
+                if far <= SPARE {
+                    let r = record(centre, radius).expect("near a box") as u32;
+                    assert!(cell.contains(&r), "{centre} {radius} from {p}");
+                    assert!(all.contains(&r));
+                }
+            }
+            named += cell.len();
+            asked += all.len();
+        }
+    }
+    assert!(named * 4 < asked, "{named} of {asked}");
 }
 
 /// A crop stays where it is while others come and go, one that comes takes
@@ -844,7 +1090,7 @@ fn pieces_about_one_place_share_a_patch_of_the_ground() {
         .map(|k| about(17.5 + (k % 7) as f32 * 0.9, 9.5 + (k % 5) as f32))
         .collect();
     bounds.extend([about(100.5, 80.5), about(300.0, 9.0)]);
-    let Packed { words, lists, .. } = pack(&mut Vec::new(), [&ground], &[], &bounds);
+    let Packed { words, lists, .. } = pack(&mut Vec::new(), [&ground], &[], &bounds, false);
     assert_eq!(words[0][0].to_bits(), 2, "two patches for 51 pieces");
     let flat = words.as_flattened();
     let base = flat[1].to_bits();

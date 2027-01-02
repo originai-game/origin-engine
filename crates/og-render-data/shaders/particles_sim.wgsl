@@ -376,12 +376,12 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<
   // One that would end within the skin has come to the surface.
   let reach = (far + skin) / far;
   let end = before + way * reach;
-  let l = collider_list(list);
+  let l = colliders_near(list, before, 2.0 * max(far, length(vel) * dt) + skin);
   var best_t = 2.0;
   var best_n = vec3<f32>(0.0);
   var hit_any = false;
-  for (var k = 0u; k < l.x; k++) {
-    let r = bitcast<u32>(collider_word(l.y + k));
+  for (var k = 0u; k < near_count(l); k++) {
+    let r = near_record(l, k);
     let kind = bitcast<u32>(collider_record(r, 0u).x);
     if (push_collider(r, before, 0.0).inside) { continue; }
     var sw = sweep_collider(r, before, end);
@@ -405,8 +405,8 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<
   let normal_part = best_n * vn;
   let v = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
   var p = before + way * best_t + best_n * skin + v * (dt * (1.0 - best_t));
-  for (var k = 0u; k < l.x; k++) {
-    let h = push_collider(bitcast<u32>(collider_word(l.y + k)), p, 0.0);
+  for (var k = 0u; k < near_count(l); k++) {
+    let h = push_collider(near_record(l, k), p, 0.0);
     if (h.hit) { p = h.p + h.n * skin; }
   }
   return Bounce(p, v, true, (-vn) > IMPACT_SPEED, best_n);
