@@ -110,7 +110,9 @@ pub fn og_physics_set_ragdoll_rig(world: u32, e: f64, desc: Option<&[u8]>) -> Re
 
 /// A rig from a skeleton's selected skin: a bone per joint, parents first,
 /// each from its joint's rest pose in model space to its first child joint
-/// (a leaf gets 60% of its parent's length, pointing on).
+/// (a leaf gets 60% of its parent's length, pointing on; a person's foot
+/// points to its toes or, with none, ahead: pointing on it would stand in
+/// the ground).
 pub(crate) fn rig_from_skeleton(
     s: &og_anim::SkeletonAsset,
     map: &og_anim::HumanoidMap,
@@ -135,6 +137,15 @@ pub(crate) fn rig_from_skeleton(
         })
         .collect();
     let limits = map.joint_limits(&model);
+    let rest = map.inspect_rest(s, &model);
+    // Where a person's foot points from its ankle, and whether that is as far as it goes.
+    let foot = |node: u32| {
+        let name = ["leftFoot", "rightFoot"]
+            .into_iter()
+            .find(|name| map.node(name) == Some(node))?;
+        let toes = rest.segments[og_anim::human_bone(name)?];
+        toes.map(|d| (d, true)).or(rest.forward.map(|d| (d, false)))
+    };
     let joint_of = |node: u32| skin.joints.iter().position(|&n| n == node);
     // The nearest ancestor that is a joint.
     let parent_joint = |node: u32| {
@@ -181,10 +192,13 @@ pub(crate) fn rig_from_skeleton(
             }
             None => {
                 let pl = parent.map_or(0.2, |p| lengths[p] * 0.6);
-                let dir = parent_joint(node)
-                    .map(|p| position - model[skin.joints[p] as usize].translation)
-                    .unwrap_or(Vec3::Y);
-                (pl, rotation.conjugate() * dir)
+                let (dir, measured) = foot(node).unwrap_or_else(|| {
+                    let on = parent_joint(node)
+                        .map(|p| position - model[skin.joints[p] as usize].translation);
+                    (on.unwrap_or(Vec3::Y), false)
+                });
+                let length = if measured { dir.length() } else { pl };
+                (length, rotation.conjugate() * dir)
             }
         };
         let length = length.max(0.02);
@@ -623,6 +637,22 @@ fn generated_limits_follow_nodes_not_skin_order_or_collider_axes() {
     assert_eq!(head.swing, limits[&5].swing);
     assert!((head.rest.1 * head.twist_axis).abs_diff_eq(Vec3::Y, 1e-5));
     assert!((head.rest.1 * head.axis).abs_diff_eq((Vec3::Y + Vec3::Z).normalize(), 1e-5));
+
+    // A foot points ahead, not on from the shin into the ground; to its toes if it has any.
+    let foot = |s: &SkeletonAsset| {
+        let desc = rig_from_skeleton(s, &og_anim::HumanoidMap::detect(s), &[0, 2, 3, 4], 0);
+        let bones = rig_of(desc.unwrap()).unwrap().physics_rig().bones;
+        let b = bones.last().unwrap().clone();
+        b.rest.1 * b.axis * b.length
+    };
+    let ahead = foot(&skeleton);
+    assert!(ahead.normalize().abs_diff_eq(Vec3::Z, 1e-5), "{ahead}");
+    let mut toed = skeleton.clone();
+    let toes = Vec3::new(0., -0.1, 0.3);
+    toed.nodes
+        .push(node("toes.L", 3, turn.conjugate() * toes, id));
+    let to_toes = foot(&toed);
+    assert!(to_toes.abs_diff_eq(toes, 1e-5), "{to_toes}");
 }
 
 #[test]

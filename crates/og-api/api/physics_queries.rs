@@ -879,7 +879,7 @@ pub struct RagdollSkinDesc {
     pub skin: u32,
 }
 
-/// Build a rest-pose rig from explicitly selected joints, parents first. Measurable humanoid joints use the animation rig's limits. Other joints start with swing 0.9 and twist from -0.9 to 0.9 radians. Edit each bone before setRagdollRig; zero swing and two zero twist bounds leave the joint unrestricted.
+/// Build a rest-pose rig from explicitly selected joints, parents first. Each bone goes to its first selected child; the last of a chain goes on for 0.6 of its parent's length, and a person's foot to its toes or, with none, ahead. Measurable humanoid joints use the animation rig's limits. Other joints start with swing 0.9 and twist from -0.9 to 0.9 radians. Edit each bone before setRagdollRig; zero swing and two zero twist bounds leave the joint unrestricted.
 #[og::returns("Refused for a skeleton that is not loaded or has no skin.")]
 pub fn ragdollRigFromSkeleton(
     /// The world.
