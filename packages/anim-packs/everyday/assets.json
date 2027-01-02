@@ -14,6 +14,13 @@
       "categories": {
         "locomotion": ["run"]
       }
+    },
+    "climb": {
+      "sha256": "f9197cd61a4a73e7cbfc9859651c90472017c218c3953c72ffcfd1f218376fbc",
+      "variants": { "in-place": "climb.glb" },
+      "categories": {
+        "traversal": ["climb", "climbHigh", "ladder", "vault"]
+      }
     }
   }
 }
