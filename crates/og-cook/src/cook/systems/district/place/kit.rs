@@ -220,7 +220,7 @@ static SPECS: &[Spec] = &[
             "hearth",
             1,
             true,
-            r#"{"kind":"hearth","size":{"x":1.7,"y":1.4,"z":0.65},"filled":1}"#,
+            r#"{"kind":"hearth","size":{"x":1.7,"y":1.4,"z":0.65},"filled":1,"finishes":[{"slot":"glow","stuff":"stone","color":{"r":0.05,"g":0.045,"b":0.04}}]}"#,
         ),
         "",
         ["meet", "", "warm"],
@@ -231,7 +231,7 @@ static SPECS: &[Spec] = &[
             "fireplace",
             1,
             true,
-            r#"{"kind":"hearth","size":{"x":3.0,"y":2.1,"z":1.15},"filled":1,"finishes":[{"slot":"main","stuff":"stone"}]}"#,
+            r#"{"kind":"hearth","size":{"x":3.0,"y":2.1,"z":1.15},"filled":1,"finishes":[{"slot":"glow","stuff":"stone","color":{"r":0.05,"g":0.045,"b":0.04}},{"slot":"main","stuff":"stone"}]}"#,
         ),
         "",
         ["meet", "", "warm"],
@@ -336,7 +336,7 @@ impl Thing {
     fn new(
         s: &'static Spec,
         nth: u32,
-        (make, seed, full): (Make, u32, f64),
+        (make, seed, full, lit): (Make, u32, f64, bool),
         tag: &str,
     ) -> Result<Self, String> {
         let mut desc: Value = serde_json::from_str(s.desc).map_err(|e| e.to_string())?;
@@ -345,6 +345,11 @@ impl Thing {
         desc["wear"] = json!(if make == Make::Rustic { 0.5 } else { 0.25 });
         if desc.get("goods").is_some() {
             desc["filled"] = json!(full);
+        }
+        // What glows behind a stove's door is its own; a hearth's fire is an
+        // effect ([`Self::fire`]).
+        if s.name == "stove" && !lit {
+            desc["filled"] = json!(0);
         }
         let made = prop_of(&desc).map_err(|e| format!("its {}: {e}", s.name))?;
         let mut front = made.front;
@@ -396,6 +401,11 @@ impl Thing {
         ] } })
     }
 
+    /// Where its fire burns, and the room for the flames there.
+    pub fn fire(&self) -> Option<&prop::Spot> {
+        (self.made.spots.iter()).find(|s| s.name == "fire" && s.kind == prop::Use::Emit)
+    }
+
     /// Its solids as boxes.
     pub fn blocks(&self) -> Mesh {
         let mut out = Mesh::default();
@@ -422,8 +432,8 @@ pub(super) struct Kit(pub Vec<Thing>);
 
 impl Kit {
     /// `tag` begins its models' names, where a place has several kits.
-    pub fn new(make: Make, seed: u32, density: f64, tag: &str) -> Result<Self, String> {
-        let how = (make, seed, 0.35 + 0.6 * density);
+    pub fn new(make: Make, seed: u32, density: f64, lit: bool, tag: &str) -> Result<Self, String> {
+        let how = (make, seed, 0.35 + 0.6 * density, lit);
         SPECS
             .iter()
             .flat_map(|s| (0..s.unlike).map(move |n| Thing::new(s, n, how, tag)))

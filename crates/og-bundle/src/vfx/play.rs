@@ -204,6 +204,7 @@ pub enum VfxDrawKind {
         intensity: f32,
         range: f32,
         exposure_weight: f32,
+        cast_shadows: bool,
     },
     /// A decal box (it projects along its -z), with its element's image
     /// and normal map.
@@ -953,7 +954,9 @@ impl Vfx {
                     intensity,
                     distance,
                     exposure_weight,
+                    cast_shadow,
                 } if alive => VfxDrawKind::Light {
+                    cast_shadows: *cast_shadow,
                     position: local.transform_point3(Vec3::ZERO),
                     color: hue_rotated(Vec3::from_array(*color) * tint, hue),
                     intensity: intensity.eval(x, rnd).max(0.0) * amount,
@@ -1473,7 +1476,9 @@ impl Vfx {
                 intensity,
                 distance,
                 exposure_weight,
+                cast_shadow,
             } if alive => VfxDrawKind::Light {
+                cast_shadows: *cast_shadow,
                 position: local.transform_point3(Vec3::ZERO),
                 color: hue_rotated(Vec3::from_array(*color) * tint, hue),
                 intensity: intensity.eval(x, rnd).max(0.0) * amount,

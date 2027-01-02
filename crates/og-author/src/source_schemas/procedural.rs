@@ -1921,6 +1921,10 @@ pub enum VfxNode {
         #[serde(rename = "exposureWeight")]
         #[schemars(range(min = 0, max = 1))]
         exposure_weight: Option<f32>,
+        /// As og.PointLight.castShadow (false): a fire indoors, whose light is not to reach the next
+        /// room through the wall. It takes one of the frame's shadowed lights while it is near.
+        #[serde(rename = "castShadow")]
+        cast_shadow: Option<bool>,
     },
     /// A mark laid on the ground under the element: scorch, blood, frost, a rune. It goes along the
     /// element's -Y on what its box holds: rotate [90, 0, 0] marks the wall towards -Z.

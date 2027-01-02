@@ -541,6 +541,7 @@ pub(super) fn build(
         d.make.unwrap_or(Make::Rustic),
         seed,
         d.density.unwrap_or(0.8),
+        true,
         "",
     )?;
     let mut stand = Stand::new(rel, d, materials);

@@ -54,6 +54,13 @@ impl Renderer {
             let trees = self.world.cover_field.trees(scene);
             (self.world.leaf_fall).raise(scene, &trees, prep.camera.position, &mut internal);
         }
+        let mut eyes = vec![prep.view_frustum.clone()];
+        eyes.extend(
+            (prep.reflections.iter().map(|r| r.3))
+                .chain(prep.view_plans.iter().map(|p| p.frame.view_proj))
+                .chain(prep.probe_faces.iter().flatten().map(|f| f.view_proj))
+                .map(Frustum::from_view_proj),
+        );
         let textures = &self.rw.cache.textures;
         let particle_frame = self.particles.gpu.prepare(
             &self.device,
@@ -73,6 +80,7 @@ impl Renderer {
                 at: prep.camera.position,
                 height: self.height as f32,
             },
+            &eyes,
             &internal,
             &crate::particles::effect_mesh::Posed {
                 data: &prep.skinned_data,
@@ -206,18 +214,9 @@ impl Renderer {
             }
         }
         if let Some(t) = self.world.terrain.get() {
-            let mut stamp_views = Vec::new();
-            if self.awaiting_display && !scene.world.terrain_stamps.is_empty() {
-                stamp_views.push(prep.view_frustum.clone());
-                let secondary_views = prep
-                    .reflections
-                    .iter()
-                    .map(|r| r.3)
-                    .chain(prep.view_plans.iter().map(|p| p.frame.view_proj))
-                    .chain(prep.probe_faces.iter().flatten().map(|f| f.view_proj));
-                stamp_views.extend(secondary_views.map(Frustum::from_view_proj));
-            }
-            t.start_passes(scene, effects.prepass || self.terrain_depth(), &stamp_views);
+            let stamped = self.awaiting_display && !scene.world.terrain_stamps.is_empty();
+            let stamp_views = if stamped { &eyes[..] } else { &[] };
+            t.start_passes(scene, effects.prepass || self.terrain_depth(), stamp_views);
         }
         {
             use crate::deferred::Start;

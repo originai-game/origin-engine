@@ -403,8 +403,12 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             intensity,
             distance,
             exposure_weight,
+            cast_shadow,
         } => {
             n.insert("kind".into(), Value::String("light".into()));
+            if *cast_shadow {
+                n.insert("castShadow".into(), Value::Bool(true));
+            }
             if !is_one_rgb(*color) {
                 n.insert("color".into(), json_vec3(*color));
             }
@@ -1047,6 +1051,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                 intensity: parse_effect_value(node.get("intensity"), 1.0)?,
                 distance: opt_f32(node, "distance", 5.0)?,
                 exposure_weight: opt_f32(node, "exposureWeight", 0.0)?,
+                cast_shadow: node.get("castShadow").and_then(Value::as_bool) == Some(true),
             },
             Some("decal") => VfxKind::Decal {
                 texture: node
@@ -1234,6 +1239,7 @@ mod tests {
                         intensity: EffectValue::Curve(Curve::new(&[(0.0, 12.0), (1.0, 0.0)])),
                         distance: 8.0,
                         exposure_weight: 0.5,
+                        cast_shadow: true,
                     },
                 },
                 VfxElement {
