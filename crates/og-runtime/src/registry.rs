@@ -798,6 +798,15 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: REACTION[1],
         enable: |_, _| Ok(()),
     },
+    // og.systems.swim's records, the same way.
+    Lazy {
+        name: SWIM[0],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: SWIM[1],
+        enable: |_, _| Ok(()),
+    },
     // og.systems.cast's records, the same way.
     Lazy {
         name: CAST[0],
@@ -905,6 +914,10 @@ const CLIMB: [&str; 3] = ["og.Climber", "og.Climbing", "og.Ladder"];
 /// TypeScript (packages/engine/src/systems/reaction.ts).
 const REACTION: [&str; 2] = ["og.Reacting", "og.Reaction"];
 
+/// The records of og.systems.swim (IDL `swim`), which ships in
+/// TypeScript (packages/engine/src/systems/swim.ts).
+const SWIM: [&str; 2] = ["og.Swimmer", "og.Swimming"];
+
 /// The records of og.systems.cast (IDL `cast`), which ships in
 /// TypeScript (packages/engine/src/systems/cast.ts).
 const CAST: [&str; 2] = ["og.Cast", "og.CastHit"];
@@ -972,6 +985,7 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
     &INTERACT,
     &CLIMB,
     &REACTION,
+    &SWIM,
     &CAST,
     &ENCOUNTER,
     &[

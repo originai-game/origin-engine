@@ -143,6 +143,7 @@ const HERO: GenreNeed = { need: "A hero played from the game's view: its camera,
 const BODIES: GenreNeed = { need: "Bodies, ground and walls", use: ["physics", "og.CharacterController", "og.Collider"] };
 const CLIMBS: GenreNeed = { need: "People, players or enemies, who vault walls, climb ledges and use ladders", use: ["og.systems.climb", "og.Climber", "og.Ladder"] };
 const REACTS: GenreNeed = { need: "People, players or enemies, who flinch at blows, are knocked down and get up again", use: ["og.systems.reaction", "og.Reaction"] };
+const SWIMS: GenreNeed = { need: "People, players or enemies, who swim, tread water and dive", use: ["og.systems.swim", "og.Swimmer", "og.Water"] };
 const FIGHT: GenreNeed = { need: "Attacks, hits, health and death", use: ["combat", "og.systems.combat", "og.Health", "og.Projectile"] };
 const POWERS: GenreNeed = { need: "Abilities with charges and cooldowns, stats, modifiers and status effects", use: ["abilities", "og.systems.abilities", "og.abilities.statValue"] };
 const MINDS: GenreNeed = { need: "Enemies and other characters that think and find their way", use: ["ai", "file:behaviour", "nav", "og.NavAgent"] };
@@ -197,13 +198,13 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Aiming and mouse look", use: ["og.rig.aim", "og.rig.pointerLock", "og.PointerLock"] },
       { need: "Shots, hits and health", use: ["combat", "og.systems.combat", "og.Projectile", "og.HitVolume", "og.Health"] },
       { need: "Weapons, ammunition and cooldowns", use: ["abilities", "og.systems.abilities", "table"] },
-      MINDS, WAVES, BODIES, CLIMBS, REACTS, ITEMS, EFFECTS, FEEL, BEST,
+      MINDS, WAVES, BODIES, CLIMBS, REACTS, SWIMS, ITEMS, EFFECTS, FEEL, BEST,
     ],
     ui: ["Hud", "Readout", "Compass", "Minimap", "Progress", "WorldAnchor", "Prompt", "MenuPage", "Confirm"],
   },
   rpg: {
     scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "bank", "trees", "under", "climbing", "street", "building", "rooms", "age", "hung", "person", "acts", "foes", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
-    needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, CLIMBS, REACTS, MINDS, WAVES,
+    needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, CLIMBS, REACTS, SWIMS, MINDS, WAVES,
       { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, EFFECTS, FEEL],
     ui: ["Hud", "InventoryGrid", "ItemDetail", "Currency", "QuestTracker", "StatusGrid", "DialogueBox", "ChoiceList", "WorldAnchor", "MenuPage", "Confirm", "Viewport3D"],
   },
@@ -296,7 +297,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
   arena: {
     scene: ["far", "soils", "paving", "loose", "climbing", "building", "age", "hung", "person", "acts", "foes", "many", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [
-      HERO, BODIES, CLIMBS, REACTS, FIGHT, POWERS, MINDS, WAVES,
+      HERO, BODIES, CLIMBS, REACTS, SWIMS, FIGHT, POWERS, MINDS, WAVES,
       { need: "Rounds between players on one room", use: ["net", "og.Lockstep"] },
       { need: "Standings", use: ["platform"] },
       EFFECTS, FEEL,
@@ -308,7 +309,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     needs: [
       HERO,
       { need: "A large world loaded in pieces", use: ["stream", "scene"] },
-      BODIES, CLIMBS, REACTS, USE, ITEMS, TALK, MINDS, WAVES, SAVES, EFFECTS, FEEL,
+      BODIES, CLIMBS, REACTS, SWIMS, USE, ITEMS, TALK, MINDS, WAVES, SAVES, EFFECTS, FEEL,
     ],
     ui: ["Hud", "QuestTracker", "Compass", "Minimap", "Prompt", "Progress", "WorldAnchor", "Toaster", "KeyHints", "MenuPage", "Confirm"],
   },

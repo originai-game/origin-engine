@@ -29,6 +29,10 @@ pub const climb: List<System> = value;
 #[og::value]
 pub const reaction: List<System> = value;
 
+/// The swimming system: og.swim (each og.Swimmer afloat where the water is over its shoulders, treading water or crawling). Idle without that record. List it after the systems that move the character and og.systems.climb. Usage: `systems: [...yours, ...og.systems.climb, ...og.systems.swim]`.
+#[og::value]
+pub const swim: List<System> = value;
+
 /// The inventory system: og.inventory (places each container's missing slots, then moves each og.Pickup into the og.Collector inside its sensor). Idle without those records. Usage: `systems: [...og.systems.inventory, ...yours]`.
 #[og::value]
 pub const inventory: List<System> = value;

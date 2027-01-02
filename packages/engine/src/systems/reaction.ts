@@ -263,6 +263,8 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
   const climbs = world.has(e, og.Climbing) && must(world.get(e, og.Climbing)).taken;
   if (climbs !== g.climbs) must(world.set(e, og.Reacting, { climbs }));
   const health = maybe(world.get(e, og.Health)), dead = health?.dead === true && r.dies, down = r.state === "down";
+  // There is no ground to fall on.
+  const swims = world.has(e, og.Swimmer) && must(world.get(e, og.Swimmer)).state !== "none";
   const limp = world.has(body, og.Ragdoll);
   if (limp && vec3.length(g.blow) > 0) pushed(world, e, g, p, down ? p.all : p.trunk);
 
@@ -271,7 +273,7 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
   let point = r.knock && vec3.length(g.point) > 0 ? g.point : vec3.add(must(world.get(e, og.Transform)).position, { x: 0, y: 1.2 * p.k, z: 0 });
   for (const hit of hits) {
     const share = health && health.max > 0 ? hit.amount / health.max : 0, way = wayOf(world, e, hit), at = vec3.length(hit.point) > 0 ? hit.point : point;
-    const falls = (r.fall > 0 && share >= r.fall) || dead;
+    const falls = (r.fall > 0 && share >= r.fall && !swims) || dead;
     if (falls && !down) {
       if (share >= worst) [worst, point] = [share, at];
       thrown = vec3.add(thrown, vec3.scale(vec3.add(way, { x: 0, y: 0.25, z: 0 }), r.throwSpeed));
@@ -363,7 +365,7 @@ interface Hit { target: Entity; source: Entity; amount: number; point: Vector3; 
 export const reactionStep = defineSystem(
   "og.reaction",
   {
-    reads: [T.Skeleton!, T.AnimationGraph!, T.Health!, T.Damaged!, T.Climbing!],
+    reads: [T.Skeleton!, T.AnimationGraph!, T.Health!, T.Damaged!, T.Climbing!, T.Swimmer!],
     writes: [T.Reaction!, T.Reacting!, T.Ragdoll!, T.Transform!, T.Collider!, T.CharacterController!, T.AnimationPlayer!, T.NavAgent!, T.Climber!],
   },
   (_q: unknown, time: { tick: number; scaledDt: number }, world: World) => {

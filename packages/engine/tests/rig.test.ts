@@ -2,6 +2,7 @@
 // - og.rig: each view's camera controller and projection, and where `rig.move` moves a hero
 // - og.systems.climb: what it climbs, where its hands are, and what it gives back, also when cut short
 // - og.systems.reaction: who flinches, falls and gets up, and what it gives back
+// - og.systems.swim: who floats, crawls and dives, and what it gives back
 // - og.nav.gridFromBoxes and og.nav.slideBox
 // - og.abilities.statValue, og.abilities.view and og.abilities.statuses
 // - useRecord, useResource and useRead: the world as a component reads it for each frame drawn
@@ -12,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { testTempDir } from "./support/temp.ts";
 import { cookProject } from "./support/og-bin.ts";
-import { NAV_MOVING, defineResource, defineSystem, f64, og, vec3 } from "@origingame/engine";
+import { NAV_MOVING, defineResource, defineSystem, f64, og, quat, vec3 } from "@origingame/engine";
 import type { Entity, RigView, Vector3, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
@@ -420,6 +421,92 @@ test("og.systems.reaction flinches, falls and gets up by how hard it is struck, 
           expect(must(w.get(p.motor, og.Collider)).mask === 0).toBe(dead);
           expect(must(w.get(p.motor, og.CharacterController)).gravityScale).toBe(dead ? 0 : 1);
         });
+        return path;
+      } finally { engine.destroy(); }
+    };
+    expect(play()).toEqual(play());
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 120_000);
+
+test("og.systems.swim floats a person with the head out where it cannot stand, treads, crawls and dives, gives the body back on land, and lets the dead sink", () => {
+  const root = testTempDir("swim-");
+  try {
+    everyday(root, ["walk", "run", "fall", "swim"]);
+    // From each second on, the way asked for along Z and up: in, stay, dive ahead, come up, and back out.
+    const plan = [[0, 1, 0], [9, 0, 0], [11, 1, -1], [13, 0, 1], [16, -1, 0]] as const;
+    const play = () => {
+      let motor: Entity, actor: Entity;
+      const drive = defineSystem("Drive", { reads: [], writes: [og.Transform, og.AnimationGraph, og.Skeleton, og.CharacterController] }, (_q: unknown, time: { tick: number; scaledDt: number }, w: World) => {
+        const [, z, y] = plan.filter(([from]) => from * 60 <= time.tick).at(-1)!;
+        const { heading, velocity } = must(og.anim.travel(w, actor, {
+          heading: og.transform.heading(must(w.get(motor, og.Transform)).quaternion), velocity: { x: 0, y: 0, z: z * 1.6 }, dt: time.scaledDt,
+        }));
+        must(w.set(motor, og.Transform, { quaternion: og.transform.fromHeading(heading) }));
+        must(w.set(motor, og.CharacterController, { move: { ...velocity, y: y * 1.4 } }));
+      });
+      const engine = must(createEngine(og.game({ tick: 60, systems: [...og.systems.combat, drive, ...og.systems.swim, ...og.systems.reaction] }) as unknown as GameToken, { root }));
+      try {
+        const w = engine.world;
+        // The shore, the slope down from it and the floor, 3.2 m under the water.
+        for (const [y, z, depth, slope] of [[-0.25, -3, 10, 0], [-1.97, 7.15, 11.2, 0.32], [-3.75, 31, 40, 0]] as const) {
+          const ground = must(w.spawn({ position: { x: 0, y, z }, quaternion: quat.fromEuler({ x: slope, y: 0, z: 0 }) }));
+          must(w.insert(ground, og.Collider, { shape: "box", size: { x: 20, y: 0.5, z: depth } }));
+        }
+        const level = -0.3, pool = must(w.spawn({ position: { x: 0, y: level, z: 26 } }));
+        must(w.insert(pool, og.Water, { depth: 4 }));
+        must(w.insert(pool, og.Lake, { size: { x: 20, y: 48 } }));
+        const { skeleton } = must(og.load.animation(w, "base/woman"));
+        const clip = (id: string) => must(og.anim.libraryClip(w, { id: `base/anim/everyday/${id}`, target: skeleton }));
+        const graph = must(og.anim.graph(w, og.anim.stride({
+          still: clip("walk#still"), start: clip("walk#start"), walk: clip("walk#walk"), run: clip("run#run"),
+          stop: clip("walk#stop"), turnLeft: clip("walk#turnLeft"), turnRight: clip("walk#turnRight"),
+        })));
+        const person = (position: Vector3) => {
+          const motor = must(w.spawn({ position })), actor = must(w.spawn({ parent: motor }));
+          must(w.insert(motor, og.Collider, { shape: "capsule", radius: 0.27, height: 1.04, offset: { x: 0, y: 0.81, z: 0 } }));
+          must(w.insert(motor, og.CharacterController, { waterSpeed: 0.7 }));
+          must(w.insert(motor, og.Health, { value: 100, max: 100 }));
+          must(w.insert(motor, og.Swimmer, { body: actor }));
+          must(w.insert(motor, og.Reaction, { body: actor }));
+          must(w.insert(actor, og.Skeleton, { asset: skeleton }));
+          must(w.insert(actor, og.AnimationGraph, { asset: graph }));
+          const [head, hips] = ["head", "hips"].map(bone => {
+            const e = must(w.spawn({ parent: actor }));
+            must(w.insert(e, og.BoneAttachment, { bone }));
+            return e;
+          }) as [Entity, Entity];
+          return { motor, actor, head, hips };
+        };
+        const swimmer = person({ x: 0, y: 0, z: 0 }), { head, hips } = swimmer;
+        ({ motor, actor } = swimmer);
+        // This one only treads water, is struck hard and then dead.
+        const other = person({ x: 6, y: level - 1.3, z: 20 }), blow = (amount: number) => must(og.combat.damage(w, { target: other.motor, amount, point: { x: 6, y: level, z: 20.2 }, normal: { x: 0, y: 0, z: 1 } }));
+        const high = (e: Entity) => must(og.transform.matrixWorld(w, e)).elements[13]! - level;
+        const seen: string[] = [], path: number[] = [];
+        for (let i = 1; i <= 30 * 60; i++) {
+          must(engine.advance(1));
+          const { state, under } = must(w.get(motor, og.Swimmer)), now = under ? `${state} under` : state;
+          if (now !== seen.at(-1)) seen.push(now);
+          path.push(high(head), high(hips), high(other.head));
+          if (i === 5 * 60) blow(60);
+          if (i === 6 * 60) {
+            expect(must(w.get(other.motor, og.Swimmer)).state, "no blow takes the living under").toBe("tread");
+            blow(500);
+          }
+          if (i > 6 * 60 && i < 6.5 * 60) expect(high(other.head) - path.at(-4)!, "and the dead go down from where they were").toBeLessThan(0.03);
+          // Settled by then: crawling level at the surface, and upright with the head out.
+          if (i === 8.5 * 60) expect(Math.abs(high(head) - high(hips)), "it crawls level").toBeLessThan(0.3);
+          if (i === 10.8 * 60) {
+            expect(high(head), "treading water its head is out").toBeGreaterThan(0);
+            expect(high(head) - high(hips), "and it is upright").toBeGreaterThan(0.4);
+          }
+          if (i === 13 * 60) expect(high(head), "it dives").toBeLessThan(-0.7);
+        }
+        expect(seen).toEqual(["none", "swim", "tread", "swim", "swim under", "tread", "swim", "none"]);
+        expect(must(w.get(motor, og.CharacterController))).toMatchObject({ grounded: true, footLock: true });
+        expect(must(w.get(actor, og.AnimationPlayer)).weight).toBe(0);
+        expect(high(head), "it stands on the shore").toBeGreaterThan(1.5);
+        expect(high(other.head), "the dead lie on the floor").toBeLessThan(-2);
         return path;
       } finally { engine.destroy(); }
     };
