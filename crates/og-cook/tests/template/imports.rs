@@ -458,3 +458,98 @@ fn a_cutout_sheets_thin_stems_stand_on_its_small_levels() {
     let cut = shown("cutout");
     assert!(cut > 0.7, "{cut}");
 }
+
+/// The cooked animation of `assets/<file>` holding `source`.
+fn imported(root: &std::path::Path, file: &str, source: &str) -> og_anim::cooked::CookedAnimation {
+    use og_anim::cooked::BundleAnim;
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(root.join("assets").join(file), source).unwrap();
+    let declared = format!(
+        "import {{file}} from '@origingame/engine/author';\nexport default file.import({{kind:'model',source:'assets/{file}'}});"
+    );
+    std::fs::write(root.join("content/motion.ts"), declared).unwrap();
+    let report = cook_project(root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    bundle.load_animation("base/motion").unwrap()
+}
+
+#[test]
+fn an_fbx_bone_rests_where_its_skin_binds_it_not_as_it_was_exported() {
+    let root = crate::temp::TempDir::new("fbx");
+    crate::init_project(&root);
+    let source = r#"; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXVersion: 7400
+}
+GlobalSettings:  {
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",1
+		P: "UpAxisSign", "int", "Integer", "",1
+		P: "FrontAxis", "int", "Integer", "",2
+		P: "FrontAxisSign", "int", "Integer", "",1
+		P: "CoordAxis", "int", "Integer", "",0
+		P: "CoordAxisSign", "int", "Integer", "",1
+		P: "UnitScaleFactor", "double", "Number", "",1
+	}
+}
+Objects:  {
+	Geometry: 1, "Geometry::skin", "Mesh" {
+		Vertices: *9 { a: 0,100,0,10,100,0,0,150,0 }
+		PolygonVertexIndex: *3 { a: 0,1,-3 }
+	}
+	Model: 2, "Model::skin", "Mesh" {
+	}
+	Model: 3, "Model::bone", "LimbNode" {
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",0,100,0
+			P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,90
+		}
+	}
+	Deformer: 4, "Deformer::skin", "Skin" {
+	}
+	Deformer: 5, "SubDeformer::bone", "Cluster" {
+		Indexes: *3 { a: 0,1,2 }
+		Weights: *3 { a: 1,1,1 }
+		Transform: *16 { a: 1,0,0,0,0,1,0,0,0,0,1,0,0,-100,0,1 }
+		TransformLink: *16 { a: 1,0,0,0,0,1,0,0,0,0,1,0,0,100,0,1 }
+	}
+	AnimationStack: 6, "AnimStack::mixamo.com", "" {
+		Properties70:  {
+			P: "LocalStop", "KTime", "Time", "",46186158000
+			P: "ReferenceStop", "KTime", "Time", "",46186158000
+		}
+	}
+	AnimationLayer: 7, "AnimLayer::Base", "" {
+	}
+}
+Connections:  {
+	C: "OO",2,0
+	C: "OO",3,0
+	C: "OO",1,2
+	C: "OO",4,1
+	C: "OO",5,4
+	C: "OO",3,5
+	C: "OO",7,6
+}
+"#;
+    let motion = imported(&root, "wave.fbx", source);
+    let bone = (motion.skeleton.nodes.iter())
+        .position(|n| n.name == "bone")
+        .unwrap();
+    let rest = motion.skeleton.nodes[bone].rest;
+    assert!(rest.translation.distance(glam::Vec3::Y) < 1e-4, "{rest:?}");
+    assert!(
+        rest.rotation.angle_between(glam::Quat::IDENTITY) < 1e-3,
+        "{rest:?}"
+    );
+    // The clip, under its exporter's own name for every clip, takes the
+    // file's; a bone it does not key holds the pose of the export.
+    let clip = motion.clip("wave").unwrap();
+    let mut pose = og_anim::Pose::rest(&motion.skeleton);
+    let binding = og_anim::bind(&motion.skeleton, clip);
+    og_anim::sample(&motion.skeleton, clip, &binding, 0.5, u32::MAX, &mut pose);
+    let quarter = glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    assert!(pose.nodes[bone].rotation.angle_between(quarter) < 1e-3);
+}

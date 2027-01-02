@@ -1,6 +1,6 @@
 //! A mesh file read by its content: GLB by its magic, glTF JSON by a
-//! leading `{`, otherwise OBJ text. FBX is not read here: convert FBX to
-//! glTF before importing.
+//! leading `{`, otherwise OBJ text. An FBX reaches this crate as the glTF
+//! og-cook writes it as (`og_cook::cook::foreign`).
 
 use std::collections::BTreeMap;
 
@@ -12,7 +12,7 @@ use crate::obj::read::import_obj;
 
 /// Imports a file by its content: GLB by its magic, glTF JSON by a
 /// leading `{`, otherwise OBJ text. An FBX (by its magic or ASCII
-/// header) is refused: convert FBX to glTF before importing.
+/// header) comes here only under another format's name, and is refused.
 pub fn import(bytes: &[u8], d: &Import, resolve: Resolve) -> Result<Imported, ImportError> {
     let first = bytes
         .iter()
@@ -33,7 +33,7 @@ pub fn import(bytes: &[u8], d: &Import, resolve: Resolve) -> Result<Imported, Im
         Ok(m)
     } else if bytes.starts_with(b"Kaydara FBX Binary") || ascii_fbx {
         Err(ImportError::Unsupported(
-            "FBX: convert it to glTF with the cook's FBX import first".into(),
+            "this is an FBX file under another name: give it the extension .fbx".into(),
         ))
     } else {
         import_obj(bytes, d, resolve)

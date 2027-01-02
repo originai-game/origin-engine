@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExportModelReq {
-    /// Cooked model content ID or mesh file (`.glb`, `.gltf`).
+    /// Cooked model content ID or mesh file (`.glb`, `.gltf`, `.fbx`).
     pub input: String,
     /// Output path (`.glb` or `.obj`). For other formats, convert the GLB in an external tool such as Blender.
     pub out: String,

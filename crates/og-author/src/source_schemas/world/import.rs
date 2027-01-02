@@ -35,7 +35,7 @@ pub mod animation;
 
 /// Brings a file under assets/ into the game by its kind: a model, a texture, a sound, a font or a tilemap. Its asset id is the declaration's own path in content/.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "file texture, file sound, import an image, import a png, import a glb, import an mp3, image file, audio file, music file, font file"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "file texture, file sound, import an image, import a png, import a glb, import an fbx, import an mp3, image file, audio file, music file, font file"))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ImportInput {
     /// A model file: its meshes, materials, skeleton and clips, as one model; a wheel, a lid or a door that game code turns is another import of the file, by its `node`. One without bones gets them with `skeleton: {}`: a person, a four-legged animal, or the bones its author gives.
@@ -62,7 +62,7 @@ pub struct Provenance {
 }
 
 input!(Model {
-    /// GLB, glTF or VOX input. External buffers and images are discovered by
+    /// GLB, glTF, FBX or VOX input; an FBX of bones and clips without a mesh is a motion library for another model's `animation.libraries`. External buffers and images are discovered by
     /// the importer and must enter the closed input/dependency graph as well.
     #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
     source: String,
