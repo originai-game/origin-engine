@@ -260,14 +260,17 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   }
   let emissive = surface_emissive(h, params, emissive_in);
   var color: vec3<f32>;
+  var alpha = out_a;
   if ((mode & 2u) != 0u) {
     if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(base.rgb, out_a); }
     color = base.rgb + emissive;
   } else {
-    color = scatter_shaded(in, h, params, base.rgb, emissive, dpx, dpy, dlx, dly, dux, duy);
+    let shaded = scatter_shaded(in, h, params, base.rgb, emissive, dpx, dpy, dlx, dly, dux, duy);
+    color = shaded.rgb;
+    if ((mode & 4u) == 0u && !uses_coverage(frame.texture_lod.z)) { alpha = shaded.a; }
     if (frame.light_color.w > 2.5) { return vec4<f32>(color, out_a); }
   }
-  return vec4<f32>(apply_fog(color, in.world), out_a);
+  return vec4<f32>(apply_fog(color, in.world), alpha);
 }
 
 // A planar mirror need not relocate the probes to the other side of a
@@ -278,8 +281,9 @@ fn scatter_ambient(s: Surface, at: ShadeAt, crown: f32) -> Ambient {
   return surface_ambient_from(s, at, at.n, g);
 }
 
+// The copy's light without the fog, and its `sunlit_alpha`.
 fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive: vec3f,
-    dpx: vec3f, dpy: vec3f, dlx: vec3f, dly: vec3f, dux: vec2f, duy: vec2f) -> vec3f {
+    dpx: vec3f, dpy: vec3f, dlx: vec3f, dly: vec3f, dux: vec2f, duy: vec2f) -> vec4f {
   let mode = u32(material.flags.w);
   let mr = scatter_mr(h, params);
   var s: Surface;
@@ -317,7 +321,7 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
     s = made.s;
     n = made.n;
   }
-  if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return s.albedo; }
+  if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(s.albedo, 1.0); }
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   let wrap_lit = styled && made.wrap > 0.0 && dot(made.n, l) + made.wrap > 0.0;
@@ -340,6 +344,7 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   var sun: StyleSun;
   sun.direct = brdf(s, n, v, l) * frame.light_color.rgb * shadow;
   sun.keep = 1.0;
+  sun.lit = 1.0;
   if (styled) {
     sun = style_sun(s, n, v, l, shadow, band_aa);
     sun.direct += styled_wrap(made, l, shadow);
@@ -366,9 +371,9 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   around.specular *= specular_horizon_occlusion(r_base, n_geo);
   let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, keep * sun.keep);
   if (frame.light_color.w > 2.5) {
-    return shaded_debug(lit, s.albedo, u32(frame.light_color.w + 0.5));
+    return vec4<f32>(shaded_debug(lit, s.albedo, u32(frame.light_color.w + 0.5)), 1.0);
   }
-  return shaded_color(lit);
+  return vec4<f32>(shaded_color(lit), sunlit_alpha(sun.lit, material.uv[3].z));
 }
 
 @fragment

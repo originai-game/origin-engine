@@ -492,6 +492,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   var sun: StyleSun;
   sun.direct = sunlit * frame.light_color.rgb;
   sun.keep = 1.0;
+  sun.lit = 1.0;
   if (styled) { sun = style_sun_of(sunlit, s, n, l, shadow, band_aa); }
   sun.direct += crown_passed_sun(s, outside, crown.y, v, l);
   // The caustics, the local lights and the light around the card, as the
@@ -507,7 +508,8 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   if (dbg > 0u) {
     return vec4<f32>(shaded_debug(lit, s.albedo, dbg), alpha);
   }
-  return vec4<f32>(apply_fog(shaded_color(lit), surface.world), alpha);
+  let opaque = (mode & 4u) == 0u && scatter.impostor_grid.z < 0.5;
+  return vec4<f32>(apply_fog(shaded_color(lit), surface.world), select(alpha, sunlit_alpha(sun.lit, material.uv[3].z), opaque));
 }
 
 struct ImpostorPrepass {

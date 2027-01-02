@@ -334,7 +334,7 @@ impl Renderer {
         if !missing.is_empty() {
             self.ensure_oit_pipelines(mode, &[], &[], &[], &missing, &[], &[]);
         }
-        self.ensure_oit_resolve(mode, &self.played_samples(), false);
+        self.ensure_oit_resolve(mode, &self.played_samples(), None);
         for key in sources.into_iter().flat_map(keys) {
             self.oit.pipelines[&key].start(self.frame_features);
         }

@@ -84,6 +84,9 @@ pub(crate) fn write(
         if m.window_rooms > 0 {
             material["extras"]["ogMaterial"]["windowRooms"] = m.window_rooms.into();
         }
+        if m.kept {
+            material["extras"]["ogMaterial"]["paintDetail"] = 1.0.into();
+        }
         mats.push(material);
     }
     let index = |name: &str| {

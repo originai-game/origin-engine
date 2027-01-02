@@ -84,8 +84,8 @@ impl Renderer {
                 &oit_strips,
                 scene.shaders(),
             );
-            if self.has_plate(scene) || self.authored_environment(scene) {
-                self.ensure_oit_share(mode);
+            if let Some(share) = self.oit_share(scene) {
+                self.ensure_oit_share(mode, share);
             }
         }
         PlanOitFrameOutputs {

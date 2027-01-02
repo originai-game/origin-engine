@@ -105,7 +105,7 @@ struct Frame {
   stylise: vec4<f32>,         // xy: the vertex snap grid in cells (0: none), z: affine texturing, w: depth bits (0: full)
   shadow_tint: vec4<f32>,     // rgb: the tint shadowed light moves towards, w: amount (0: off)
   outline_style: vec4<f32>,   // x: outline distance (0: constant), y: shadow darkness, z: toon terrain, w: near-camera outline width cap (multiple of base width)
-  style_line: vec4<f32>,      // w: the style's outline width in pixels (0: none), for surfaces without a material (the terrain)
+  style_line: vec4<f32>,      // x: 1 when opaque surfaces leave how far the sun reaches them in the lit image's alpha (lighting.wgsl sunlit_alpha), w: the style's outline width in pixels (0: none), for surfaces without a material (the terrain)
   // The camera's axes in the world: billboards face the camera of the
   // group they are drawn with (sprite.wgsl face_axes).
   view_right: vec4<f32>,      // xyz: right, w: 1 + the view's table of decal clusters (decals.wgsl frame_decals; 0: none)

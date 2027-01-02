@@ -25,7 +25,7 @@ const MAX_LOG_LUM: f32 = 16.0;
 const LOG_RANGE: f32 = MAX_LOG_LUM - MIN_LOG_LUM;
 
 struct HistParams {
-  flags: vec4<f32>,  // x: alpha is the tone-mapped fraction
+  flags: vec4<f32>,  // x: what alpha is times to be the tone-mapped fraction (0: none)
   window: vec4<f32>, // low, high, centre weight
 };
 
@@ -33,7 +33,7 @@ struct HistParams {
 // pixel has no vote (not even a vote in the darkest bin).
 fn meter_vote(c: vec4<f32>, px: vec2<u32>, size: vec2<u32>, params: HistParams) -> vec2<u32> {
   if (!(finite(c.x) && finite(c.y) && finite(c.z) && finite(c.w))) { return vec2<u32>(0); }
-  let a = select(4.0, round(clamp(c.a, 0.0, 1.0) * 4.0), params.flags.x > 0.5);
+  let a = select(4.0, round(clamp(c.a * params.flags.x, 0.0, 1.0) * 4.0), params.flags.x > 0.5);
   let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(size);
   let w = round(a * 4.0 * meter_centre_weight(uv, params.window.z));
   let lum = dot(max(c.rgb, vec3<f32>(0.0)), LUMA);

@@ -275,6 +275,15 @@ fn style_lit(n_dot_l: f32, shadow: f32, aa: f32) -> f32 {
   return mix(style_bands(0.0, 0.0), style_bands(n_dot_l, aa), style_cast(shadow, aa));
 }
 
+// The alpha an opaque surface leaves in the lit image, 1 but where a halftone
+// prints in the shade (Stylise.halftoneRegion shadow): then a half where the
+// sun does not reach (`lit` 0), up to 1 where it does. TAA resolves it with
+// the colour, and the lines pass prints by it (stylise.wgsl shade_at).
+// `clear`: how far the material keeps clear of the print (its paintDetail).
+fn sunlit_alpha(lit: f32, clear: f32) -> f32 {
+  return select(1.0, 0.5 + 0.5 * mix(clamp(lit, 0.0, 1.0), 1.0, clear), frame.style_line.x > 0.5 && frame.drawn.z == 0u);
+}
+
 // A band edge's half width for a fragment whose ramp input is `t`: its
 // change over a pixel times the style's softness in pixels, never under
 // one pixel (a harder step crawls on blades and leaves). Screen

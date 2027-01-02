@@ -764,8 +764,15 @@ impl<'a> Raiser<'a> {
             .or_insert_with(|| format!("{}#leaf-{next}", self.rel))
             .clone();
         if self.leaves.len() > next {
+            let materials: Vec<parse::Material> = (self.materials.iter())
+                .filter(|m| acc.contains_key(&m.name))
+                .map(|m| parse::Material {
+                    kept: !m.form.is_life(),
+                    ..m.clone()
+                })
+                .collect();
             self.models
-                .push((model.clone(), model_glb(acc, self.materials, depth, 0)?));
+                .push((model.clone(), model_glb(acc, &materials, depth, 0)?));
         }
         Ok(model)
     }

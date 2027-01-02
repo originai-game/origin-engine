@@ -92,7 +92,8 @@ pub(crate) struct FrameUniform {
     /// (0: constant), y: the shadow darkness (0: off), z: toon terrain,
     /// w: the near-camera outline width cap as a multiple of its base width.
     pub outline_style: [f32; 4],
-    /// `MaterialStyle`: w: the outline's width in pixels (0: none), for the
+    /// x: 1 when a halftone prints where the sun does not reach
+    /// (`Stylise::prints_shadow`), w: `MaterialStyle`'s outline's width in pixels (0: none), for the
     /// surfaces no material carries it to (the terrain).
     pub style_line: [f32; 4],
     /// The camera's right and up in the world: billboards

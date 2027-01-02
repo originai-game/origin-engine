@@ -460,6 +460,7 @@ pub(super) fn stylise(
                 region: match s.halftone_region {
                     wire::HalftoneRegion::Shade => og_render::HalftoneRegion::Shade,
                     wire::HalftoneRegion::Highlight => og_render::HalftoneRegion::Highlight,
+                    wire::HalftoneRegion::Shadow => og_render::HalftoneRegion::Shadow,
                     wire::HalftoneRegion::All => og_render::HalftoneRegion::All,
                 },
             });

@@ -236,9 +236,7 @@ impl Renderer {
                 camera: &prep.camera,
                 post_fx,
                 scene,
-                untonemapped: fx.arenas.sprite_frame.untonemapped
-                    || self.has_plate(scene)
-                    || self.authored_environment(scene),
+                tone_mapped: self.tone_mapped(scene, fx.arenas.sprite_frame.untonemapped),
                 ao: fx.effects.ao,
                 gi: fx.effects.gi,
                 dof: fx.effects.dof,

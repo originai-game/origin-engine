@@ -1136,7 +1136,7 @@ fn fs_dof_composite(in: VsOut) -> @location(0) vec4<f32> {
   let b = sample_exact(tex_b, fx_linear, in.uv);
   // A pixel drawn as given (a camera's background texture, an
   // untonemapped sprite: its alpha below 1) is no part of the lens's scene.
-  return vec4<f32>(mix(sharp.rgb, b.rgb, b.a * select(1.0, clamp(sharp.a, 0.0, 1.0), fxp.dof2.z > 0.5)), sharp.a);
+  return vec4<f32>(mix(sharp.rgb, b.rgb, b.a * select(1.0, clamp(sharp.a * fxp.dof2.z, 0.0, 1.0), fxp.dof2.z > 0.5)), sharp.a);
 }
 
 // Three eight-tap radial stages cover 8^3 positions using 24 reads. In logarithmic radius

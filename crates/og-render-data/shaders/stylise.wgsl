@@ -53,7 +53,7 @@ struct Stylise {
   dither_space: vec4<f32>,    // x: where the dither's cells lie (0 screen, 1 world, 2 object space, StyliseSpace::code), y: posterize mode (0 each channel, 1 value and tint apart)
   wash: vec4<f32>,            // the watercolour wash: x edge darkening, y granulation, z turbulence, w dry brush
   wash_paper: vec4<f32>,      // xyz: the wash's paper colour (linear), w: wobble (logical pixels)
-  print: vec4<f32>,           // x: halftone mode (0 one ink, 1 cmyk), y: misregistration (logical pixels), z: halftone region (0 every tone, 1 shade, 2 highlight), w: 1 hatching keeps the colour under its strokes
+  print: vec4<f32>,           // x: halftone mode (0 one ink, 1 cmyk), y: misregistration (logical pixels), z: halftone region (0 every tone, 1 shade, 2 highlight, 3 where the sun does not reach), w: 1 hatching keeps the colour under its strokes
   hatching_paper: vec4<f32>,  // rgb: paper (linear); w: aerial-perspective half-distance in metres (0 off)
   wash2: vec4<f32>,           // x: the wash's dilution (0 as painted, towards 1 thinned to the paper), y: 1 with an active under- or over-scene video plate
   strokes: vec4<f32>,         // x: the brush strokes (Paint::strokes; 0 none), y: 1 when ink is bridged from MaterialStyle.outlineWidth for plate pixels only
@@ -1249,6 +1249,8 @@ fn cmyk(p: vec2<f32>, surf: Surf, osurf: Surf, c: vec3<f32>, paper: vec3<f32>, r
 // The shade is the darkest tones, where full-tone dots would merge into
 // ink with a grid of paper holes between them: a checker, not dots.
 const BEN_DAY_REACH: f32 = 0.55;
+// The radius of a dot in the shade (halftoneRegion shadow), in cells.
+const DOT_RADIUS: f32 = 0.3;
 
 // Under a region the dots fade on surfaces turned away from the camera,
 // their face more than about 30 to 55 degrees off the view ray (the
@@ -1263,6 +1265,14 @@ fn facing(p: vec2<f32>) -> f32 {
   // The view ray in view space, where shape_at lies.
   let ray = (transpose(st.view_rotation) * vec4<f32>(view_dir(p), 0.0)).xyz;
   return smoothstep(0.6, 0.85, abs(dot(shape_at(px), ray)));
+}
+
+// How far `px` lies out of the sun: what the surface there left in the lit
+// image's alpha (lighting.wgsl sunlit_alpha); 0 on the sky and on what is
+// drawn as given, whose alpha is under a half.
+fn shade_at(px: vec2<i32>) -> f32 {
+  let a = textureLoad(scene_colour, px, 0).a;
+  return select(0.0, clamp(2.0 - 2.0 * a, 0.0, 1.0), a > 0.49);
 }
 
 fn halftone_region(p: vec2<f32>, t: f32) -> f32 {
@@ -1415,7 +1425,18 @@ fn lines(in: VsOut) -> vec3<f32> {
       c = mix(ground, st.hatching_color.rgb, ink * st.hatching.x);
     }
   }
-  if (st.halftone.x > 0.0) {
+  if (st.halftone.x > 0.0 && st.print.z > 2.5) {
+    // Dots of one size flat on the picture, the surface's own shade times
+    // the ink: they stand still while the scene moves behind them.
+    let shade = shade_at(px);
+    if (shade > 0.0) {
+      let a = st.halftone.z;
+      let r = vec2<f32>(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)) / st.halftone.y;
+      let edge = 0.5 / st.halftone.y;
+      let cover = 1.0 - smoothstep(DOT_RADIUS - edge, DOT_RADIUS + edge, length(fract(r) - 0.5));
+      c *= mix(vec3<f32>(1.0), st.halftone_color.rgb, cover * shade * st.halftone.x);
+    }
+  } else if (st.halftone.x > 0.0) {
     // Over every tone the dots reproduce the tone on white paper, merging
     // in the darks as print does. Under a region they are Ben-Day dots: a
     // tint printed over the region's own colour (lightened a little, so

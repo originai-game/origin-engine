@@ -271,6 +271,9 @@ pub(crate) struct Material {
     /// The rooms behind its panes, where it is a storey's windows
     /// (`buildings::windows`); 0 as the library has it.
     pub window_rooms: u32,
+    /// Kept as drawn, clear of what a style prints or paints over it
+    /// (`StandardMaterialDesc.paintDetail`): a door's leaf in a style.
+    pub kept: bool,
     /// Native glTF surface fields; maps name asset ids.
     pub fields: crate::cook::source_schemas::world::materials::Material,
 }

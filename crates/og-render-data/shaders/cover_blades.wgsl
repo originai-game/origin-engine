@@ -475,7 +475,8 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   s.translucency = select(transmission, grass.base_color.w, style_toon()) * (1.0 - in.far);
   let lit = surface_shade_from(s, at, own, under, decaled.emissive, 1.0, in.shading.x, grass_light(p));
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), out_a); }
-  return vec4<f32>(apply_fog(shaded_color(lit), p), out_a);
+  // (Under MSAA it is the blade's coverage.)
+  return vec4<f32>(apply_fog(shaded_color(lit), p), select(out_a, sunlit_alpha(own.lit, 0.0), frame.texture_lod.z <= 1.0));
 }
 
 // Whether a depth pass leaves a fragment out: past a far strip's blades or

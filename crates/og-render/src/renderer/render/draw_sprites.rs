@@ -27,9 +27,12 @@ impl Renderer {
         let mut draws = 0;
         pass.set_bind_group(2, fx, &[]);
         let mut current: Option<(bool, SpriteBlend, bool, bool)> = None;
-        // The main pass's plate or authored sky set the HDR alpha already.
-        let mut covered =
-            !view && (self.plate_group(scene).is_some() || self.authored_environment(scene));
+        // The main pass's plate or authored sky set the HDR alpha already, and
+        // so does what a halftone prints by (`Renderer::tone_mapped`).
+        let mut covered = !view
+            && (self.plate_group(scene).is_some()
+                || self.authored_environment(scene)
+                || scene.look.stylise.prints_shadow());
         for run in runs {
             // A 2D particle system simulated in compute draws its range of
             // its own buffer as its source draws.

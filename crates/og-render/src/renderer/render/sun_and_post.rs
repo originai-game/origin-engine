@@ -121,7 +121,7 @@ impl Renderer {
             camera.exposure,
             &post_fx,
             glow,
-            sprite_frame.untonemapped || self.has_plate(scene) || self.authored_environment(scene),
+            self.tone_mapped(scene, sprite_frame.untonemapped),
             taa,
             scene.frame.tick,
             self.history_size(),

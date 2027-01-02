@@ -672,6 +672,7 @@ row!(
         iris_radius: f32,
         iris_depth: f32,
         min_width: f32,
+        paint_detail: f32,
         car_paint: f32,
         /// 1: the roughness map's red is a leaf's optical thickness.
         leaf_depth: u32,

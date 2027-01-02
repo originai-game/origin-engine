@@ -12,7 +12,7 @@
 struct Post {
   exposure: vec4<f32>,  // x: manual ev, or auto exposure's compensation, y: manual (0) or auto (1: `luminance` holds the adapted exposure and what the frame is shown with), z: min ev, w: max ev
   bloom: vec4<f32>,     // x: threshold, y: knee, z: intensity (0: off)
-  mode: vec4<f32>,      // x: tonemap (0 ACES, 1 none, 2 AgX, 3 Khronos PBR Neutral), y: 1 when the lit image's alpha is the tone-mapped fraction (untonemapped sprites), z: 1 when the lit image feeds bloom, w: 1 when the glow buffer does
+  mode: vec4<f32>,      // x: tonemap (0 ACES, 1 none, 2 AgX, 3 Khronos PBR Neutral), y: what the lit image's alpha is times to be the tone-mapped fraction (untonemapped sprites; 0: none), z: 1 when the lit image feeds bloom, w: 1 when the glow buffer does
   grade: vec4<f32>,     // x: LUT intensity (0 off), y: vignette intensity (0 off), z: vignette radius, w: vignette smoothness
   vignette: vec4<f32>,  // rgb: vignette colour, w: chromatic aberration at the corners (uv units, 0 off)
   grain: vec4<f32>,     // x: grain intensity (0 off), y: its size in pixels, z: its seed (0..1), w: the sharpening's strength (0 off)
@@ -82,6 +82,12 @@ fn night_vision(c: vec3<f32>) -> vec3<f32> {
   return mix(c, sunk * hue, night * rods_share);
 }
 
+// The fraction of a pixel to tone map, from the lit image's alpha: its upper
+// half may hold the sun's reach instead (lighting.wgsl sunlit_alpha, mode.y 2).
+fn tone_mapped_share(a: f32) -> f32 {
+  return clamp(finite_or(a, 1.0) * post.mode.y, 0.0, 1.0);
+}
+
 fn tonemapped(uv: vec2<f32>) -> vec3<f32> {
   let curved = curve(uv);
   if (post.mode.y < 0.5) { return curved; }
@@ -98,7 +104,7 @@ fn tonemapped(uv: vec2<f32>) -> vec3<f32> {
     if (post.hdr.x > 0.0) { raw += tone_curve_hdr(glow, post.mode.x, post.hdr, post.agx); } else { raw += tone_curve(glow, post.mode.x, post.agx); }
   }
   let top = max(post.hdr.x, 1.0);
-  return mix(clamp(raw, vec3<f32>(0.0), vec3<f32>(top)), curved, clamp(finite_or(lit.a, 1.0), 0.0, 1.0));
+  return mix(clamp(raw, vec3<f32>(0.0), vec3<f32>(top)), curved, tone_mapped_share(lit.a));
 }
 
 // Filament's starburst (colorGrading.mat `starburst`, google/filament
@@ -262,7 +268,7 @@ fn bloom_source_size() -> vec2<f32> {
 fn bloom_tap(uv: vec2<f32>) -> vec3<f32> {
   let s = textureSampleLevel(source, linear_sampler, uv, 0.0);
   let rgb = max(finite_half3(s.rgb), vec3<f32>(0.0));
-  if (post.mode.y > 0.5) { return rgb * clamp(finite_or(s.a, 1.0), 0.0, 1.0); }
+  if (post.mode.y > 0.5) { return rgb * tone_mapped_share(s.a); }
   return rgb;
 }
 

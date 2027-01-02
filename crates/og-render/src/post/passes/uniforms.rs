@@ -46,9 +46,7 @@ impl PostPasses {
     }
 
     /// Writes the post uniform. `glow`: the glow buffer feeds the bloom
-    /// chain; `untonemapped`: the lit image's alpha is the fraction of each
-    /// pixel to tone map (sprites drawn untonemapped lowered it); `tick`
-    /// seeds the grain; `flare`:
+    /// chain; `tone_mapped`: `Renderer::tone_mapped`; `tick` seeds the grain; `flare`:
     /// the lens flare's passes run, with the starburst's turn with the
     /// camera; `hdr`: the tone curves' HDR settings this frame
     /// (`display::Output::curve`).
@@ -59,7 +57,7 @@ impl PostPasses {
         exposure: Exposure,
         post: &PostEffects,
         glow: bool,
-        untonemapped: bool,
+        tone_mapped: f32,
         taa: bool,
         tick: u64,
         size: (u32, u32),
@@ -68,7 +66,7 @@ impl PostPasses {
     ) {
         let exposure = Self::exposure_rows(exposure);
         self.exposure_hist
-            .write_params(queue, untonemapped, post.exposure_meter);
+            .write_params(queue, tone_mapped, post.exposure_meter);
         let lit_bloom = post.bloom.filter(|b| b.intensity > 0.0);
         // Every blur level adds the same DC energy to the pyramid, so what
         // the chain adds back is divided by its levels once: an intensity
@@ -126,12 +124,7 @@ impl PostPasses {
             hdr,
             exposure,
             bloom,
-            mode: [
-                tonemap,
-                untonemapped as u32 as f32,
-                lit_feeds as u32 as f32,
-                glow_scale,
-            ],
+            mode: [tonemap, tone_mapped, lit_feeds as u32 as f32, glow_scale],
             grade: [
                 // The adjusted table carries the grading at its intensity.
                 if post.adjust().is_some() {

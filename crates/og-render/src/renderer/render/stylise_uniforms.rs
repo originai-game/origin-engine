@@ -270,6 +270,7 @@ impl Renderer {
                         stylise::HalftoneRegion::All => 0.0,
                         stylise::HalftoneRegion::Shade => 1.0,
                         stylise::HalftoneRegion::Highlight => 2.0,
+                        stylise::HalftoneRegion::Shadow => 3.0,
                     }),
                     hc.map_or(0.0, |h| f32::from(h.keep_color)),
                 ],

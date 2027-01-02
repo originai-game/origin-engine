@@ -187,7 +187,7 @@ impl Renderer {
                 scene.look.stylise.material.outline_near_cap.clamp(1.0, 4.0),
             ],
             style_line: [
-                0.0,
+                f32::from(scene.look.stylise.prints_shadow()),
                 0.0,
                 0.0,
                 scene.look.stylise.material.outline_width.clamp(0.0, 31.0),

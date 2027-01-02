@@ -98,6 +98,7 @@ pub(crate) fn declaration(
             }
             Ok(Material {
                 window_rooms: 0,
+                kept: false,
                 name: m.name,
                 form,
                 pattern,

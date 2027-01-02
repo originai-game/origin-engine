@@ -344,6 +344,7 @@ impl CookedMaterial {
             || self.surface.hair > 0.0
             || self.surface.iris_radius > 0.0
             || self.surface.min_width > 0.0
+            || self.surface.paint_detail > 0.0
             || self.unlit
             || self.leaf()
             || self.double_sided
@@ -1058,6 +1059,7 @@ impl CookedModel {
                     iris_radius: m.iris_radius,
                     iris_depth: m.iris_depth,
                     min_width: m.min_width,
+                    paint_detail: m.paint_detail,
                     car_paint: m.car_paint,
                     leaf_depth: m.leaf_depth != 0,
                     window_rooms: m.window_rooms,

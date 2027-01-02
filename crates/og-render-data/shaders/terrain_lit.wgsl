@@ -472,7 +472,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident
   if (debug_clay) { return vec4<f32>(exposed(lit.direct + lit.diffuse), 1.0); }
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }
   if (view == 1u) { return vec4<f32>(cascade_tint(cascade_index(p)) * 4.0, 1.0); }
-  return vec4<f32>(apply_fog(shaded_color(lit), p), 1.0);
+  return vec4<f32>(apply_fog(shaded_color(lit), p), sunlit_alpha(sun.lit, 0.0));
 }
 
 // The prepass's targets for a fragment of the ground or a stamp: `n` its

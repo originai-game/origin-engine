@@ -300,6 +300,7 @@ pub fn cook(
             iris_radius: surface.iris_radius,
             iris_depth: surface.iris_depth,
             min_width: surface.min_width,
+            paint_detail: surface.paint_detail,
             car_paint: surface.car_paint,
             leaf_depth: surface.leaf_depth.into(),
             window_rooms: surface.window_rooms,

@@ -147,6 +147,7 @@ impl Renderer {
         // Part of the scene keeps its authored colour: what is composited
         // over it brings its own share of the tone curve.
         let authored = self.has_plate(scene) || self.authored_environment(scene);
+        let share = self.oit_share(scene);
         let fog_depth = self.graph.try_view(GraphTarget::FogDepth);
         let resolve_depth = |encoder: &mut crate::Encoder, target: &wgpu::TextureView| {
             self.view_depth
@@ -1045,7 +1046,7 @@ impl Renderer {
                         .filter(|_| marked)
                         .map(|view| (view, !reactive_written.replace(true)));
                     stats.draw_calls +=
-                        self.encode_oit_resolve(encoder, mode, reactive, Some(rect), authored);
+                        self.encode_oit_resolve(encoder, mode, reactive, Some(rect), share);
                     if msaa {
                         // Resolves the samples the copy below reads.
                         drop(begin(encoder, false, true, "main (behind glass)", config));
@@ -1054,7 +1055,7 @@ impl Renderer {
                     let mut pass = begin(encoder, false, true, "main (behind glass)", config);
                     let [x, y, w, h] = rect;
                     pass.set_scissor_rect(x, y, w, h);
-                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked, authored);
+                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked, share);
                 }
             }
             copy_refracted(encoder);
@@ -1401,14 +1402,14 @@ impl Renderer {
                         .filter(|_| marked)
                         .map(|view| (view, !reactive_written.replace(true)));
                     stats.draw_calls +=
-                        self.encode_oit_resolve(encoder, mode, reactive, None, authored);
+                        self.encode_oit_resolve(encoder, mode, reactive, None, share);
                 }
                 // Over the resolved scene: the billboards the OIT pass
                 // cannot take, back to front, then half-res soft clouds,
                 // then what adds light (never weighted down).
                 pass = begin(encoder, false, distort, "main (after oit)", target_config);
                 if mode != oit::Oit::List {
-                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked, authored);
+                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked, share);
                 }
                 pass.set_bind_group(0, frame_bind_group, &[]);
                 pass.set_bind_group(2, fx_group, &[]);
@@ -1493,6 +1494,7 @@ impl Renderer {
                 crate::post::reactive::pick(&self.sprite.plate_over_pipeline, marked)
         {
             let already_covered = sprite_frame.untonemapped
+                || scene.look.stylise.prints_shadow()
                 || self.plate_group(scene).is_some()
                 || self.authored_environment(scene);
             if !already_covered

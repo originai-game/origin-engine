@@ -808,5 +808,6 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     // Debug: the cascade covering this pixel.
     return vec4<f32>(cascade_tint(cascade_index(in.world_pos)) * 4.0, 1.0);
   }
+  if (toon && !oit_pass && (mode & 12u) == 0u && !uses_coverage(frame.texture_lod.z)) { return vec4<f32>(color, sunlit_alpha(reached, material.uv[3].z)); }
   return vec4<f32>(color, alpha);
 }

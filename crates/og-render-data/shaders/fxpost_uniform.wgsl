@@ -13,7 +13,7 @@ struct FxPost {
   outline: vec4<f32>,         // x: scene width (0: none), y: depth threshold, z: normal threshold
   lines: vec4<f32>,           // the style's lines on folds: x: their share of its line's width (0: none), y: its outline distance (0: constant), z: its line's width
   dof: vec4<f32>,             // x: focus distance, y: focus range, z: max blur (full-res px), w: falloff
-  dof2: vec4<f32>,            // x: taps, y: tilt-shift band (0 by depth), z: 1 when the lit image's alpha is the tone-mapped fraction (drawn-as-given pixels stay sharp)
+  dof2: vec4<f32>,            // x: taps, y: tilt-shift band (0 by depth), z: what the lit image's alpha is times to be the tone-mapped fraction (drawn-as-given pixels stay sharp; 0: none)
   mb: vec4<f32>,              // x: shutter, y: samples, z: max px, w: as dof2.z
   bands: vec4<f32>,           // x: depth bands (0: none), y: near, z: far, w: flatten
   bands_near: vec4<f32>,      // the nearest band's colour (linear)

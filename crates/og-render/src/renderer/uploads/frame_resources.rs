@@ -133,6 +133,20 @@ impl Renderer {
         Some((map, blend))
     }
 
+    /// What the lit image's alpha is times to be the fraction of a pixel to
+    /// tone map, which `sprites` drawn as given, a camera's plate and a
+    /// background of its own lower; 0: all of it. A halftone in the shade
+    /// keeps the alpha's upper half (lighting.wgsl `sunlit_alpha`).
+    pub(crate) fn tone_mapped(&self, scene: &RenderScene, sprites: bool) -> f32 {
+        if !sprites && !self.has_plate(scene) && !self.authored_environment(scene) {
+            0.0
+        } else if scene.look.stylise.prints_shadow() {
+            2.0
+        } else {
+            1.0
+        }
+    }
+
     /// The sky pass's uniform for this frame: the background's blurriness
     /// and the map it draws (`SkyParams`).
     pub(crate) fn authored_environment(&self, scene: &RenderScene) -> bool {

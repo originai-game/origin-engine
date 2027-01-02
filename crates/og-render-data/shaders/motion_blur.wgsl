@@ -137,5 +137,5 @@ fn fs_motion_blur(in: VsOut) -> @location(0) vec4<f32> {
     weight += w;
   }
   // Drawn as given (alpha below 1): no camera moved it.
-  return vec4<f32>(mix(c.rgb, sum / max(weight, 1e-4), select(1.0, clamp(c.a, 0.0, 1.0), fxp.mb.w > 0.5)), c.a);
+  return vec4<f32>(mix(c.rgb, sum / max(weight, 1e-4), select(1.0, clamp(c.a * fxp.mb.w, 0.0, 1.0), fxp.mb.w > 0.5)), c.a);
 }

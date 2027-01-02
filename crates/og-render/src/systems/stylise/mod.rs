@@ -368,6 +368,9 @@ pub enum HalftoneRegion {
     Shade,
     /// The highlights only.
     Highlight,
+    /// Where the sun does not reach, which the lit surfaces leave in the lit
+    /// image's alpha (lighting.wgsl `sunlit_alpha`).
+    Shadow,
 }
 
 /// Halftone dots on a rotated grid.
@@ -908,6 +911,12 @@ impl Stylise {
         self.surface_spaces()
             .iter()
             .any(|s| s.is_some_and(StyliseSpace::on_surfaces))
+    }
+
+    /// Whether the halftone prints where the sun does not reach.
+    pub(crate) fn prints_shadow(&self) -> bool {
+        self.halftone
+            .is_some_and(|h| h.strength > 0.0 && h.region == HalftoneRegion::Shadow)
     }
 
     /// Whether the halftone prints under a region (Ben-Day dots), whose

@@ -41,7 +41,7 @@ fn bloom_source_size() -> vec2<f32> {
 fn bloom_tap(uv: vec2<f32>) -> vec3<f32> {
   let s = textureSampleLevel(source, linear_sampler, uv, 0.0);
   let rgb = max(finite_half3(s.rgb), vec3<f32>(0.0));
-  if (post.mode.y > 0.5) { return rgb * clamp(finite_or(s.a, 1.0), 0.0, 1.0); }
+  if (post.mode.y > 0.5) { return rgb * clamp(finite_or(s.a, 1.0) * post.mode.y, 0.0, 1.0); }
   return rgb;
 }
 

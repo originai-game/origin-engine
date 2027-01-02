@@ -988,6 +988,10 @@ fn fs_resolve_share(@builtin(position) pos: vec4<f32>, @builtin(sample_index) s:
   let c = oit_resolve(vec2<i32>(pos.xy), s);
   return vec4<f32>(0.0, 0.0, 0.0, tone_share(c.rgb, c.a));
 }
+@fragment
+fn fs_resolve_clear(@builtin(position) pos: vec4<f32>, @builtin(sample_index) s: u32) -> @location(0) vec4<f32> {
+  return vec4<f32>(0.0, 0.0, 0.0, min(4.0 * oit_resolve(vec2<i32>(pos.xy), s).a, 1.0));
+}
 "
     } else {
         "@fragment
@@ -1003,15 +1007,31 @@ fn fs_resolve_share(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32>
   let c = oit_resolve(vec2<i32>(pos.xy), 0u);
   return vec4<f32>(0.0, 0.0, 0.0, tone_share(c.rgb, c.a));
 }
+@fragment
+fn fs_resolve_clear(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  return vec4<f32>(0.0, 0.0, 0.0, min(4.0 * oit_resolve(vec2<i32>(pos.xy), 0u).a, 1.0));
+}
 "
     });
     s
 }
 
-/// A resolve pipeline's samples, specialized list limit and whether it draws
-/// the tone-mapped share ([`TONE_SHARE`](crate::particles::blend::TONE_SHARE),
-/// over a scene part of which keeps its authored colour), not the colour.
-type ResolveKey = (u32, Option<u32>, bool);
+/// What the resolve's second draw moves the HDR target's alpha towards 1 by
+/// ([`TONE_SHARE`](crate::particles::blend::TONE_SHARE)).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Share {
+    /// The tone-mapped share, over a scene part of which keeps its authored
+    /// colour.
+    Tone,
+    /// Its cover, whole from a quarter on, over a scene whose alpha holds the
+    /// sun's reach (lighting.wgsl `sunlit_alpha`): no dots are printed on a
+    /// window for the dark room behind it.
+    Clear,
+}
+
+/// A resolve pipeline's samples, specialized list limit and the share it
+/// draws (`None`: the colour).
+type ResolveKey = (u32, Option<u32>, Option<Share>);
 
 /// The resolve's pipelines, made at first use; at `1 | MARKED`
 /// (post/reactive.rs) with the reactive target beside the HDR one, where it
@@ -1034,7 +1054,7 @@ impl Resolver {
         device: &wgpu::Device,
         samples: u32,
         list_limit: Option<u32>,
-        share: bool,
+        share: Option<Share>,
     ) {
         use crate::deferred::{Deferred, OwnedFragmentState, OwnedRenderPipelineDesc, Start};
         let list_limit = list_limit.map(|n| n.clamp(1, MAX_TRANSPARENCY_LAYERS));
@@ -1115,10 +1135,10 @@ impl Resolver {
                         },
                         fragment: Some(OwnedFragmentState {
                             module,
-                            entry_point: if share {
-                                "fs_resolve_share"
-                            } else {
-                                "fs_resolve"
+                            entry_point: match share {
+                                Some(Share::Tone) => "fs_resolve_share",
+                                Some(Share::Clear) => "fs_resolve_clear",
+                                None => "fs_resolve",
                             }
                             .into(),
                             overrides: Vec::new(),
@@ -1128,7 +1148,7 @@ impl Resolver {
                             targets: [
                                 Some(wgpu::ColorTargetState {
                                     format: crate::HDR_FORMAT,
-                                    blend: Some(if share {
+                                    blend: Some(if share.is_some() {
                                         TONE_SHARE
                                     } else {
                                         blend_state(crate::FxBlend::Ordered)
@@ -1136,7 +1156,7 @@ impl Resolver {
                                     write_mask: wgpu::ColorWrites::ALL,
                                 }),
                                 marked.then(|| {
-                                    crate::post::reactive::marked_as(if share {
+                                    crate::post::reactive::marked_as(if share.is_some() {
                                         wgpu::ColorWrites::empty()
                                     } else {
                                         wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN
@@ -1159,7 +1179,7 @@ impl Resolver {
         &self,
         samples: u32,
         list_limit: Option<u32>,
-        share: bool,
+        share: Option<Share>,
     ) -> Option<(&wgpu::BindGroupLayout, &wgpu::RenderPipeline)> {
         let list_limit = list_limit.map(|n| n.clamp(1, MAX_TRANSPARENCY_LAYERS));
         let (layout, pipeline) = self.pipelines.get(&(samples, list_limit, share))?;

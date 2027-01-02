@@ -112,6 +112,8 @@ pub enum HalftoneRegion {
     shade,
     /// The highlights only.
     highlight,
+    /// Where the sun does not reach toon surfaces and the terrain, whatever the tone there: a dark door in the sun stays clear. Round dots of one size, flat on the picture, each the surface's own colour times halftoneColor; they stand still as the camera moves. StandardMaterialDesc.paintDetail 1 keeps a material clear of them, as a building's doors are; so is whatever is seen through glass.
+    shadow,
 }
 
 /// A HalftoneRegion field: the variant's index.
@@ -407,7 +409,7 @@ pub struct Stylise {
     #[og::max(8)]
     #[og::tunable]
     pub halftoneMisregistration: f32,
-    /// Which tones the halftone prints on: all, the shade only or the highlights only (the darkest or lightest third of the tones). Under a region the dots are Ben-Day dots, a tint over the region's own colour at most 0.4 of a cell wide. They fade to flat ink on surfaces turned away from the camera.
+    /// Where the halftone prints: on all tones, the shade only or the highlights only (the darkest or lightest third of the tones), or in the shadow, where the sun does not reach. Under a region the dots are Ben-Day dots, a tint over the region's own colour at most 0.4 of a cell wide. They fade to flat ink on surfaces turned away from the camera.
     pub halftoneRegion: HalftoneRegion,
     #[og::group("Colour hatching")]
     /// Colour hatching: the ground is a light wash of its own colour and each stroke is that colour darkened towards hatchingColor, so hue and chroma stay under the strokes; false lays strokes of hatchingColor over a paper-light ground.

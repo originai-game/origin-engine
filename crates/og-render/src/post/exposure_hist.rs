@@ -351,17 +351,11 @@ impl ExposureHistPass {
         self.telemetry.finish(device, exposure_ev100)
     }
 
-    /// The meters' parameters: whether the lit image's alpha is its
-    /// tone-mapped fraction, and `meter`'s window and centre weight.
-    pub fn write_params(
-        &self,
-        queue: &wgpu::Queue,
-        untonemapped: bool,
-        meter: crate::ExposureMeter,
-    ) {
+    /// The meters' parameters: `Renderer::tone_mapped`, and `meter`'s window and centre weight.
+    pub fn write_params(&self, queue: &wgpu::Queue, tone_mapped: f32, meter: crate::ExposureMeter) {
         let (low, high) = meter.window();
         let u = HistParams {
-            flags: [f32::from(u8::from(untonemapped)), 0.0, 0.0, 0.0],
+            flags: [tone_mapped, 0.0, 0.0, 0.0],
             window: [low, high, meter.centre.clamp(0.0, 1.0), 0.0],
         };
         crate::traffic::write_buffer(queue, &self.params, 0, bytemuck::bytes_of(&u));
