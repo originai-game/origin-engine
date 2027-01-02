@@ -949,12 +949,13 @@ impl Sim {
 
 type ControllerPath = (rp::RigidBodyHandle, rp::Pose, rp::Pose);
 
-/// A game-authored pose edit detaches saved support; it is not platform carry.
+/// A place the game writes detaches saved support; it is not platform carry.
+/// Turning it where it is does not: a character turns as it jumps, falls and swims.
 /// New or rebuilt bodies have no tracked frame to inherit support from.
 pub(crate) fn controller_teleported(sim: &Sim, b: &Body) -> bool {
     sim.bodies
         .get(&b.entity.to_bits())
-        .is_none_or(|t| b.placed_elsewhere(t.position, t.quaternion))
+        .is_none_or(|t| b.placed_elsewhere(t.position, b.quaternion))
 }
 
 /// The pre-step controller phase: sync has finished; every controller sees
