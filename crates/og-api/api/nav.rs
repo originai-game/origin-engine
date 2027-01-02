@@ -1017,7 +1017,7 @@ pub fn flowAt(
 ) -> Vector3 {
 }
 
-/// A cooked file.navmesh TS declaration: agent profiles, voxel sizes, bounds and explicit geometry from a scene's static colliders and models, imported models, terrains or boxes, baked by og cook. Each call answers a fresh copy as baked, the caller's own: free it with og.nav.destroy (og.load.release frees the copies still alive). An edit through one handle of the asset (obstacles, carves, areas, links, rebuilt tiles) reaches every handle of it loaded then, its other profiles' and a scene's too.
+/// A cooked file.navmesh TS declaration: agent profiles, voxel sizes, bounds and explicit geometry from a scene's static colliders and models, imported models, terrains or boxes, baked by og cook. Each call answers a fresh copy as baked, its doors (links of kind `door`) open or shut as they are now on the handles already loaded, the caller's own: free it with og.nav.destroy (og.load.release frees the copies still alive). An edit through one handle of the asset (obstacles, carves, areas, links, rebuilt tiles) reaches every handle of it loaded then, its other profiles' and a scene's too.
 #[og::returns(
     "Refused for a path that is not a cooked navmesh, or a profile it does not have (naming the ones it has)."
 )]
