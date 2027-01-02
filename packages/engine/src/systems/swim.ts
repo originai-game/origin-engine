@@ -31,6 +31,8 @@ const [ENTER, CHANGE, LEAVE] = [0.3, 0.45, 0.35];
 const [STEEP, TILT] = [1.2, 5];
 /** How fast it takes to the depth it floats at, and follows the waves things raise, a second. */
 const [HOLD, FOLLOW] = [10, 3];
+/** No sea lifts it faster than this, metres a second: a surface that jumps is other water, which it comes up to by itself. */
+const LIFT = 3;
 
 interface Person { clips: readonly ClipInfo[]; k: number }
 const persons = new WeakMap<World, Map<number, Person>>();
@@ -116,7 +118,7 @@ function step(world: World, e: Entity, dt: number): void {
   }
   const controller = world.has(e, og.CharacterController) ? must(world.get(e, og.CharacterController)) : null, vy = controller?.velocity.y ?? 0;
   // The sea's waves carry it at once. Those it raises itself, and the hole it digs as it goes under, it follows a little behind.
-  const floats = s.state !== "none", surface = water ? water.height - water.raised : g.surface, rise = floats ? (surface - g.surface) / dt : 0;
+  const floats = s.state !== "none", surface = water ? water.height - water.raised : g.surface, rise = floats ? clamp((surface - g.surface) / dt, -LIFT, LIFT) : 0;
   const raised = !water ? 0 : floats ? g.raised + (water.raised - g.raised) * (1 - math.exp(-FOLLOW * dt)) : water.raised, depth = water ? surface + raised - position.y : 0;
   if (surface !== g.surface || raised !== g.raised) must(world.set(e, og.Swimming, { surface, raised }));
   // Up at the surface there is nothing to rise through.
