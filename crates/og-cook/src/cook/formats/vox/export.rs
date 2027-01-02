@@ -397,7 +397,10 @@ impl Bin {
         }
         json["accessors"] = std::mem::take(&mut self.accessors).into();
         json["bufferViews"] = std::mem::take(&mut self.views).into();
-        json["buffers"] = serde_json::json!([{ "byteLength": self.bytes.len() }]);
+        // A skeleton with no mesh and no clip has nothing to hold.
+        if !self.bytes.is_empty() {
+            json["buffers"] = serde_json::json!([{ "byteLength": self.bytes.len() }]);
+        }
         let text = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
         Ok(og_interop::gltf::write::pack(&text, &self.bytes))
     }
