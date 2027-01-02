@@ -1212,6 +1212,20 @@ fn additional_clips(
             .map_err(|e| fail(e.to_string()))?;
         let source_map =
             humanoid(rigs, lib_settings.rig.as_deref(), &library.skeleton).map_err(fail)?;
+        let missing = source_map.missing();
+        if target_map.is_person() && !missing.is_empty() && lib_settings.rig.is_none() {
+            let bones = missing.iter().map(|b| format!("{b}: '<node>'"));
+            let names = library.skeleton.nodes.iter().map(|n| n.name.as_str());
+            return Err(fail(format!(
+                "its skeleton has no bone recognised as {}; name them in a rig, export default file.rig({{bones: {{{}}}}}), with null for one it does not have, and give the library's import animation: {{rig: ref('<that file>')}}. Its nodes: {}",
+                missing.join(", "),
+                bones.collect::<Vec<_>>().join(", "),
+                names
+                    .filter(|n| !n.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
         for c in &library.clips {
             if own.clip(&c.name).is_some() || extra.iter().any(|x| x.name == c.name) {
                 notes.push(format!(
