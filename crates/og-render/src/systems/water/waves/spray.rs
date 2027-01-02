@@ -9,11 +9,12 @@ use crate::{
     Burst, ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleEmitter, RenderScene,
     SeaForm, SimulationSpace, WaterBody, WaterForm,
 };
-use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
+use glam::{Mat4, Vec2, Vec3, Vec3Swizzles};
 use og_core::hash::{pcg, unit24};
 use og_core::math::{sin_cos, smoothstep};
 use og_env::ocean::{GRAVITY, OCEAN_WAVES, Shoaling};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::Arc;
 
 // Eight surveys per second, each kept through its last particle's flight. A
 // seek rebuilds only this window.
@@ -188,6 +189,27 @@ impl Survey {
                 }
             })
             .collect();
+        let sample = |p: Vec2| {
+            let rest = base + p;
+            let sh = sea.shore.as_ref().map_or(Shoaling::OPEN, |s| {
+                ocean.shoaling(
+                    s.field.sample(rest - (s.origin - s.field.origin)),
+                    &s.trains,
+                    trains,
+                )
+            });
+            let (d, strength) = crest(ocean, &phases, p, &sh, threshold);
+            let at = rest + d.xz();
+            if strength <= 0.0 || hulls.iter().any(|h| h(at)) {
+                return None;
+            }
+            let level = extent::rest_height(body, at)?;
+            let pos = at.extend(level + d.y).xzy();
+            let heading = wind * (0.18 + 0.27 * torn) + sh.inshore * (sh.breaking * 1.5);
+            let velocity = heading.extend(1.5 + 2.0 * strength.sqrt()).xzy();
+            let across = wind.normalize_or_zero().lerp(sh.inshore, sh.breaking);
+            Some((pos, velocity, strength, across.normalize_or(Vec2::X).perp()))
+        };
         let mut sites = Vec::new();
         for i in 0..24 * 24 {
             let h = pcg(i ^ pcg(self.index as u32));
@@ -199,47 +221,60 @@ impl Survey {
             if delta.dot(forward) < 0.55 * delta.length() && forward != Vec2::ZERO {
                 continue;
             }
-            let sh = sea.shore.as_ref().map_or(Shoaling::OPEN, |s| {
-                ocean.shoaling(
-                    s.field.sample(rest - (s.origin - s.field.origin)),
-                    &s.trains,
-                    trains,
-                )
-            });
-            let (d, strength) = crest(ocean, &phases, p, &sh, threshold);
-            let at = rest + d.xz();
-            if strength <= 0.0 {
-                continue;
-            }
-            let Some(level) = extent::rest_height(body, at) else {
+            let Some((pos, velocity, strength, tangent)) = sample(p) else {
                 continue;
             };
-            let pos = at.extend(level + d.y).xzy();
-            if hulls.iter().any(|h| h(at)) {
-                continue;
-            }
             let score = strength / (100.0 + pos.distance_squared(eye));
-            let heading = wind * (0.18 + 0.27 * torn) + sh.inshore * (sh.breaking * 1.5);
-            sites.push((score, pos, heading, strength));
+            sites.push((score, p, pos, velocity, strength, tangent));
         }
         sites.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let most = BURSTS[0] + (BURSTS[1] - BURSTS[0]) * torn;
         let sites = sites.into_iter().take(most.round() as usize);
-        for (k, (_, pos, heading, strength)) in sites.enumerate() {
+        for (k, (_, p, pos, velocity, strength, tangent)) in sites.enumerate() {
             let count = (192.0 * strength * share * sea.mist).round() as u32;
             if count == 0 {
                 continue;
             }
             let seed = self.index.wrapping_mul(16) | k as u64;
-            let velocity = heading.extend(1.5 + 2.0 * strength.sqrt()).xzy();
-            let rotation = Quat::from_rotation_arc(Vec3::Y, velocity.normalize());
+            // Walk both ways while the same roller is breaking. Points closes
+            // its loop, so retrace the interior rather than chord the wave.
+            let mut ridge = vec![(Vec3::ZERO, velocity.normalize())];
+            for sign in [-1.0, 1.0] {
+                let (mut q, mut along) = (p, tangent);
+                for _ in 0..10 {
+                    q += along * (0.35 * sign);
+                    let Some((at, v, power, next)) = sample(q) else {
+                        break;
+                    };
+                    if power < 0.1 * strength || next.dot(along) < 0.5 {
+                        break;
+                    }
+                    ridge.push((at - pos, v.normalize()));
+                    along = next;
+                }
+                if sign < 0.0 {
+                    ridge.reverse();
+                }
+            }
+            let radius = ridge.iter().map(|(p, _)| p.length()).fold(0.0, f32::max);
+            let back = ridge.iter().skip(1).rev().skip(1);
+            let points: Arc<[_]> = ridge
+                .iter()
+                .chain(back)
+                .flat_map(|(p, v)| [p.extend(1.0).to_array(), v.extend(0.0).to_array()])
+                .collect();
+            let shape = EmitterShape::Points { radius };
             self.bursts.push(InternalSystem {
                 start: 0,
-                points: None,
+                points: Some(points.clone()),
                 id: ID_TAG | (seed & 0x0000_ffff_ffff_ffff),
                 seed,
-                transform: Mat4::from_rotation_translation(rotation, pos),
-                emitter: emitter((seconds % CYCLE) as f32, count, velocity.length(), torn),
+                transform: Mat4::from_translation(pos),
+                emitter: ParticleEmitter {
+                    shape,
+                    spread_degrees: 24.0,
+                    ..emitter((seconds % CYCLE) as f32, count, velocity.length(), torn)
+                },
             });
             // Off a crest torn by the wind streams a veil of drops too fine to tell apart.
             let veil = (220.0 * torn * strength.sqrt() * share * sea.mist).round() as u32;
@@ -247,11 +282,15 @@ impl Survey {
                 let seed = seed | 8;
                 self.bursts.push(InternalSystem {
                     start: 0,
-                    points: None,
+                    points: Some(points),
                     id: ID_TAG | (seed & 0x0000_ffff_ffff_ffff),
                     seed,
-                    transform: Mat4::from_rotation_translation(rotation, pos),
-                    emitter: spindrift((seconds % CYCLE) as f32, veil, wind.length()),
+                    transform: Mat4::from_translation(pos),
+                    emitter: ParticleEmitter {
+                        shape,
+                        spread_degrees: 16.0,
+                        ..spindrift((seconds % CYCLE) as f32, veil, wind.length())
+                    },
                 });
             }
         }
@@ -267,15 +306,11 @@ fn emitter(time: f32, count: u32, speed: f32, torn: f32) -> ParticleEmitter {
         rate: 0.0,
         duration: CYCLE as f32,
         bursts: vec![Burst::once(time, count)],
-        shape: EmitterShape::Cone {
-            angle_degrees: 32.0,
-            radius: 0.48,
-        },
         lifetime: [0.32 + 0.18 * torn, 0.68 + 0.87 * torn],
-        speed: [speed * 0.65, speed * 1.25],
+        speed: [speed * 0.35, speed * 1.55],
         // A drop stretches along its flight during the exposure. It breaks
         // into smaller drops as it flies, never inflates like a smoke puff.
-        size: [0.009, 0.044 - 0.014 * torn],
+        size: [0.004, 0.05 - 0.014 * torn],
         size_over_life: Curve::new(&[(0.0, 1.0), (1.0, 0.55)]),
         color: [1.0, 1.0, 1.0, 0.85],
         color_over_life: ColorCurve::new(&[
