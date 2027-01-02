@@ -283,7 +283,7 @@ impl Renderer {
                 || skinned_batches
                     .iter()
                     .any(|b| !b.transparent && self.rw.cache.materials[b.material].outline));
-        // The widest line, for the jump flood's reach (post::jfa_first): the
+        // The widest line, for the jump flood's reach (post::jfa_jumps): the
         // post outline's, the style's and each drawn material's, a styled
         // line grown up to its near cap (lighting.wgsl style_line_width).
         let style = &scene.look.stylise.material;

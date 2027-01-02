@@ -685,7 +685,7 @@ fn drawn_line(px: vec2<i32>, d0: f32, id: vec4<u32>, clump: bool, width: f32) ->
     }
     // One side of the fold alone holds its line.
     if (i % 2 == 0 && max(gap, rise) < least * 1.5 && !line_clump((outline_texel(q).x << 8u) | outline_texel(q).y)) {
-      w = max(w, fold * fold_at(px, o));
+      w = max(w, fold * fold_along(px, o));
     }
   }
   return w;
@@ -710,6 +710,18 @@ fn fold_at(px: vec2<i32>, o: vec2<i32>) -> f32 {
   let to_shape = shape_normal(tex_depth, fxp.inv_proj, prepass_px(px + 3 * o, size));
   if (1.0 - dot(from_shape, to_shape) <= 0.1 * fxp.outline.z) { return 0.0; }
   return smoothstep(0.1, 0.28, 1.0 - turn);
+}
+
+// fold_at where the fold runs on to both sides: a pixel that turns alone, on a
+// grazing board or a far frame, is a speck, not a line.
+fn fold_along(px: vec2<i32>, o: vec2<i32>) -> f32 {
+  var f = fold_at(px, o);
+  let along = vec2<i32>(o.y, o.x);
+  for (var s = -1; s <= 1 && f > 0.0; s += 2) {
+    let q = px + s * along;
+    f = min(f, max(fold_at(q, o), max(fold_at(q - o, o), fold_at(q + o, o))));
+  }
+  return f;
 }
 
 // `width` where the thing under `px` leaves room for it behind its edge
