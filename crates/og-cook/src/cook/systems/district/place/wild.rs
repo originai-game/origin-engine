@@ -205,16 +205,15 @@ impl Wild {
             })
         };
         vec![
-            (
-                "pavement",
-                made("alluvium", 2.4, 0.035, [0.34, 0.225, 0.145], 1),
-            ),
+            ("pavement", made("stony", 3.0, 0.04, [0.37, 0.25, 0.16], 1)),
             ("sand", made("sand", 2.0, 0.018, [0.5, 0.315, 0.17], 2)),
-            (
-                "gravel",
-                made("alluvium", 3.2, 0.08, [0.36, 0.265, 0.185], 3),
-            ),
+            ("gravel", made("stony", 3.4, 0.06, [0.38, 0.235, 0.15], 3)),
             ("rock", made("sandstone", 5.0, 0.12, [0.37, 0.185, 0.1], 4)),
+            // What its loose stones are of, near enough to see the grain.
+            (
+                "block",
+                made("sandstone", 1.2, 0.022, [0.34, 0.19, 0.115], 5),
+            ),
         ]
     }
 
@@ -229,6 +228,25 @@ impl Wild {
         for m in &self.mesas {
             rock.push(raise(polygon(&m.ring), m.high * 0.85, m.high * 0.34));
             rock.push(raise(polygon(&m.ring), 5.0, m.high * 0.66));
+            // It lies in heaps under what fell last, not in one even skirt.
+            let mut r = Draw::new(u64::from(seed), &format!("scree {} {}", m.at.x, m.at.y));
+            let ring: Vec<DVec2> = m.ring.iter().chain(&m.ring[..1]).copied().collect();
+            for (p, _) in stations(&ring, m.high * 0.8) {
+                if r.unit() < 0.3 {
+                    continue;
+                }
+                let out = (p - m.at).normalize_or_zero() * (m.high * r.range(0.45, 0.8));
+                let wide = m.high * r.range(0.05, 0.14);
+                let heap: Vec<DVec2> = (0..8)
+                    .map(|k| {
+                        let (s, c) = sin_cos(f64::from(k) * TAU / 8.0);
+                        p + out + DVec2::new(c, s) * wide
+                    })
+                    .collect();
+                // No steeper than loose stone lies.
+                let skirt = m.high * r.range(0.25, 0.45);
+                rock.push(raise(polygon(&heap), skirt, skirt * r.range(0.06, 0.15)));
+            }
         }
         // The sand's half of the land.
         let out = self.size;
@@ -280,8 +298,8 @@ impl Wild {
                         "weathering": {"rain": 0, "seep": 0}},
                     {"kind": "materials", "breakup": {"wavelength": 16, "octaves": 4}, "rules": [
                         {"layer": PAVEMENT, "bands": [{"input": "slope", "max": 20, "fade": 6, "breakup": 6}]},
-                        {"layer": GRAVEL, "bands": [{"input": "slope", "min": 17, "max": 42, "fade": 6, "breakup": 6}]},
-                        {"layer": ROCK, "weight": 2, "bands": [{"input": "slope", "min": 40, "fade": 5, "breakup": 5}]},
+                        {"layer": GRAVEL, "bands": [{"input": "slope", "min": 17, "max": 52, "fade": 6, "breakup": 6}]},
+                        {"layer": ROCK, "weight": 2, "bands": [{"input": "slope", "min": 50, "fade": 5, "breakup": 5}]},
                     ]},
                     {"kind": "edit", "edits": [
                         {"kind": "paint", "area": bed(8.0), "falloff": 5, "layer": GRAVEL, "strength": 0.95},
@@ -291,9 +309,9 @@ impl Wild {
             },
             "heightBlend": 0.2,
             "layers": [
-                layer("pavement", json!({"tile": 2.4, "displacement": 0.03, "cellVariation": 0.5, "macroTint": 0.5, "macroColor": [1.15, 0.95, 0.8]})),
+                layer("pavement", json!({"tile": 3.0, "displacement": 0.025, "cellVariation": 0.5, "macroTint": 0.5, "macroColor": [1.15, 0.95, 0.8]})),
                 layer("sand", json!({"tile": 2, "directed": true, "ground": "sand", "cover": 0.6, "macroTint": 0.3, "macroRelief": 0})),
-                layer("gravel", json!({"tile": 3.2, "displacement": 0.07, "cellVariation": 0.6, "heightContrast": 0.5})),
+                layer("gravel", json!({"tile": 3.4, "displacement": 0.04, "cellVariation": 0.6, "heightContrast": 0.5})),
                 layer("rock", json!({"tile": 5, "roughness": 0.9, "triplanar": true, "detail": 7, "detailStrength": 0.6})),
             ],
         })
@@ -302,32 +320,89 @@ impl Wild {
 
 /// What grows and lies there, by model: each one's name, its file.model's
 /// items and how wide the stem is one walks into (m; 0: none).
-fn things() -> Vec<(&'static str, Value, f64)> {
+fn things(rel: &str) -> Vec<(&'static str, Value, f64)> {
     let plant = |kind: &str, seed: u32, more: Value| {
         let mut desc = json!({"kind": kind, "seed": seed, "variants": 1});
         let own = desc.as_object_mut().expect("a plant");
         own.extend(more.as_object().expect("its fields").clone());
         json!([{"name": "plant", "input": {"kind": "plant", "desc": desc}}])
     };
+    // A column, how tall, thick and armed it is, and how long its arms and
+    // how low they leave it.
+    let cactus = |seed: u32, [long, thick, arms]: [f64; 3], [arm, low]: [f64; 2]| {
+        plant(
+            "cactus",
+            seed,
+            json!({
+                "trunk": {"length": long, "radius": thick, "children": arms as u32},
+                "branch1": {"length": arm, "start": low},
+            }),
+        )
+    };
+    // Dry land's bush: small grey leaves that hide none of its twigs.
+    let scrub = |seed: u32, leaves: u32, [color, color2]: [[f64; 3]; 2]| {
+        plant(
+            "shrub",
+            seed,
+            json!({
+                "bark": {"color": [0.2, 0.165, 0.13]},
+                "branch1": {"length": 1.0, "gnarliness": 0.24, "angle": 44, "children": 8},
+                "branch2": {"length": 0.5, "gnarliness": 0.22, "children": 6},
+                "branch3": {"length": 0.24, "gnarliness": 0.2},
+                "leaves": {"count": leaves, "size": 0.03, "width": 0.34, "color": color, "color2": color2, "season": 0, "translucency": 0.25},
+                "flowers": {"share": 0},
+            }),
+        )
+    };
+    // Grass the sun has dried where it stood.
+    let tuft = |seed: u32, stems: u32| {
+        plant(
+            "reed",
+            seed,
+            json!({
+                "bark": {"color": [0.36, 0.27, 0.13]},
+                "trunk": {"length": 0.02, "radius": 0.03, "children": stems},
+                "branch1": {"length": 0.55, "radius": 0.05, "angle": 30, "gnarliness": 0.07, "sections": 4},
+                "leaves": {"count": 4, "start": 0.0, "end": 0.6, "size": 0.4, "width": 0.025, "angle": 20, "color": [0.4, 0.3, 0.12], "color2": [0.52, 0.43, 0.22], "season": 0, "translucency": 0.4},
+                "flowers": {"share": 0},
+            }),
+        )
+    };
     let stone = |seed: u32, color: [f64; 3], up: f64| {
         json!([
-            {"name": "rock", "input": {"kind": "material", "desc": {"color": color, "roughness": 0.95}}},
+            {"name": "rock", "input": {"kind": "material", "desc": {"color": color, "surface": {"$ogRef": format!("{rel}#block")}}}},
             {"name": "stone", "input": {"kind": "part", "desc": {"material": "rock", "geometry": {
                 "kind": "rockGeometry", "desc": {"size": {"x": 1, "y": up, "z": 0.8}, "seed": seed, "detail": 3, "physics": false},
             }}}},
         ])
     };
     vec![
-        ("cactus-1", plant("cactus", 3, json!({})), 0.24),
-        ("cactus-2", plant("cactus", 8, json!({})), 0.24),
-        ("cactus-3", plant("cactus", 21, json!({})), 0.24),
-        ("shrub-1", plant("shrub", 6, json!({})), 0.0),
-        ("shrub-2", plant("shrub", 13, json!({})), 0.0),
-        ("stone-1", stone(3, [0.33, 0.19, 0.115], 0.6), 0.0),
-        ("stone-2", stone(8, [0.27, 0.15, 0.09], 0.5), 0.0),
-        ("stone-3", stone(15, [0.38, 0.25, 0.165], 0.7), 0.0),
-        ("boulder-1", stone(24, [0.33, 0.18, 0.105], 0.75), 0.42),
-        ("boulder-2", stone(31, [0.29, 0.155, 0.09], 0.65), 0.42),
+        ("cactus-1", cactus(3, [2.6, 0.17, 3.0], [1.1, 0.35]), 0.24),
+        ("cactus-2", cactus(8, [3.1, 0.2, 6.0], [1.4, 0.3]), 0.26),
+        ("cactus-3", cactus(21, [1.9, 0.15, 1.0], [0.8, 0.45]), 0.2),
+        ("cactus-4", cactus(34, [0.8, 0.13, 0.0], [0.5, 0.5]), 0.18),
+        (
+            "shrub-1",
+            scrub(6, 15, [[0.1, 0.115, 0.068], [0.16, 0.165, 0.105]]),
+            0.0,
+        ),
+        (
+            "shrub-2",
+            scrub(13, 9, [[0.125, 0.12, 0.062], [0.19, 0.17, 0.1]]),
+            0.0,
+        ),
+        (
+            "shrub-3",
+            scrub(27, 2, [[0.19, 0.145, 0.075], [0.26, 0.2, 0.11]]),
+            0.0,
+        ),
+        ("tuft-1", tuft(4, 60), 0.0),
+        ("tuft-2", tuft(11, 38), 0.0),
+        ("stone-1", stone(3, [1.0, 1.0, 1.0], 0.6), 0.0),
+        ("stone-2", stone(8, [0.8, 0.8, 0.8], 0.5), 0.0),
+        ("stone-3", stone(15, [1.1, 1.25, 1.35], 0.7), 0.0),
+        ("boulder-1", stone(24, [1.0, 0.95, 0.92], 0.75), 0.42),
+        ("boulder-2", stone(31, [0.86, 0.82, 0.8], 0.65), 0.42),
     ]
 }
 
@@ -374,7 +449,7 @@ pub(crate) fn build(
         }],
     };
 
-    let things = things();
+    let things = things(rel);
     let mut set: Vec<Instance> = Vec::new();
     let mut put = |name: &str, at: DVec3, yaw: f64, scale: f64| {
         let kind = (things.iter().position(|t| t.0 == name)).expect("a thing of the desert");
@@ -404,7 +479,7 @@ pub(crate) fn build(
         |p: DVec2| (turns.iter().map(|(k, at)| sin_cos(k.dot(p) + at).0)).sum::<f64>() / 6.0;
     let sandy = |p: DVec2| w.side(p) * w.lee > 0.0 && off(&w.bed, p) > 46.0;
     let green = w.density * (0.6 + 1.6 * w.wet);
-    for _ in 0..(area * 420.0 * green) as usize {
+    for _ in 0..(area * 620.0 * green) as usize {
         let p = DVec2::new(r.range(-half, half), r.range(-half, half));
         let (bed, lot, turn, size) = (off(&w.bed, p), r.unit(), r.range(0.0, TAU), r.unit());
         // Water lies longest by the bed.
@@ -416,37 +491,57 @@ pub(crate) fn build(
             continue;
         }
         let at = on(p) - DVec3::Y * 0.04;
-        if lot < 0.05 {
+        if lot < 0.034 {
             put(
-                ["cactus-1", "cactus-2", "cactus-3"][r.below(3)],
+                ["cactus-1", "cactus-2", "cactus-3", "cactus-4"][r.below(4)],
                 at,
                 turn,
-                0.7 + 1.3 * size,
+                0.75 + 0.75 * size,
             );
-        } else if lot < 0.9 {
+        } else if lot < 0.42 {
             put(
-                ["shrub-1", "shrub-2"][r.below(2)],
+                ["shrub-1", "shrub-2", "shrub-3"][r.below(3)],
                 at,
                 turn,
-                0.28 + 0.5 * size * size,
+                0.35 + 0.6 * size * size,
+            );
+        } else if lot < 0.95 {
+            put(
+                ["tuft-1", "tuft-2"][r.below(2)],
+                at,
+                turn,
+                0.55 + 0.7 * size,
             );
         }
     }
     // Stones: fallen from the walls, rolled down the bed, and here and there.
-    for _ in 0..(area * 260.0) as usize {
+    for _ in 0..(area * 2500.0) as usize {
         let p = DVec2::new(r.range(-half, half), r.range(-half, half));
         let (bed, foot) = (off(&w.bed, p), w.foot(p));
         let (pick, turn, size) = (r.below(3), r.range(0.0, TAU), r.unit());
-        let fallen = (1.0 - foot.abs() / 26.0).clamp(0.0, 1.0);
+        // Past the foot of the scree they lie in tongues, fewer the farther.
+        let past = (foot / 46.0).max(0.0);
+        let fallen = if w.mesas.iter().any(|m| inside(&m.ring, p, 0.0)) {
+            0.0
+        } else if past > 0.0 {
+            (1.0 - past).max(0.0) * (0.55 + 1.6 * thick(p)).clamp(0.0, 1.0)
+        } else {
+            // On it they lie thick all the way up, in runs.
+            (0.7 + 0.8 * thick(p)).clamp(0.4, 1.0)
+        };
         let rolled = (1.0 - (bed - 3.0).abs() / 8.0).clamp(0.0, 1.0);
-        let odds = 0.06 + 0.9 * fallen + 0.7 * rolled;
+        let odds = 0.0065 + 0.6 * fallen + 0.07 * rolled;
         if r.unit() > odds || tilt(p) > 0.9 || (sandy(p) && fallen < 0.2) {
             continue;
         }
-        let across = 0.1 + (0.5 + 1.1 * fallen) * size.powi(4);
+        // Broken rock: many small to few large, and the largest roll farthest.
+        let across = if fallen > 0.12 {
+            0.32 * (1.0 - 0.985 * size).powf(-0.6) * (0.85 + 0.5 * past)
+        } else {
+            0.1 + 0.6 * size.powi(4)
+        };
         let at = on(p) - DVec3::Y * (across * 0.16);
-        if fallen > 0.25 && r.unit() < 0.16 {
-            let across = 0.9 + 3.2 * size.powi(3);
+        if across > 0.9 {
             put(
                 ["boulder-1", "boulder-2"][pick % 2],
                 on(p) - DVec3::Y * (across * 0.2),
@@ -499,7 +594,9 @@ pub(crate) fn build(
             "og.Season": {"enabled": true, "start": day, "speed": 0, "latitude": 33, "temperature": 23, "temperatureRange": 20, "dayRange": 16},
             "og.Sky": {"haze": 1.8 - w.wet, "groundAlbedo": [0.34, 0.24, 0.15], "altitude": 600},
             "og.Wind": {"direction": [ws, 0, -wc], "speed": 3.5, "gust": 0.6},
-            "og.Fog": {"enabled": true, "color": [0.86, 0.74, 0.6], "density": 0.0007, "sky": 0.25},
+            // It scatters more than dust does for looks alone: with the sun
+            // beside or behind, the horizon is brighter for it.
+            "og.Fog": {"enabled": true, "color": [0.86, 0.74, 0.6], "density": 0.0007, "scattering": 1.4},
         },
     });
     let low = start.y.min(on(far).y) - 30.0;

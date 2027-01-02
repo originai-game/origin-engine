@@ -43,6 +43,7 @@ pub(crate) mod terrain;
 mod tests;
 mod texts;
 
+use super::surface::Recipe;
 use super::*;
 use crate::cook::source_schemas::world::place::{PlaceInput, Use};
 
@@ -283,19 +284,25 @@ fn streets(root: &Path, rel: &str, lines: &terrain::Lines) -> Result<Option<Sour
 }
 
 /// The source of a model of props, from its `file.model` input, in the style's
-/// `form`.
+/// `form`. `own`: the surfaces its place brings, by id.
 fn prop(
     root: &Path,
     rel: String,
     input: serde_json::Value,
     form: og_core::form::Form,
+    own: &BTreeMap<String, Recipe>,
 ) -> Result<Source, String> {
     use crate::cook::source_schemas::world::model::ModelInput;
     let bytes = serde_json::to_vec(&input).map_err(|e| e.to_string())?;
     let ModelInput::Geometry(model) =
         serde_json::from_value(input).map_err(|e| format!("{rel}: {e}"))?;
     let none = |path: &str| Err(format!("{path}: a prop reads no file"));
-    let surfaces = model_text::Surfaces::default();
+    let mut surfaces = model_text::Surfaces::default();
+    for id in model_text::Surfaces::named(&model) {
+        if let Some(recipe) = own.get(id) {
+            surfaces.insert(id, recipe.clone());
+        }
+    }
     let prepared = model_text::Prepared::new(model, bytes.clone(), surfaces, form, &none)?;
     let mut source = Source::made(root, rel, &crate::cook::model::MODEL, bytes);
     source.authored_model = Some(std::sync::Arc::new(prepared));
@@ -379,6 +386,7 @@ pub(crate) fn expand(
     // Wild land first: a village may lie on it.
     let mut lands = Vec::new();
     let mut wilds = BTreeMap::new();
+    let mut own = BTreeMap::new();
     for s in sources.iter() {
         if s.kind != &PLACE || s.error.is_some() {
             continue;
@@ -395,7 +403,14 @@ pub(crate) fn expand(
             lands.push(land);
             for (name, input) in w.surfaces(seed) {
                 let rel = format!("{}#{name}", s.rel);
-                lands.push(declared(root, rel, &super::surface::SURFACE, &input)?);
+                lands.push(declared(
+                    root,
+                    rel.clone(),
+                    &super::surface::SURFACE,
+                    &input,
+                )?);
+                let input = serde_json::from_value(input).map_err(|e| format!("{rel}: {e}"))?;
+                own.insert(rel, Recipe::read(input, root)?);
             }
             laid.entry(w.terrain.clone()).or_default();
             wilds.insert(s.rel.clone(), w);
@@ -472,7 +487,7 @@ pub(crate) fn expand(
         extra.extend(streets(root, &s.rel, &lines)?);
         extra.extend(models(root, out.models, images));
         for (rel, input) in out.props {
-            extra.push(prop(root, rel, input, form).map_err(|e| located(&content_rel, e))?);
+            extra.push(prop(root, rel, input, form, &own).map_err(|e| located(&content_rel, e))?);
         }
     }
     for s in sources.iter_mut() {
@@ -542,7 +557,7 @@ pub(crate) fn expand(
         extra.extend(streets(root, &s.rel, &out.streets)?);
         extra.extend(models(root, out.models, images));
         for (rel, input) in out.props {
-            extra.push(prop(root, rel, input, form).map_err(|e| located(&s.rel, e))?);
+            extra.push(prop(root, rel, input, form, &own).map_err(|e| located(&s.rel, e))?);
         }
     }
     // Settings enter the cook stamp. A nav bake reading this terrain
