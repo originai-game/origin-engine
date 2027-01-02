@@ -300,7 +300,8 @@ fn a_garment_drives_a_body_no_faster_than_it_falls() {
 }
 
 /// A skirt on a body that drops and stands up again: with one pass a step
-/// the links alone let it run out to several times its length.
+/// the links alone let it run out to several times its length. It gives no
+/// further than its fabric, a tenth.
 #[test]
 fn free_cloth_hangs_no_longer_than_it_is_however_few_the_passes() {
     let (mut w, p) = world(Physics::default());
@@ -338,7 +339,7 @@ fn free_cloth_hangs_no_longer_than_it_is_however_few_the_passes() {
             let held = (rest.with_y(top) + by).distance(*now);
             let long = top - rest.y;
             assert!(
-                held < long * 1.02 + 0.005,
+                held <= long * 1.1 + 1e-3,
                 "point {k}: {held} m from its {long} m"
             );
         }

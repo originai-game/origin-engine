@@ -3,7 +3,8 @@
 //!
 //! Ways this could fail, each caught below: bending that means another
 //! stiffness at another spacing; a strip that does not give under a weight, or
-//! gives by another amount than its stiffness says.
+//! gives by another amount than its stiffness says; cloth whose triangles lock
+//! in the folds it was crumpled into.
 
 use crate::support;
 
@@ -57,6 +58,11 @@ fn strip(along: Vec3, long: f32, wide: f32, spacing: f32, back: u32) -> GarmentR
 
 /// Where the middle of a strip's free end comes to rest.
 fn tip(rig: &GarmentRig, garment: Garment) -> Vec3 {
+    tip_from(rig, garment, vec![])
+}
+
+/// The same, let go at `start` (empty: as it is at rest).
+fn tip_from(rig: &GarmentRig, garment: Garment, start: Vec<Vec3>) -> Vec3 {
     let (mut w, p) = support::world(Physics::default(), 5);
     let garment = Garment {
         pin_top: 0.0,
@@ -71,7 +77,7 @@ fn tip(rig: &GarmentRig, garment: Garment) -> Vec3 {
     p.set_garment_rig(e, 1, rig.clone()).unwrap();
     let pose = GarmentPose {
         targets: rig.rest.clone(),
-        start: vec![],
+        start,
         normals: vec![Vec3::Y; rig.rest.len()],
         scale: 1.0,
         capsules: vec![],
@@ -204,4 +210,36 @@ fn points_farther_apart_than_cloth_bends_over_fold_it_at_the_edge() {
     let (fine, coarse) = (reach(0.00625), reach(0.05));
     println!("cotton reaches {fine} m, and {coarse} m with its points 5 cm apart");
     assert!((0.0..0.007).contains(&(fine - coarse)), "{fine} {coarse}");
+}
+
+/// Cloth crumpled up by its pins falls open, however far apart its points are.
+/// They lie unevenly, as an imported garment's do: of triangles as stiff
+/// pressed together as pulled, it stays hung up in its folds.
+#[test]
+fn crumpled_cloth_falls_open() {
+    for spacing in [0.05, 0.03] {
+        let mut rig = strip(Vec3::NEG_Y, 0.6, 0.6, spacing, 0);
+        // From -1 to 1, another for each point and axis.
+        let noise = |i: usize, axis: u32| {
+            let h = (i as u32 * 3 + axis + 1).wrapping_mul(0x9e37_79b9);
+            ((h ^ (h >> 15)).wrapping_mul(0x85eb_ca6b) >> 16) as f32 / 32768.0 - 1.0
+        };
+        for (i, p) in rig.rest.iter_mut().enumerate() {
+            if p.y < 0.0 {
+                *p += Vec3::new(0.0, noise(i, 1), noise(i, 2)) * (0.36 * spacing);
+            }
+        }
+        let crumpled = |(i, p): (usize, &Vec3)| {
+            let up = if p.y < -0.25 { -0.5 - p.y } else { p.y };
+            Vec3::new(0.0, up, p.z * 0.7) + Vec3::new(noise(i, 3), noise(i, 4), noise(i, 5)) * 0.04
+        };
+        let start: Vec<Vec3> = rig.rest.iter().enumerate().map(crumpled).collect();
+        let garment = Garment {
+            fabric: FABRIC_COTTON,
+            ..Default::default()
+        };
+        let fell = tip_from(&rig, garment, start).y;
+        println!("at {spacing} m, 0.6 m of crumpled cotton hangs {fell} m down");
+        assert!(fell < -0.6, "{fell}");
+    }
 }

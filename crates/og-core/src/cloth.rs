@@ -9,6 +9,13 @@
 //! (Grinspun, Hirani, Desbrun and Schröder, "Discrete Shells", SCA 2003). How
 //! much an angle costs depends on how a sheet is divided, so a sheet measures
 //! that on itself: bent round a cylinder it takes what its fabric would.
+//!
+//! Cloth pulled along holds; pressed together it folds. The load that buckles
+//! a strip the length of a garment is under a hundredth of its weight, leather
+//! too, so a triangle does not press back at all, and what holds cloth up is
+//! its bending (Jin, Lu, Geng and Fedkiw, "Inequality Cloth", SCA 2017). Were
+//! it as hard to press as to pull, its triangles would be plates: crumpled,
+//! they lock and never fall open.
 
 use crate::math::atan2;
 use glam::{Vec2, Vec3};

@@ -218,8 +218,10 @@ pub(crate) fn strain(
         let mut change = 0.0;
         if stiffness > 0.0 {
             let alpha = 1.0 / (stiffness * hold);
-            change = (1.0 - long - alpha * lambda[at]) / (mass + alpha);
-            lambda[at] += change;
+            let next = lambda[at] + (1.0 - long - alpha * lambda[at]) / (mass + alpha);
+            let next = next.min(0.0); // Pressed together it folds.
+            change = next - lambda[at];
+            lambda[at] = next;
         }
         // However hard it is pulled, it gives no further than it can.
         let over = long + change * mass - (1.0 + cloth.max_stretch);

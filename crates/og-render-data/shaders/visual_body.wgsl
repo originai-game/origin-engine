@@ -493,8 +493,10 @@ fn hold_strain(at: u32, kept: u32, h2: f32, iteration: u32) {
         if stiffness > 0.0 {
             let alpha = 1.0 / (stiffness * hold);
             let prior = multiplier(kept + k, iteration);
-            change = (1.0 - len - alpha * prior) / (mass + alpha);
-            keep_multiplier(kept + k, iteration, prior + change);
+            // Pressed together it folds.
+            let next = min(prior + (1.0 - len - alpha * prior) / (mass + alpha), 0.0);
+            change = next - prior;
+            keep_multiplier(kept + k, iteration, next);
         }
         // However hard it is pulled, it gives no further than it can.
         change -= max(len + change * mass - 1.0 - word(MAX_STRETCH), 0.0) / mass;
