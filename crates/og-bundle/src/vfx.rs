@@ -424,6 +424,7 @@ pub enum VfxKind {
         distance: f32,
         /// How far auto exposure scales it (`FxLook::Emissive`).
         exposure_weight: f32,
+        cast_shadow: bool,
     },
     Decal {
         /// Its image and its normal map (texture ids).

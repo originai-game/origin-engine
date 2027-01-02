@@ -547,6 +547,15 @@ pub(crate) fn expand(
         nav.navmesh = Some(navmesh::Prepared::new(nav.input()?, at).reaching(out.reach));
         extra.push(nav);
         extra.push(declared("spots", &super::table::TABLE, &out.spots)?);
+        if out.fires {
+            let [fire, flames] = place::fire(&s.rel)?;
+            extra.push(declared("fire", &super::vfx::VFX, &fire)?);
+            extra.push(declared(
+                "flames",
+                &super::effect_texture::TEXTURE,
+                &flames,
+            )?);
+        }
         extra.extend(scenes(
             root,
             content,

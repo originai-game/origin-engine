@@ -253,6 +253,8 @@ impl GpuWork {
 /// Per-system inputs needed to plan a GPU-simulated system for this frame.
 pub(super) struct GpuSystemCtx<'a> {
     pub scene: &'a RenderScene,
+    /// What every view, mirror and probe face of the frame sees.
+    pub eyes: &'a [crate::frame::Frustum],
     pub sys: &'a ParticleSystem,
     pub key: EmitterKey,
     pub e: &'a ParticleEmitter,
@@ -444,6 +446,22 @@ pub(super) fn plan_gpu_system(
         g.child_idle_time = next_child_idle;
         state.shift = Vec3::ZERO;
         return Ok((spawned, Some(Vec::new())));
+    }
+
+    // Light alone casts no shadow into a view it is out of. While none sees
+    // where it can be, it is left uncommitted as it stands, and catches up
+    // in the frame that does.
+    let seen = {
+        let (lo, hi) = drawn_bound(e, sys, cx.drawn, bound);
+        cx.eyes.iter().any(|f| f.intersects_box(lo, hi))
+    };
+    if !seen
+        && matches!(cx.fx, FxLook::Emissive { .. })
+        && cx.sprite.is_none()
+        && cx.subs.is_empty()
+        && !cx.collide_depth
+    {
+        return Ok((None, Some(Vec::new())));
     }
 
     let n_points = (cx.shape_len / 2) as u32;
