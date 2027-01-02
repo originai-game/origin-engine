@@ -1184,10 +1184,14 @@ fn a_rooms_new_reflections_come_in_without_a_step() {
         scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
         // The pipelines are made by frames that wait for them, another room's
         // capture among them.
-        scene
-            .lighting
-            .reflection_probes
-            .push(ReflectionProbe { id: 2, ..room });
+        // (This one stands too, or the probes would be lit anew for it.)
+        scene.lighting.reflection_probes = vec![
+            ReflectionProbe { id: 2, ..room },
+            ReflectionProbe {
+                defer_capture: true,
+                ..room
+            },
+        ];
         for _ in 0..3 {
             scene.frame.tick += 1;
             renderer
@@ -1371,9 +1375,9 @@ fn a_passage_past_the_probes_brings_no_sky_into_a_room() {
 #[test]
 #[ignore = "requires GPU"]
 fn a_hall_that_comes_by_day_keeps_none_of_it_in_its_reflections() {
-    // `before`: the frames of an empty world first; `fade`: those the hall
-    // fades in for.
-    let kept = |sky: Background, sun: f32, before: usize, fade: usize| {
+    // `before`: the frames of an empty world first, or of bare `ground`;
+    // `fade`: those the hall fades in for; `eye`: where it is seen from, along x.
+    let kept = |sky: Background, sun: f32, ground: bool, before: usize, fade: usize, eye: f32| {
         let mut renderer = Renderer::new_blocking(&RenderDesc {
             width: 128,
             height: 128,
@@ -1387,13 +1391,18 @@ fn a_hall_that_comes_by_day_keeps_none_of_it_in_its_reflections() {
             spacing: 1.0,
             ..Default::default()
         });
-        scene.frame.camera.position = Vec3::new(-4.0, 1.6, 0.0);
+        scene.frame.camera.position = Vec3::new(eye, 1.6, 0.0);
         scene.frame.camera.target = Vec3::new(4.0, 1.6, 0.0);
         let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
         let wall = scene.add_material(Material {
             base_color: [0.6, 0.6, 0.6, 1.0],
             ..Default::default()
         });
+        if ground {
+            let at = Mat4::from_translation(Vec3::new(0.0, -1.5, 0.0));
+            let at = at * Mat4::from_scale(Vec3::new(40.0, 1.0, 40.0));
+            scene.add_instance(slab, wall, at);
+        }
         for frame in 0..before + 300 {
             if frame == before {
                 for (at, size) in [
@@ -1411,7 +1420,7 @@ fn a_hall_that_comes_by_day_keeps_none_of_it_in_its_reflections() {
                 room.resolution = 32;
                 scene.lighting.reflection_probes.push(room);
             }
-            for i in &mut scene.objects.instances {
+            for i in scene.objects.instances.iter_mut().skip(usize::from(ground)) {
                 let shown = (frame - before + 1) as f32 / (fade + 1) as f32;
                 i.fx.reveal = shown.min(1.0);
             }
@@ -1426,9 +1435,13 @@ fn a_hall_that_comes_by_day_keeps_none_of_it_in_its_reflections() {
         levels[0].iter().copied().fold(0.0, f32::max)
     };
     let sky = Background::Color(Vec3::splat(16.0));
-    let left = kept(sky, 0.0, 40, 0);
+    let left = kept(sky, 0.0, false, 40, 0, -4.0);
     assert!(left < 0.02, "after an empty world: {left}");
-    let left = kept(Background::Color(Vec3::ZERO), 50.0, 0, 24);
+    let left = [-4.0, -12.0].map(|eye| kept(sky, 0.0, true, 400, 0, eye));
+    println!("where the ground lay bare, from within and without: {left:?}");
+    assert!(left[0] < 0.005, "round the eye: {left:?}");
+    assert!(left[1] < 0.05, "beside the eye: {left:?}");
+    let left = kept(Background::Color(Vec3::ZERO), 50.0, false, 0, 24, -4.0);
     assert!(left < 0.1, "fading in under the sun: {left}");
 }
 
