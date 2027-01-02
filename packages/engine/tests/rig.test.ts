@@ -578,6 +578,26 @@ test("a swimmer rides a swell with the head at the surface, whichever way it goe
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 120_000);
 
+test("a swimmer whom a river carries off treads water, and crawls only to go somewhere itself", () => {
+  const root = testTempDir("carried-");
+  try {
+    const { engine, people } = swimmers(root, w => {
+      const river = must(w.spawn({}));
+      must(w.insert(river, og.Water, { depth: 20 }));
+      must(w.insert(river, og.River, { path: must(og.path.create(w, { kind: "linear", points: [{ x: -100, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }] })), width: 40, speed: 5 }));
+    }, [0, 1].map((way, i) => ({ at: { x: -60, y: -1.3, z: i * 8 - 4 }, way })));
+    try {
+      const w = engine.world, states = people.map(() => new Set<string>()), from = people.map(p => must(w.get(p.motor, og.Transform)).position.x);
+      for (let i = 0; i < 8 * 60; i++) {
+        must(engine.advance(1));
+        if (i >= 3 * 60) people.forEach((p, n) => states[n]!.add(must(w.get(p.motor, og.Swimmer)).state));
+      }
+      people.forEach((p, n) => expect(must(w.get(p.motor, og.Transform)).position.x - from[n]!, "the river takes it").toBeGreaterThan(20));
+      expect(states.map(s => [...s])).toEqual([["tread"], ["swim"]]);
+    } finally { engine.destroy(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 120_000);
+
 test("a swimmer who crosses into higher or lower water comes to its level, and is not thrown", () => {
   const root = testTempDir("step-");
   try {

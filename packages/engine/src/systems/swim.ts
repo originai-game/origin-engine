@@ -145,8 +145,8 @@ function step(world: World, e: Entity, dt: number): void {
     if (!controller.grounded || want > 0) must(world.set(e, og.CharacterController, { addVelocity: { x, y: y + (want - vy) * (1 - math.exp(-HOLD * dt)), z } }));
   }
 
-  // Its own way through the water, which may carry it along.
-  const through: Vector3 = controller && water ? vec3.sub(controller.velocity, water.velocity) : { x: 0, y: 0, z: 0 };
+  // Its own way through the water, which carries it along by as much of it as is in it.
+  const through: Vector3 = controller && water ? vec3.sub(controller.velocity, vec3.scale(water.velocity, must(world.get(e, og.Buoyancy)).submerged)) : { x: 0, y: 0, z: 0 };
   const level = Math.hypot(through.x, through.z);
   const pace = under ? vec3.length(through) : level;
   // One change ends before the next begins: a fade cut short would jump.
