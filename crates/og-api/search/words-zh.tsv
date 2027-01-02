@@ -273,7 +273,10 @@
 洞穴	cave
 岩石	rock
 石头	rock stone
-沙漠	desert sand
+沙漠	desert sand dunes
+荒漠	desert wilderness
+沙丘	dunes desert
+自然环境	wilderness natural environment landscape
 道路	road
 路	road path
 草	grass

@@ -70,8 +70,21 @@ use std::sync::OnceLock;
 /// each is: `<id>/keep`, `keep/bench-1`; `start` is before the gate, and each
 /// tower has a `spawn` on the ground (`tower-0`) and one on the walk
 /// (`guard-0`).
+///
+/// A `desert` is land to walk out into, a kilometre of it (`land`): a dry river's
+/// bed winds through it, stony ground with table mountains of bedded rock to one
+/// side and dunes to the other, cacti and thin scrub thickest by the bed, stones
+/// fallen from the walls, and a hot hazy afternoon's light and wind.
+/// `file.place({ use: "desert" })` is a finished one. `start` is in the bed
+/// where it comes into the middle of the land, a `spawn` where it leaves it, and
+/// `<id>#nav` covers the 380 m between. Its ground is the terrain
+/// `<id>#terrain`, which a village lies on by naming it as its `plan.terrain`.
+/// The bed runs by the land's middle, so say the village's `plan.lanes` too, on
+/// level ground beside it (`og preview terrain '<id>#terrain'` draws it).
+/// Its time of day, season, sky, wind and fog are its scene's resources: what
+/// the game sets after it is loaded stands.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, street, high street, row of houses, level, playable scene, enterable building, village, hamlet, settlement, farmstead, village green, dungeon, crypt, catacombs, underground, castle, fortress, stronghold, keep, citadel, battlements, curtain wall"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, street, high street, row of houses, level, playable scene, enterable building, village, hamlet, settlement, farmstead, village green, dungeon, crypt, catacombs, underground, castle, fortress, stronghold, keep, citadel, battlements, curtain wall, desert, dunes, wilderness, natural environment, biome, landscape, badlands, mesa, canyon country, open world"))]
 #[serde(deny_unknown_fields)]
 pub struct PlaceInput {
     /// Another seed is another of the same: other rooms, other furniture.
@@ -93,7 +106,8 @@ pub struct PlaceInput {
     /// `country` elsewhere.
     pub make: Option<Make>,
     /// How much stands and lies about in it, 0 only what its rooms cannot do
-    /// without, 1 as much as fits; omitted, 0.8: rooms in use.
+    /// without, 1 as much as fits; omitted, 0.8: rooms in use. A desert's is how
+    /// much grows in it; omitted, 0.5.
     #[schemars(range(min = 0, max = 1))]
     pub density: Option<f64>,
     /// Its surfaces by label, as a district's; omitted, limewash, oak and
@@ -120,6 +134,38 @@ pub struct PlaceInput {
     /// A street's or a village's: where it runs and what stands along it. Its
     /// buildings' own sizes, storeys and rooms are said here.
     pub plan: Option<Plan>,
+    /// A desert's: how large, rough and wet its land is, and the time of year.
+    pub land: Option<Land>,
+}
+
+/// The land of a desert; what is left out is filled in.
+#[derive(Default, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct Land {
+    /// Metres from edge to edge; omitted, 1024.
+    #[schemars(range(min = 512, max = 2048), extend("x-og-unit" = "m"))]
+    pub size: Option<f64>,
+    /// How high its dunes and mountains stand and how many there are, 0 a plain,
+    /// 1 as rough as such land gets; omitted, 0.5.
+    #[schemars(range(min = 0, max = 1))]
+    pub relief: Option<f64>,
+    /// How much rain it gets for such land: more grows, and less sand lies open;
+    /// omitted, 0.1. How much grows at all is the place's `density`.
+    #[schemars(range(min = 0, max = 1))]
+    pub wetness: Option<f64>,
+    /// Omitted, `summer`.
+    pub season: Option<Season>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum Season {
+    Spring,
+    Summer,
+    Autumn,
+    Winter,
 }
 
 /// The ground of a street, a village, a dungeon or a castle; what is left out is filled in.
@@ -180,7 +226,7 @@ pub struct Plan {
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct Building {
-    /// Any but `street`, `village`, `dungeon` and `castle`.
+    /// Any but `street`, `village`, `dungeon`, `castle` and `desert`.
     pub r#use: Use,
     /// Its share of the places each kind has not taken once; omitted, 1. 0: it
     /// stands once.
@@ -212,6 +258,7 @@ pub enum Use {
     Village,
     Dungeon,
     Castle,
+    Desert,
 }
 
 /// How furniture is made, as og.procgen.prop's PropMake.

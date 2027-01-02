@@ -813,6 +813,13 @@ pub(crate) fn sources(
                 .entry(id)
                 .or_default()
                 .insert(suffix.to_owned(), source.kind.name.to_owned());
+            // A texture of its land: with its other maps beside it.
+            if std::ptr::eq(source.kind, &surface::SURFACE) {
+                let maps = ["normal", "orm"].map(|m| (format!("{suffix}#{m}"), "texture".into()));
+                let own = district_outputs.entry(id).or_default();
+                own.extend(maps);
+                own.insert(suffix.to_owned(), "texture".into());
+            }
             // A place's spots: a mistake in them is its declaration's.
             if source.kind == &table::TABLE {
                 table_sources.insert(source.rel.clone(), districts[id].source().clone());

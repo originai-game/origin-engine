@@ -1,5 +1,6 @@
 //! Places (`file.place`): one building to walk into and play in, or a street
-//! ([`town`]) or a village ([`village`]) of them, from what it is for. Each layer is one the engine already has: og-shape's
+//! ([`town`]) or a village ([`village`]) of them, from what it is for, or wild
+//! land ([`wild`]). Each layer is one the engine already has: og-shape's
 //! `building` lays out the rooms, doors, stairs and furniture ([`uses`] is
 //! the desc of each use), [`Raiser`] stands it as a district stands its
 //! own, the navmesh is `file.navmesh`'s bake of the scene this makes, and
@@ -29,6 +30,7 @@ mod town;
 mod uses;
 mod vault;
 pub(super) mod village;
+pub(super) mod wild;
 
 use super::buildings::{Raiser, collision_glb, leaves, model_glb, swing};
 use super::parse::Material;
@@ -726,7 +728,7 @@ fn known(d: &PlaceInput) -> Result<(), String> {
     Ok(())
 }
 
-/// Builds all but a village.
+/// Builds all but a village and wild land.
 pub(super) fn build(
     rel: &str,
     d: &PlaceInput,
@@ -734,6 +736,9 @@ pub(super) fn build(
     form: Form,
 ) -> Result<Output, String> {
     known(d)?;
+    if d.land.is_some() {
+        return Err("land: only a desert has one".into());
+    }
     if d.r#use == Use::Dungeon {
         return hewn::build(rel, d, materials, form);
     }

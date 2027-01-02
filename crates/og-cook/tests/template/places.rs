@@ -289,6 +289,42 @@ fn a_village_on_a_slope_is_one_walk_into_every_building() {
     assert_eq!(buildings.len(), 12, "{buildings:?}");
 }
 
+/// A desert by nothing but its name, with a village of another entry on its
+/// land: each is whole, and one walks from either's start.
+#[test]
+fn a_village_lies_on_a_desert_s_own_land() {
+    let root = crate::temp::TempDir::new("places-desert");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(
+        root.join("content/wild.ts"),
+        "import {file} from '@origingame/engine/author';
+         export default file.place({use:'desert',seed:3,land:{size:512}});",
+    )
+    .unwrap();
+    cook(
+        &root,
+        "{use:'village',seed:3,plan:{buildings:[{use:'house'}],count:3,lanes:[{points:[[-190,-200],[-180,-110],[-185,-30]]}],terrain:{terrain:{$ogRef:'base/wild#terrain'}}}}",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(walked(&root).len(), 3);
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let scene = bundle.load_scene("base/wild").unwrap();
+    for thing in ["land", "cactus-1", "shrub-1", "stone-1", "boulder-1"] {
+        let name = format!("base/wild/{thing}");
+        assert!(scene.entities.iter().any(|e| e.name == name), "{name}");
+    }
+    // Its cook refuses a start with no way down the bed (navmesh::Reach).
+    assert!(bundle.read("base/wild#nav").is_ok());
+    for (place, says) in [
+        ("{use:'desert',storeys:2}", "a desert has no storeys"),
+        ("{use:'house',land:{size:512}}", "only a desert has one"),
+    ] {
+        let e = cook(&root, place).expect_err(place);
+        assert!(e.contains("content/inn.ts") && e.contains(says), "{e}");
+    }
+}
+
 /// A dungeon is one walk from the land to every chamber, the lair's by its
 /// door alone: that is shut and no use opens it, and the key lies this side.
 #[test]

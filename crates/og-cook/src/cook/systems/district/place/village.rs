@@ -28,25 +28,25 @@ const TRODDEN: u32 = 1;
 const SOIL: u32 = 2;
 
 /// Draws from a seed.
-struct Draw(u64);
+pub(super) struct Draw(u64);
 
 impl Draw {
-    fn new(seed: u64, what: &str) -> Draw {
+    pub fn new(seed: u64, what: &str) -> Draw {
         let what = og_core::hash::hash_bytes(what.as_bytes());
         Draw(og_core::hash::hash_words([seed, what]))
     }
 
-    fn unit(&mut self) -> f64 {
+    pub fn unit(&mut self) -> f64 {
         f64::from(og_core::hash::unit24_of64(og_core::hash::splitmix64_next(
             &mut self.0,
         )))
     }
 
-    fn range(&mut self, lo: f64, hi: f64) -> f64 {
+    pub fn range(&mut self, lo: f64, hi: f64) -> f64 {
         lo + (hi - lo) * self.unit()
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         ((self.unit() * n as f64) as usize).min(n - 1)
     }
 }
@@ -202,7 +202,7 @@ pub(crate) struct Village {
 }
 
 /// How far `p` is from the line `points`.
-fn off(points: &[DVec2], p: DVec2) -> f64 {
+pub(super) fn off(points: &[DVec2], p: DVec2) -> f64 {
     let near = |w: &[DVec2]| {
         let e = w[1] - w[0];
         let t = ((p - w[0]).dot(e) / e.length_squared().max(1e-12)).clamp(0.0, 1.0);
@@ -246,7 +246,7 @@ fn apart(q: &[DVec2; 4], points: &[DVec2]) -> f64 {
 }
 
 /// The points each `step` metres along `points`, and the way on at each.
-fn stations(points: &[DVec2], step: f64) -> Vec<(DVec2, DVec2)> {
+pub(super) fn stations(points: &[DVec2], step: f64) -> Vec<(DVec2, DVec2)> {
     let (mut out, mut left) = (Vec::new(), 0.0);
     for w in points.windows(2) {
         let (e, len) = ((w[1] - w[0]).normalize_or_zero(), w[0].distance(w[1]));
@@ -326,6 +326,9 @@ fn lanes(seed: u64, width: f64, through: f64) -> (Vec<Vec<DVec2>>, (DVec2, f64))
 pub(crate) fn plan(rel: &str, d: &mut PlaceInput) -> Result<Village, String> {
     if d.size.is_some() || d.storeys.is_some() || d.rooms.is_some() {
         return Err("a village has no size, storeys or rooms: its plan's buildings have".into());
+    }
+    if d.land.is_some() {
+        return Err("land: a village lies on a desert's by its plan.terrain".into());
     }
     let none = Default::default();
     let seed = u64::from(d.seed.unwrap_or(0));

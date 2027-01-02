@@ -302,6 +302,18 @@ fn prop(
     Ok(source)
 }
 
+/// The source `rel` of `kind` from its input `value`, as content declares one.
+fn declared(
+    root: &Path,
+    rel: String,
+    kind: Kind,
+    value: &serde_json::Value,
+) -> Result<Source, String> {
+    let file = serde_json::json!({"$ogFile": kind.name, "value": value});
+    let data = crate::cook::generator::value::Data::from_json(&file)?;
+    Ok(Source::made(root, rel, kind, data.as_bytes().to_vec()))
+}
+
 /// The terrain `<place>#terrain` a place brings with it, from its `file.terrain`
 /// input `land`.
 fn own_land(
@@ -309,13 +321,14 @@ fn own_land(
     place: &Source,
     land: &serde_json::Value,
     form: &og_core::form::Form,
-    at: crate::cook::generator::source::Diagnostic,
+    declarations: &BTreeMap<String, crate::cook::source_content::Content>,
 ) -> Result<(Source, super::terrain::Prepared), String> {
     use super::terrain::{TERRAIN, declaration, prepare};
-    let file = serde_json::json!({"$ogFile": TERRAIN.name, "value": land});
-    let data = crate::cook::generator::value::Data::from_json(&file)?;
+    let content = &declarations[&place.rel];
+    let at =
+        crate::cook::source_content::diagnostic(content.source(), &content.entry().file, "", "");
     let rel = format!("{}#terrain", place.rel);
-    let mut source = Source::made(root, rel, &TERRAIN, data.as_bytes().to_vec());
+    let mut source = declared(root, rel, &TERRAIN, land)?;
     source.hash = crate::cook::pipeline::stage::source_hash(&source);
     let doc = declaration(source.input()?, form, &|_| None)?;
     let prepared = prepare(root, &source, doc, at)?;
@@ -363,9 +376,35 @@ pub(crate) fn expand(
         }
         planned.push((at, d, plan));
     }
+    // Wild land first: a village may lie on it.
+    let mut lands = Vec::new();
+    let mut wilds = BTreeMap::new();
+    for s in sources.iter() {
+        if s.kind != &PLACE || s.error.is_some() {
+            continue;
+        }
+        let d: PlaceInput = s.input()?;
+        if d.r#use != Use::Desert {
+            continue;
+        }
+        (|| {
+            let w = place::wild::plan(&s.rel, &d)?;
+            let seed = d.seed.unwrap_or(0);
+            let (land, prepared) = own_land(root, s, &w.land(&s.rel, seed), &form, declarations)?;
+            terrains.insert(land.rel.clone(), prepared);
+            lands.push(land);
+            for (name, input) in w.surfaces(seed) {
+                let rel = format!("{}#{name}", s.rel);
+                lands.push(declared(root, rel, &super::surface::SURFACE, &input)?);
+            }
+            laid.entry(w.terrain.clone()).or_default();
+            wilds.insert(s.rel.clone(), w);
+            Ok(())
+        })()
+        .map_err(|e| located(&s.rel, e))?;
+    }
     // A village's lanes and yards are its terrain's as a district's are.
     let mut villages = BTreeMap::new();
-    let mut lands = Vec::new();
     for s in sources.iter() {
         if s.kind != &PLACE || s.error.is_some() {
             continue;
@@ -377,16 +416,8 @@ pub(crate) fn expand(
         (|| {
             let v = place::village::plan(&s.rel, &mut d)?;
             if v.own() {
-                let (land, prepared) = {
-                    let content = &declarations[&s.rel];
-                    let at = crate::cook::source_content::diagnostic(
-                        content.source(),
-                        &content.entry().file,
-                        "",
-                        "",
-                    );
-                    own_land(root, s, &v.land(d.seed.unwrap_or(0)), &form, at)?
-                };
+                let land = v.land(d.seed.unwrap_or(0));
+                let (land, prepared) = own_land(root, s, &land, &form, declarations)?;
                 terrains.insert(land.rel.clone(), prepared);
                 lands.push(land);
             } else if !terrains.contains_key(&v.on.id) {
@@ -466,6 +497,10 @@ pub(crate) fn expand(
                 }
             };
             let images = library_images(&s.rel, materials, module, &generated)?;
+            if let Some(w) = wilds.get(&s.rel) {
+                let out = place::wild::build(&s.rel, &d, w, &reliefs[&w.terrain])?;
+                return Ok((out, BTreeMap::new()));
+            }
             let out = match villages.get(&s.rel) {
                 Some(v) => {
                     let relief = &reliefs[&v.on.id];
@@ -485,10 +520,7 @@ pub(crate) fn expand(
         s.scene = Some(std::sync::Arc::new(doc));
         s.kind = &scene::SCENE;
         let declared = |suffix: &str, kind: Kind, value: &serde_json::Value| {
-            let file = serde_json::json!({"$ogFile": kind.name, "value": value});
-            let data = crate::cook::generator::value::Data::from_json(&file)?;
-            let rel = format!("{}#{suffix}", s.rel);
-            Ok::<_, String>(Source::made(root, rel, kind, data.as_bytes().to_vec()))
+            declared(root, format!("{}#{suffix}", s.rel), kind, value)
         };
         let mut nav = declared("nav", &navmesh::NAVMESH, &out.nav)?;
         let at = crate::cook::source_content::diagnostic(

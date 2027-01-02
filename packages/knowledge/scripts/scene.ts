@@ -35,6 +35,7 @@ export const SCENE_3D = [
     show: "what it is made of where people walk, where they do not, by the water and on the slopes, how those run into each other, and what lies loose on it; what stands beyond, as far as the eye goes",
     things: {
       land: { seen: "the lie of the land: a valley, ridges and gullies, cliffs, a road cut along a slope", use: ["file:terrain", "file:terrain/gullies", "file:terrain/cliffs", "file:terrain/roads"] },
+      wilds: { seen: "a whole desert to walk out into: dunes, table mountains, a dry river's bed, cacti, stones, its light and haze", use: ["file:place"], write: "export default file.place({ use: \"desert\" })", unasked: "a kilometre of it with a navmesh; `land` sets its size, relief, wetness and season" },
       far: { seen: "what closes the view: far ridges, the other shore, a skyline", use: ["file:terrain/edge", "og.TerrainStamp"] },
       soils: { seen: "rock, scree, soil, sand and moss, each where slope, height and water put it", use: ["file:terrain/materials", "file:surface"] },
       paving: { seen: "paving, planks, asphalt, plaster: their joints, wear and patches", use: ["file:surface", "file:materials", "og.Decal"] },
