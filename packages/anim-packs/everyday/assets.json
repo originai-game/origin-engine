@@ -28,6 +28,13 @@
       "categories": {
         "reaction": ["riseBack", "riseFront"]
       }
+    },
+    "swim": {
+      "sha256": "b1d0c9b9bfe3ceab04dfea83ba3ff39484b0059e42021b741a9fede00e8d718d",
+      "variants": { "in-place": "swim.glb" },
+      "categories": {
+        "locomotion": ["swim", "tread"]
+      }
     }
   }
 }
