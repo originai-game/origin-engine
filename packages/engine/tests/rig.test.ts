@@ -407,7 +407,7 @@ test("og.systems.reaction flinches, falls and gets up by how hard it is struck, 
           });
         }
         expect(people.map(p => p.states)).toEqual([["flinch", "none"], ["down", "rise", "none"], ["down", "rise", "none"], ["down"], ["down"]]);
-        for (const p of people) expect(p.moved, "the head gives way to the blow").toBeGreaterThan(0.02);
+        for (const p of people) expect(p.moved, "the head gives way to the blow, far enough to be seen").toBeGreaterThan(0.04);
         expect(people[0]!.low, "who flinches stands").toBeGreaterThan(stood[0]!.y - 0.15);
         for (const p of people.slice(1)) expect(p.low, "who falls lies").toBeLessThan(0.4);
         // Who lives, and who lost its og.Reaction half way, stands as before and is the game's again; who died lies.

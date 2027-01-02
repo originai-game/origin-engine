@@ -45,10 +45,10 @@ const BEND: Readonly<Record<string, readonly [number, number]>> = { spine: [0.45
 /** What each bone weighs, of 100: by length alone the back would be lighter than a shin, and the legs would wring it. */
 const WEIGHS: Readonly<Record<string, number>> = { hips: 14, spine: 14, upperChest: 20, neck: 2, head: 6, UpperArm: 3, LowerArm: 1.7, Hand: 0.8, UpperLeg: 10.5, LowerLeg: 4.5, Foot: 1.5 };
 /** How thick it is there, half its width, metres at a man's height; the rest go by their length. */
-const THICK: Readonly<Record<string, number>> = { hips: 0.1, spine: 0.1, upperChest: 0.11, neck: 0.05, head: 0.09 };
+const THICK: Readonly<Record<string, number>> = { hips: 0.1, spine: 0.1, upperChest: 0.11, neck: 0.05, head: 0.09, Foot: 0.07 };
 const MASS = 70;
-/** A blow's push lasts this long before the body comes back, and how long that takes, seconds. */
-const [GIVE, BACK] = [0.12, 0.25];
+/** A struck trunk goes to the physics, at once or the push would hardly show; stays there; and comes back, seconds. */
+const [GO, GIVE, BACK] = [0.04, 0.12, 0.25];
 /** The motors that hold a struck trunk to the animation. */
 const [STIFF, DAMP] = [300, 20];
 /** Slower than this a fallen body lies, metres a second; and it gets up after this long even if it does not, seconds. */
@@ -104,7 +104,7 @@ function person(world: World, body: Entity): Person {
   const rig = must(og.physics.ragdollRigFromSkeleton(world, asset, [...joint.keys()], { skin }));
   const made = rig.bones ?? [], names = made.map(b => joint.get(b.joint ?? -1)!);
   const k = clips[0]!.placement?.scale ?? 1;
-  const bent = made.map((b, i) => { const limit = BEND[names[i]!]; return { ...b, radius: (THICK[names[i]!] ?? 0) * k, mass: MASS / 100 * WEIGHS[names[i]!.replace(/^(left|right)/, "")]!, ...(limit && { swing: limit[0], twistMin: -limit[1], twistMax: limit[1] }) }; });
+  const bent = made.map((b, i) => { const limit = BEND[names[i]!], part = names[i]!.replace(/^(left|right)/, ""); return { ...b, radius: (THICK[part] ?? 0) * k, mass: MASS / 100 * WEIGHS[part]!, ...(limit && { swing: limit[0], twistMin: -limit[1], twistMax: limit[1] }) }; });
   const at = (...any: string[]) => names.indexOf(any.find(n => names.includes(n))!);
   const value: Person = {
     clips, k, rig: { ...rig, bones: bent }, middles: made.map(b => vec3.scale(b.axis ?? UP, (b.length ?? 0) / 2)), rest: made[at("hips")]!.quaternion ?? { x: 0, y: 0, z: 0, w: 1 }, all: names.map((_, i) => i), trunk: names.flatMap((n, i) => TRUNK.includes(n) ? [i] : []),
@@ -251,7 +251,7 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
       const now = must(world.get(e, og.Reacting));
       strike(world, e, now, p, down ? p.all : p.trunk, vec3.scale(way, r.push * (share >= r.heavy ? 3 : 1)), at);
       if (!down) {
-        must(world.set(body, og.Ragdoll, { boneMask: p.trunk, weight: 1, blendTime: BACK, motorStiffness: STIFF, motorDamping: DAMP, damping: AIR, layers: 0, mask: 0, impulse: ZERO }));
+        must(world.set(body, og.Ragdoll, { boneMask: p.trunk, weight: 1, blendTime: GO, motorStiffness: STIFF, motorDamping: DAMP, damping: AIR, layers: 0, mask: 0, impulse: ZERO }));
         must(world.set(e, og.Reaction, { state: "flinch", since: 0 }));
       }
     }
@@ -269,7 +269,7 @@ function step(world: World, e: Entity, hits: readonly Hit[], dt: number, tick: n
   const now = must(world.get(e, og.Reaction)), since = now.since + dt;
   if (now.state === "flinch") {
     const ragdoll = must(world.get(body, og.Ragdoll));
-    if (since >= GIVE && ragdoll.weight > 0) must(world.set(body, og.Ragdoll, { weight: 0 }));
+    if (since >= GIVE && ragdoll.weight > 0) must(world.set(body, og.Ragdoll, { weight: 0, blendTime: BACK }));
     must(world.set(e, og.Reaction, since >= GIVE + dt && ragdoll.weight === 0 && ragdoll.blend === 0 ? { state: "none", since: 0 } : { since }));
   } else if (now.state === "down") {
     const pose = must(og.physics.ragdollPose(world, body)), hips = pose[p.hips]!.position, was = must(world.get(e, og.Transform)).position;
