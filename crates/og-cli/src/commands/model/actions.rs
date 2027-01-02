@@ -17,7 +17,7 @@ pub(super) fn resolve_image(ctx: &ProjectCtx, raw: &str) -> String {
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InspectModelReq {
-    /// Mesh file (`.glb`, `.gltf`).
+    /// Mesh file (`.glb`, `.gltf`, `.fbx`).
     pub input: String,
     /// Re-import an exported GLB and compare digests, geometry, bounds (metres, +Y up), materials, UVs and part names.
     #[serde(default)]
@@ -106,7 +106,7 @@ impl Action for InspectModelAction {
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PreviewModelReq {
-    /// Mesh file (`.glb`, `.gltf`).
+    /// Mesh file (`.glb`, `.gltf`, `.fbx`).
     pub input: String,
     /// Output PNG path.
     pub out: String,
@@ -831,7 +831,7 @@ impl Action for ProcessCollideAction {
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BakeTexturesReq {
-    /// Mesh file with UVs (`.glb`, `.gltf`).
+    /// Mesh file with UVs (`.glb`, `.gltf`, `.fbx`).
     pub input: String,
     /// Projected concept views (`<view>=<path>`).
     #[serde(default)]

@@ -1,7 +1,7 @@
 //! The cook: `assets/` → `cooked/`, incremental by hash.
 //!
 //! [`cook_project`] evaluates checked `content/**/*.ts` declarations to `OGAV\x01`
-//! binary author IR and imports raw media from `assets/` (`.glb`/`.gltf` models,
+//! binary author IR and imports raw media from `assets/` (`.glb`/`.gltf`/`.fbx` models,
 //! `.png`/`.jpg` textures, `.wav`/`.mp3`/`.ogg`/`.flac` sounds, `.ttf`/`.otf` fonts),
 //! computes every output's cook stamp (FNV-1a of the
 //! cooker version, the options that kind of output depends on and its own
@@ -42,8 +42,8 @@ pub use formats::texture::{
     Image as DecodedImage, decode as decode_image, orientation as image_orientation, svg,
 };
 pub use formats::{
-    anim, audio, cube_source, icons, ktx2_source, model_text, prefab, texture_array, timeline,
-    video, vox,
+    anim, audio, cube_source, foreign, icons, ktx2_source, model_text, prefab, texture_array,
+    timeline, video, vox,
 };
 use formats::{font, font_pack, model, scene, sfx, texture};
 pub use og_author::cache::atomic_write;

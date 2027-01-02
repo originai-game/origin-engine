@@ -1,5 +1,5 @@
 //! The static model and its LOD surfaces do not depend on animation
-//! samples. Only apply this projection to plain imported glTFs. The
+//! samples. Only apply this projection to plain imported files. The
 //! animation job, validation and diagnostics always use the full source.
 use super::{GltfSource, Source};
 use og_core::hash::StableHasher;
@@ -18,7 +18,7 @@ pub(super) fn geometry_key(s: &Source, g: &GltfSource) -> Option<[u8; 8]> {
     let spec = s.settings.model()?;
     if spec.options.relax_skin.unwrap_or(spec.skeleton.is_some())
         || spec.process.is_some()
-        || !matches!(spec.source.rsplit('.').next(), Some("gltf" | "glb"))
+        || !matches!(spec.source.rsplit('.').next(), Some("gltf" | "glb" | "fbx"))
     {
         return None;
     }
