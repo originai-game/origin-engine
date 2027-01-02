@@ -135,7 +135,16 @@ input!(Human {
     /// -1 thin, 0 average, 1 heavy: a body mass index of about 19, 25 and 34 for a woman, 18, 24 and 31 for a man, shaped as soldiers are, whose waists are narrower than most people's. Waist, seat, thighs, shoulders and arms go with it.
     #[schemars(range(min = -1, max = 1))]
     weight: Option<f64>,
-    /// What a tape reads, met as closely as a body of this build can, over what `weight` gives. The shoulders keep to `sex` and `weight`.
+    /// Width of the frame at the collarbones. -1 and 1 approximate the 2nd and 98th percentiles for this sex, height and weight in ANSUR II. Above 1 exaggerates breadth. Default 0.
+    #[schemars(range(min = -1, max = 2))]
+    shoulders: Option<f64>,
+    /// -1 slight, 0 ordinary, 1 trained: definition and fullness of the chest, back, arms and legs at the same weight.
+    #[schemars(range(min = -1, max = 1))]
+    muscle: Option<f64>,
+    /// Adult build from 0 young to 1 old. Soft tissue settles, the upper back rounds and the head moves forward. An artistic control, not measured years. Default 0.2. Also sets skin age unless overridden there.
+    #[schemars(range(min = 0, max = 1))]
+    age: Option<f64>,
+    /// What a tape reads, met as closely as possible over the build controls. The collarbones keep their requested span.
     girths: Option<Girths>,
     /// A face the engine's model names, laid over the build's own head. Absent, the head is as average as the build. A wrong name lists them.
     face: Option<String>,

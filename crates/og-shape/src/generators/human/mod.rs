@@ -80,7 +80,13 @@ pub struct Human {
     pub sex: f64,
     /// -1 thin to 1 heavy, 0 between ([`shape`]'s `BUILD` says who that is).
     pub weight: f64,
-    /// Without them the build follows sex and weight alone.
+    /// Collarbone span relative to people of this build.
+    pub shoulders: f64,
+    /// -1 slight through 0 average to 1 trained.
+    pub muscle: f64,
+    /// Adult posture and soft tissue, young to old.
+    pub age: f64,
+    /// Optional tape measurements override the natural girths.
     pub girths: Option<Girths>,
     /// One of the model's named faces, laid over the body's own head; without
     /// it the head is as average as its build.
@@ -135,6 +141,9 @@ impl Human {
         within("height", self.height, 1.4, 2.1)?;
         within("sex", self.sex, -1.0, 1.0)?;
         within("weight", self.weight, -1.0, 1.0)?;
+        within("shoulders", self.shoulders, -1.0, 2.0)?;
+        within("muscle", self.muscle, -1.0, 1.0)?;
+        within("age", self.age, 0.0, 1.0)?;
         if let Some(g) = &self.girths {
             within("girths.bust", g.bust, 0.6, 1.6)?;
             within("girths.waist", g.waist, 0.5, 1.6)?;
@@ -156,8 +165,8 @@ impl Human {
 pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
     h.check()?;
     let coefficients = shape::coefficients(m, h);
-    let mut positions = m.positions(&coefficients);
     let mut joints = m.joints(&coefficients);
+    let mut positions = shape::body(m, h, &coefficients, &joints);
     let girths = measure::girths(m, &positions, &joints);
     let mut expressions = m.expressions();
     if let Some(face) = &h.face {
@@ -172,6 +181,7 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
     }
     shape::flesh_shoulders(m, h.weight, &mut positions, &joints);
     shape::lower_shoulders(m, &mut positions, &mut joints);
+    shape::posture(m, h, &mut positions, &mut joints);
     let mut face = contact::Face {
         model: m,
         at: m.head.iter().map(|&i| positions[i as usize]).collect(),

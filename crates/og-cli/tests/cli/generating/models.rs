@@ -749,6 +749,65 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
 }
 
 #[test]
+fn a_humans_frame_muscles_and_posture_change_independently() {
+    use og_anim::cooked::BundleAnim;
+    let root = human_project("og-human-build");
+    for (name, controls) in [
+        ("narrow", "shoulders:-1"),
+        ("broad", "shoulders:1"),
+        ("trained", "shoulders:1,muscle:1"),
+        ("older", "shoulders:1,age:1"),
+    ] {
+        write_human(
+            &root,
+            name,
+            &format!("{{height:1.78,sex:-1,{controls},materials:{{suit:'cloth'}}}}"),
+        );
+    }
+    let out = og()
+        .args(["cook", ".", "--json"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    let measure = |name: &str| {
+        let id = format!("base/{name}");
+        let rig = bundle.load_animation(&id).unwrap().skeleton;
+        let pose = rig.model_matrices(&rig.rest_pose());
+        let at = |bone: &str| pose[rig.nodes.iter().position(|n| n.name == bone).unwrap()].w_axis;
+        let model = bundle.load_model(&id).unwrap();
+        let suit = model
+            .primitives
+            .iter()
+            .find(|p| model.materials[p.material].name == "cloth")
+            .unwrap();
+        let calf = suit
+            .vertices
+            .iter()
+            .map(|v| v.position)
+            .filter(|p| (0.28..0.43).contains(&p[1]))
+            .map(|p| p[2])
+            .fold(f32::INFINITY, f32::min);
+        (
+            at("leftUpperArm").x - at("rightUpperArm").x,
+            calf,
+            at("head").z,
+        )
+    };
+    let (narrow, broad, trained, older) = (
+        measure("narrow"),
+        measure("broad"),
+        measure("trained"),
+        measure("older"),
+    );
+    assert!(broad.0 - narrow.0 > 0.045);
+    assert!((trained.0 - broad.0).abs() < 0.001);
+    assert!(trained.1 < broad.1 - 0.006);
+    assert!(older.2 > broad.2 + 0.04);
+}
+
+#[test]
 fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
     use glam::{Mat3, Mat4, Quat, Vec3};
     use og_anim::cooked::{BundleAnim, CookedAnimation};

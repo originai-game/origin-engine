@@ -110,7 +110,8 @@ pub(super) fn coefficients(m: &Model, h: &Human) -> Vec<f64> {
     }
     let inverse = gram.inverse();
     for _ in 0..8 {
-        let g = measure::girths(m, &m.positions(&c), &m.joints(&c));
+        let joints = m.joints(&c);
+        let g = measure::girths(m, &body(m, h, &c, &joints), &joints);
         let mut r = want - DVec4::new(g.bust, g.waist, g.hip, g.thigh);
         for i in 0..BODY {
             r += slope(i) * (c[SKELETON + i] - build[i]);
@@ -139,11 +140,171 @@ fn stretch(m: &Model, h: &Human, c: &mut [f64]) {
     }
     let arms = ["left_arm", "right_arm"].map(|n| m.joint(n));
     let apart = |of: &[DVec3]| of[arms[0]].x - of[arms[1]].x;
-    let more = asked(h, SHOULDERS) * h.height - apart(&m.joints(c));
+    // ANSUR II biacromial breadth: fit breadth to stature and mass per sex,
+    // then take p2 and p98 of (observed / fitted - 1). Use relative errors
+    // because joint centres lie inside the measured shoulder tips.
+    let spread = if h.shoulders < 0.0 {
+        0.08170 + 0.00721 * h.sex
+    } else {
+        0.07619 + 0.00459 * h.sex
+    };
+    let span = asked(h, SHOULDERS) * h.height * (1.0 + spread * h.shoulders);
+    let more = span - apart(&m.joints(c));
     let each = |mode: usize| apart(&m.joint_modes[mode * m.joint_names.len()..]);
     let gain: f64 = COLLARBONES.map(each).iter().sum();
     for mode in COLLARBONES {
         c[mode] += more / gain;
+    }
+}
+
+/// A smooth rise from 0 to 1, with flat ends.
+fn ease(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Artistic relief, in metres at average height. Work on the skin before
+/// fitting the tape, cutting garments and computing their surface normals.
+pub(super) fn body(m: &Model, h: &Human, c: &[f64], joints: &[DVec3]) -> Vec<DVec3> {
+    let mut positions = m.positions(c);
+    let old = ease((h.age - 0.2) / 0.8);
+    if old == 0.0 && h.muscle == 0.0 {
+        return positions;
+    }
+    let scale = h.height / 1.7;
+    let power = h.muscle * if h.muscle < 0.0 { 0.55 } else { 1.0 };
+    let upper = power - power.max(0.0) * (1.0 + h.sex) * 0.21;
+    let belly = |x: f64, centre: f64, radius: f64| ease(1.0 - ((x - centre) / radius).abs());
+    let chest = joints[m.joint("spine_3")];
+    let waist = joints[m.joint("spine_1")];
+    let sides = ["right", "left"].map(|side| {
+        let joint = |name: &str| m.joint(&format!("{side}_{name}"));
+        let arm = joint("arm");
+        let leg = joint("leg");
+        let shares: Vec<_> = m
+            .rig_controls
+            .iter()
+            .map(|&j| (m.under(j, arm), m.under(j, leg)))
+            .collect();
+        (
+            [
+                arm,
+                joint("elbow"),
+                joint("hand"),
+                leg,
+                joint("knee"),
+                joint("foot"),
+            ]
+            .map(|i| joints[i]),
+            shares,
+        )
+    });
+    for ((p, bones), weights) in positions.iter_mut().zip(&m.bones).zip(&m.weights) {
+        let ([shoulder, elbow, wrist, hip, knee, ankle], shares) = &sides[usize::from(p.x > 0.0)];
+        let (mut arm, mut leg) = (0.0, 0.0);
+        for (b, w) in bones.iter().zip(weights) {
+            let (a, l) = shares[*b as usize];
+            if a {
+                arm += f64::from(*w);
+            }
+            if l {
+                leg += f64::from(*w);
+            }
+        }
+        let mut delta = DVec3::ZERO;
+        // Each belly tapers at its tendons. The different peaks on opposing
+        // sides keep the limbs from turning into uniformly inflated tubes.
+        let radial = |a: &DVec3, b: &DVec3| {
+            let axis = *b - *a;
+            let t = (*p - *a).dot(axis) / axis.length_squared();
+            (t, (*p - *a - axis * t).normalize_or_zero())
+        };
+        let (t, n) = radial(shoulder, elbow);
+        let outer = (n.x * p.x.signum() + n.y).clamp(0.0, 1.0);
+        // The deltoid starts on the collarbone, before the arm has any
+        // skinning weight. Carry its top and front across that joint.
+        if upper > 0.0 {
+            let local = (*p - *shoulder) / scale;
+            let cap = ease((t + 0.44) / 0.52)
+                * ease((0.62 - t) / 0.49)
+                * ease((local.y + 0.12) / 0.10)
+                * ease((0.19 - local.length()) / 0.09);
+            delta += DVec3::new(n.x * outer, n.y.max(0.0), n.z * 0.75) * (upper * 0.014 * cap);
+        } else {
+            delta += n * arm * power * 0.023 * belly(t, 0.18, 0.30) * outer;
+        }
+        if arm > 0.0 {
+            let biceps = belly(t, 0.61, 0.36) * (0.5 + 0.5 * n.z);
+            let triceps = belly(t, 0.47, 0.45) * (0.5 - 0.5 * n.z);
+            delta += n * arm * upper * (0.021 * biceps + 0.018 * triceps);
+            delta.y -= arm * old * 0.014 * belly(t, 0.48, 0.45) * (1.0 - outer);
+            let (t, n) = radial(elbow, wrist);
+            delta += n * arm * upper * 0.011 * belly(t, 0.28, 0.5);
+        }
+        if leg > 0.0 {
+            let (t, n) = radial(hip, knee);
+            let outer = (n.x * p.x.signum()).max(0.0);
+            delta += n
+                * leg
+                * power
+                * (0.019 * belly(t, 0.46, 0.53) * outer
+                    + 0.021 * belly(t, 0.55, 0.46) * n.z.max(0.0)
+                    + 0.012 * belly(t, 0.35, 0.42) * (-n.z).max(0.0));
+            let (t, n) = radial(knee, ankle);
+            delta += n * leg * power * 0.016 * belly(t, 0.33, 0.4) * (0.7 - 0.3 * n.z);
+        }
+        let trunk = 1.0 - (arm + leg).min(1.0);
+        let q = (*p - chest) / scale;
+        let front = ease(q.z / 0.085);
+        let pec = belly(q.x.abs(), 0.087, 0.095) * belly(q.y, 0.068, 0.105) * front;
+        let breast = if upper > 0.0 {
+            // A broad sheet from sternum to shoulder, with a level lower edge.
+            let across = ease(q.x.abs() / 0.05) * ease((0.22 - q.x.abs()) / 0.105);
+            let height = ease((q.y + 0.04) / 0.09) * ease((0.20 - q.y) / 0.105);
+            upper * 0.020 * across * height * front
+        } else {
+            power * 0.028 * pec
+        };
+        let lat = belly(q.y, 0.01, 0.19) * ease((q.x.abs() - 0.06) / 0.09) * (1.0 - front);
+        let mid = belly((p.y - waist.y) / scale, 0.04, 0.18);
+        delta.z +=
+            trunk * (breast - power * 0.014 * (lat + mid * front) + old * 0.024 * mid * front);
+        delta.x += trunk
+            * p.x.signum()
+            * (power * (0.025 * lat - 0.012 * mid) + 0.009 * old * mid)
+            * ease(q.x.abs() / 0.09);
+        delta.y -= trunk * old * (0.023 * pec + 0.015 * mid * front);
+        *p += delta * scale;
+    }
+    positions
+}
+
+/// Carry arms and head rigidly with the rounded upper spine. The forward
+/// offsets are an appearance control, not a fit to ages in the Army survey.
+pub(super) fn posture(m: &Model, h: &Human, positions: &mut [DVec3], joints: &mut [DVec3]) {
+    let old = ease((h.age - 0.2) / 0.8);
+    if old == 0.0 {
+        return;
+    }
+    let chest = joints[m.joint("spine_3")].y;
+    let neck = joints[m.joint("neck")].y;
+    let arms = [m.joint("left_shoulder"), m.joint("right_shoulder")];
+    let carried = |j| arms.iter().any(|&a| m.under(j, a));
+    let shift = |y: f64, arm: f64| {
+        let t = (y - chest) / (neck - chest);
+        let spine = 0.069 * ease((t + 0.05) / 1.36) - 0.013 * ease(t + 1.0);
+        old * h.height / 1.7 * (spine * (1.0 - arm) + 0.031 * arm)
+    };
+    let held: Vec<_> = m.rig_controls.iter().map(|&j| carried(j)).collect();
+    for ((p, b), w) in positions.iter_mut().zip(&m.bones).zip(&m.weights) {
+        let arm = (0..4)
+            .filter(|&k| held[b[k] as usize])
+            .map(|k| f64::from(w[k]))
+            .sum();
+        p.z += shift(p.y, arm);
+    }
+    for (i, p) in joints.iter_mut().enumerate() {
+        p.z += shift(p.y, if carried(i) { 1.0 } else { 0.0 });
     }
 }
 
@@ -255,10 +416,6 @@ pub(super) fn lay_face(
 /// none on top of the joint, most over the deltoid, none at the elbow.
 pub(super) fn flesh_shoulders(m: &Model, weight: f64, positions: &mut [DVec3], joints: &[DVec3]) {
     let more = DELTOID.0 + DELTOID.1 * weight;
-    let ease = |x: f64| {
-        let x = x.clamp(0.0, 1.0);
-        x * x * (3.0 - 2.0 * x)
-    };
     for (side, out) in [("left", 1.0), ("right", -1.0)] {
         let at = |joint: &str| m.joint(&format!("{side}_{joint}"));
         let (top, shoulder, elbow) = (at("shoulder"), joints[at("arm")], joints[at("elbow")]);

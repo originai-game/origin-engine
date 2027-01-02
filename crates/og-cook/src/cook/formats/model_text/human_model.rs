@@ -35,6 +35,9 @@ pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
         height: d.height,
         sex: d.sex.unwrap_or(0.0),
         weight: d.weight.unwrap_or(0.0),
+        shoulders: d.shoulders.unwrap_or(0.0),
+        muscle: d.muscle.unwrap_or(0.0),
+        age: d.age.unwrap_or(0.2),
         girths: d.girths.as_ref().map(|g| Girths {
             bust: g.bust,
             waist: g.waist,
@@ -82,7 +85,7 @@ fn own_skin(person: &input::Human, d: &input::Skin) -> Skin {
         lips: d.lips.unwrap_or(usual.lips),
         freckles: d.freckles.unwrap_or(usual.freckles),
         moles: d.moles.unwrap_or(usual.moles),
-        age: d.age.unwrap_or(usual.age),
+        age: d.age.or(person.age).unwrap_or(usual.age),
         hair: d.hair.unwrap_or(usual.hair),
         brows: d.brows.unwrap_or(usual.brows),
         scalp: d.scalp.unwrap_or(usual.scalp),
