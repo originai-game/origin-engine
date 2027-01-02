@@ -597,12 +597,8 @@ impl Renderer {
         samples: &[u32],
         share: bool,
     ) {
-        let list_limit = (mode == Oit::List).then(|| {
-            self.oit
-                .arena
-                .as_ref()
-                .map_or(oit::DEFAULT_TRANSPARENCY_LAYERS, |a| a.size.nodes_per_pixel)
-        });
+        let list_limit = (mode == Oit::List)
+            .then(|| (self.oit).list_layers(self.width, self.height, self.samples));
         for &samples in samples {
             self.oit
                 .resolver

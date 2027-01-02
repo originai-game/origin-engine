@@ -847,6 +847,14 @@ impl OitState {
             .map_or(Oit::Weighted, |(_, mode)| mode)
     }
 
+    /// The layers the linked lists of such a frame sort: the arena's, or those
+    /// of the one it would make.
+    pub fn list_layers(&self, width: u32, height: u32, samples: u32) -> u32 {
+        let made = self.arena.as_ref().map(|a| a.size);
+        (made.or_else(|| Some(self.plan_arena(width, height, samples)?.0)))
+            .map_or(DEFAULT_TRANSPARENCY_LAYERS, |size| size.nodes_per_pixel)
+    }
+
     fn plan_arena(&self, width: u32, height: u32, samples: u32) -> Option<(ArenaSize, Oit)> {
         self.frame_list_layout.as_ref()?;
         let list = (self.mode == Transparency::LinkedList)

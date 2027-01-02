@@ -881,6 +881,10 @@ fn the_first_rain_and_snow_draw_with_what_was_made_before_them() {
     let covered = made(&mut scene, ahead(true));
     assert_eq!(covered, alone, "compiled while a loading screen waits");
     assert!(made(&mut scene, ahead(false)) > alone);
+    // (Their list of each pixel's fragments comes with the first of them: made
+    // before the scene's own, it slowed what draws that.)
+    let held = renderer.gpu_memory().parts;
+    assert!(!held.iter().any(|p| p.0 == "transparency" && p.1 > 0));
     let rain = SurfaceWeather {
         rain: 1.0,
         wetness: 1.0,

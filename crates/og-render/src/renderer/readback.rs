@@ -320,14 +320,8 @@ impl Renderer {
     /// The OIT pipelines of `sources`, in the mode a frame of this size
     /// runs. True when this call asked for some.
     fn warm_oit(&mut self, sources: Vec<crate::oit::Source>) -> bool {
-        let mode = self.oit.frame_mode(
-            &self.device,
-            &self.queue,
-            self.width,
-            self.height,
-            self.samples,
-            false,
-        );
+        // (Without the arena: a scene that draws nothing blended has none.)
+        let mode = (self.oit).planned_mode(self.width, self.height, self.samples);
         let modes: &[crate::oit::Oit] = if mode == crate::oit::Oit::Front {
             &[crate::oit::Oit::Front, crate::oit::Oit::Mark]
         } else {
