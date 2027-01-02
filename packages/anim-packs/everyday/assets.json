@@ -21,6 +21,13 @@
       "categories": {
         "traversal": ["climb", "climbHigh", "ladder", "vault"]
       }
+    },
+    "fall": {
+      "sha256": "ef42447d04085466e9afaebfe858b4c4db19a2473e3546e469ffb352a303d8ee",
+      "variants": { "in-place": "fall.glb" },
+      "categories": {
+        "reaction": ["riseBack", "riseFront"]
+      }
     }
   }
 }

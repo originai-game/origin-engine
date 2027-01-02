@@ -44,6 +44,14 @@ trimmed them, moved them onto 22 joints, turned the feet and forearms to
 that skeleton, took out the travel, stood the leaning ladder upright and
 closed its loop.
 
+fall.glb: getting up from the back and from the front
+
+mocap.cs.cmu.edu (as above).
+
+Origin Engine adapted 140_09 (riseBack) and 139_16 (riseFront). We trimmed
+them, moved them onto 22 joints, turned them to face forward and took out the
+travel.
+
 The adaptations are distributed under CC BY 4.0; what comes from the parkour
 recordings stays under the Apache License 2.0 as well. None of the authors
 endorses Origin Engine or games made with it.
