@@ -393,7 +393,7 @@ pub(crate) fn compile_step(rs: &mut crate::present::extract::RenderState) {
         if requested - ready >= most {
             return;
         }
-        if !backend.warm(rest || !few) {
+        if !backend.warm(&rs.scene, rest || !few) {
             if rest {
                 rs.compile_rest = false;
             } else if !few {
@@ -522,6 +522,11 @@ fn cover_input(eng: &Engine, on: bool) {
             true
         });
     }
+}
+
+/// Everything is there, and only the player's first press is waited for.
+pub(crate) fn ready(eng: &Engine) -> bool {
+    eng.modules.loading.0.borrow().ready
 }
 
 /// Whether the opening was shown.

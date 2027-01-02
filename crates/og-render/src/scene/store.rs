@@ -140,6 +140,8 @@ impl RenderScene {
                 unseen: false,
                 loading: false,
                 cover: None,
+                arriving: false,
+                waiting: false,
                 awaited: false,
                 probes_wait: false,
                 motion_camera: None,

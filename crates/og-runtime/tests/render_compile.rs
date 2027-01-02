@@ -56,7 +56,7 @@ impl RenderBackend for Offscreen {
     fn compiles_few(&self) -> bool {
         self.few
     }
-    fn warm(&mut self, full: bool) -> bool {
+    fn warm(&mut self, _: &RenderScene, full: bool) -> bool {
         let made = self.renderer.warm(full);
         // A browser's are asked for behind a frame's own, so none is
         // pending as one: here, once a compile worker has it.

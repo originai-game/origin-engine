@@ -629,8 +629,13 @@ pub(crate) fn extract_frame(
     rs.scene.frame.cover = display
         .then(|| crate::present::loading::cover(eng))
         .flatten();
+    rs.scene.frame.arriving =
+        rs.probe_bakes.opening == Some(crate::present::probes::Lacks::Content);
+    // A player still to press start leaves time for what only play needs.
+    rs.scene.frame.waiting = crate::present::loading::ready(eng);
+    let loading = rs.loading && !rs.scene.frame.waiting;
     rs.scene.frame.awaited =
-        (rs.loading || rs.compile || rs.compile_rest) && crate::present::loading::few(&rs);
+        (loading || rs.compile || rs.compile_rest) && crate::present::loading::few(&rs);
     rs.art.contract = super::art::contract(eng);
     rs.art.texel_paint = texel_paint;
     rs.interp.alpha = alpha;

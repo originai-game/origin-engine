@@ -175,7 +175,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         lifelike: fx.lifelike,
         // (The frame before the first tick is drawn before a host asks
         // whether to lift its screen.)
-        loads: *loading || opening.covered() || world.time().tick == 0,
+        loads: *loading && !scene.frame.waiting || opening.covered() || world.time().tick == 0,
         lacks: (backend.as_ref().filter(|_| interp.display))
             .map(|b| b.frame_stats().weather_lacks)
             .unwrap_or_default(),

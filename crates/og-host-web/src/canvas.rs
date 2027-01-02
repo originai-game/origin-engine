@@ -38,6 +38,10 @@ struct CanvasBackend {
     waiting_for_scene: bool,
     /// When the scene was last drawn behind the loading screen (ms).
     behind_at: f64,
+    /// When a software GPU last drew the loading screen (ms).
+    cover_at: f64,
+    /// The scene was drawn there since the screen only waits for the player's press.
+    rests: bool,
     /// A display frame drew the whole scene with nothing left to upload,
     /// which is when the page shows its first (`run.ts` `relay`). Before it
     /// no model waits for its textures: the page does.
@@ -58,10 +62,14 @@ struct CanvasBackend {
 const RECOVERY_MS: f64 = 10_000.0;
 const RETRY_MS: f64 = 250.0;
 
-/// How often the scene is drawn behind the loading screen while pipelines compile, in ms.
+/// How often the scene is drawn behind the loading screen for what still comes
+/// in while its pipelines compile, in ms.
 const BEHIND_MS: f64 = 50.0;
 /// The same on a software GPU, which draws and compiles on the CPU.
 const BEHIND_SOFTWARE_MS: f64 = 1000.0;
+/// How often it draws the loading screen itself, in ms: each is read back, and
+/// every compile would wait for it.
+const COVER_SOFTWARE_MS: f64 = 200.0;
 
 // A request already accepted by the browser can be queued behind the
 // previous device's pipeline compiles. Bound it separately from retries.
@@ -131,6 +139,25 @@ struct ReadbackCanvas {
 }
 
 impl CanvasBackend {
+    /// The screen moves on every frame. The scene behind it is not drawn while
+    /// the last one's pipelines compile, on a thread its commands would take,
+    /// but every `apart` ms for what of it still comes in; and once more when
+    /// only the player's press is waited for, for the pipelines play needs.
+    fn rests_behind(&mut self, scene: &RenderScene, apart: f64) -> bool {
+        let now = js_sys::Date::now();
+        self.rests &= scene.frame.waiting;
+        if self.rests
+            || og_render::frame_pipelines_pending() > 0
+                && self.behind_at > 0.0
+                && !(scene.frame.arriving && now - self.behind_at >= apart)
+        {
+            return true;
+        }
+        self.rests = scene.frame.waiting;
+        self.behind_at = now;
+        false
+    }
+
     fn present_cover(&mut self, scene: &RenderScene) -> Result<bool, String> {
         match self.renderer.render_cover(scene) {
             Ok(None) => return Ok(false),
@@ -410,11 +437,21 @@ impl RenderBackend for CanvasBackend {
             PRESENT_PENDING.with(|p| p.set(!readback.shown));
             // One readback in flight. A slow software GPU skips display
             // work, never simulation ticks or an unbounded queue of copies.
-            if readback.pending.is_some() {
+            // A frame that readies a capture copies nothing: behind a loading
+            // screen that moves, one is always in flight.
+            if readback.pending.is_some() && !scene.frame.prepare_scripted {
                 return Ok(());
             }
         }
-        let covers = scene.frame.cover.is_some();
+        // (A frame that readies a capture is the scene's alone.)
+        let covers = scene.frame.cover.is_some() && !scene.frame.prepare_scripted;
+        if covers && self.readback.is_some() {
+            let now = js_sys::Date::now();
+            if now - self.cover_at < COVER_SOFTWARE_MS {
+                return Ok(());
+            }
+            self.cover_at = now;
+        }
         // Handed to the canvas as it is, before the scene is drawn over it.
         if covers && self.readback.is_some() && self.present_cover(scene)? {
             if og_render::frame_skipped() == 0 {
@@ -423,12 +460,10 @@ impl RenderBackend for CanvasBackend {
                     readback.pending = Some((request, true));
                 }
             }
-            let now = js_sys::Date::now();
-            if og_render::frame_pipelines_pending() > 0 && now - self.behind_at < BEHIND_SOFTWARE_MS
-            {
+            // (A whole frame takes it seconds, which the player's press would wait for.)
+            if scene.frame.waiting || self.rests_behind(scene, BEHIND_SOFTWARE_MS) {
                 return Ok(());
             }
-            self.behind_at = now;
         }
         if (self.drawn == 0 || covers)
             && self.canvas.is_some()
@@ -436,16 +471,9 @@ impl RenderBackend for CanvasBackend {
             && self.present_cover(scene)?
         {
             self.warming_surface = true;
-            // The screen moves on every frame; the scene behind it is drawn
-            // again less often while it waits for the compiler, whose thread
-            // its commands would take.
-            let now = js_sys::Date::now();
-            if !covers
-                || og_render::frame_pipelines_pending() > 0 && now - self.behind_at < BEHIND_MS
-            {
+            if !covers || self.rests_behind(scene, BEHIND_MS) {
                 return Ok(());
             }
-            self.behind_at = now;
         }
         let target = if self.warming_surface || self.readback.is_some() || self.canvas.is_none() {
             RenderTarget::Offscreen
@@ -702,8 +730,11 @@ impl RenderBackend for CanvasBackend {
     }
     /// Asynchronous under `prewarm` too, and behind what a frame needs: the
     /// first frame is shown once the pipelines it asked for are made.
-    fn warm(&mut self, full: bool) -> bool {
-        og_render::warming(|| self.renderer.warm(full))
+    fn warm(&mut self, scene: &RenderScene, full: bool) -> bool {
+        // (What only play draws with, behind the page's gate: no frame waits for it.)
+        og_render::warming(|| {
+            full && self.renderer.ask_rain(scene, false) || self.renderer.warm(full)
+        })
     }
     fn presents(&self) -> bool {
         true
@@ -911,6 +942,8 @@ async fn attach(
             warming_surface: false,
             waiting_for_scene: false,
             behind_at: 0.0,
+            cover_at: 0.0,
+            rests: false,
             shown_whole: false,
             recovering: None,
             lost_at: None,

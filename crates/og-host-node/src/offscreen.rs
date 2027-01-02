@@ -166,7 +166,7 @@ impl RenderBackend for OffscreenBackend {
     /// The loop's frame: at the size the window asked for since the last
     /// one (as the web host takes its canvas's), drawn offscreen, then
     /// shown in the window when one draws this engine's frames.
-    fn warm(&mut self, full: bool) -> bool {
+    fn warm(&mut self, _: &og_render::RenderScene, full: bool) -> bool {
         self.renderer.warm(full)
     }
     fn render(&mut self, scene: &og_render::RenderScene) -> Result<(), String> {

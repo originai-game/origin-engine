@@ -587,6 +587,11 @@ pub struct SceneFrame {
     /// the UI alone ([`crate::Renderer::render_cover`]) and draws the scene out
     /// of sight until it is whole.
     pub cover: Option<f32>,
+    /// More of what it waits for under that screen comes in as frames are
+    /// drawn: models, textures, ground.
+    pub arriving: bool,
+    /// All of it is there, and the screen only stays for the player's press.
+    pub waiting: bool,
     /// The game waits for its loading, or og.render.compile has pipelines
     /// left to make, on a host that compiles few at once: a frame asks for
     /// none ahead of its use, which would take their turn.

@@ -833,7 +833,7 @@ impl RenderBackend for WindowBackend {
             .then(|| self.renderer.read_offscreen().ok())
             .flatten()
     }
-    fn warm(&mut self, full: bool) -> bool {
+    fn warm(&mut self, _: &og_render::RenderScene, full: bool) -> bool {
         self.renderer.warm(full)
     }
     fn presents(&self) -> bool {

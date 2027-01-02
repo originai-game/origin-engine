@@ -14,7 +14,7 @@ export class Gate {
   /** While the first frame waits for the platform's first answers (settle.ts): a resize then draws nothing yet. */
   settling = false;
   /** Frames behind the gate: how many before the whole scene was drawn, since when, and the next one. */
-  #waiting = { frames: 0, since: 0, again: 0 as ReturnType<typeof setTimeout> | 0 };
+  #waiting = { frames: 0, since: 0, again: 0 as ReturnType<typeof setTimeout> | 0, display: 0 };
   /** The page was told that the canvas shows the loading screen. */
   #shown = false;
 
@@ -121,17 +121,21 @@ export class Gate {
   #again(loading: boolean): void {
     const waiting = this.#waiting;
     if (waiting.again) return;
+    // Another frame of the scene would only compete with the compiler.
+    const compiles = () => !loading && pipelineStats(this.#run.glue).framePending > 0 && this.#run.uploadsPending() === 0;
     const next = () => {
       if (!waiting.again) return;
+      // (Whichever came second would draw a frame more, for every one after.)
       clearTimeout(waiting.again);
+      self.cancelAnimationFrame?.(waiting.display);
       waiting.again = 0;
-      this.present();
+      if (compiles() && !this.#run.firstFrame && !this.#run.crashed) this.#again(false);
+      else this.present();
     };
-    const busy = pipelineStats(this.#run.glue).framePending > 0 && this.#run.uploadsPending() === 0;
     // A hidden page's display sends no frames.
     const shown = loading && !!self.requestAnimationFrame;
-    waiting.again = setTimeout(next, shown ? 100 : loading || !busy ? 16 : 50);
-    if (shown) self.requestAnimationFrame!(next);
+    waiting.again = setTimeout(next, shown ? 100 : compiles() ? 50 : 16);
+    if (shown) waiting.display = self.requestAnimationFrame!(next);
   }
 
   /** One rendered frame that takes no time: the scene behind the play gate, and the loading screen over it. */
@@ -141,8 +145,8 @@ export class Gate {
     if (!engine || run.crashed || run.playing || this.settling) return;
     const waiting = this.#waiting;
     try {
-      // A slow GPU still draws the frames before.
-      if (run.presentBusy()) return this.#again(true);
+      // A slow GPU still draws the frames before, or what a tool captures, which the screen moving on would hold up.
+      if (run.presentBusy() || (run.firstFrame && run.probes.waiting > 0)) return this.#again(true);
       const trace = run.trace.active;
       const start = trace?.now();
       const answered = run.driven ? run.withFrameKind("prepare", () => engine.frame(0)) : engine.frame(0);

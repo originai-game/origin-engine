@@ -284,8 +284,8 @@ pub trait RenderBackend {
     /// og-render's `Renderer::warm`: make one pipeline no frame has used
     /// yet, in the host's idle time; false when there is none left. Without
     /// `full`, none of the lit variants with every feature.
-    fn warm(&mut self, full: bool) -> bool {
-        let _ = full;
+    fn warm(&mut self, scene: &RenderScene, full: bool) -> bool {
+        let _ = (scene, full);
         false
     }
     /// The last frame `render` drew, read back without drawing it again

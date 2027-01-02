@@ -182,10 +182,11 @@ async function run(kind: Kind, isolate: boolean, pipelines: Pipelines, browser: 
     if (ran === "async") check(!!pl && pl.asks > 0 && pl.async > 0 && !pl.bypassed, `${label}: the frame pipelines use the deferred queue`, pl);
     else if (ran === "prewarm") {
       // The first frame made its pipelines at once; the warm-up behind the gate then asks for the rest
-      // asynchronously, and the counts are reported again when it ends.
+      // asynchronously, and the counts are reported again when it ends: on a software GPU, which draws
+      // the loading screen meanwhile, after half a minute.
       check(!!pl && pl.sync > 0 && pl.waited === 0, `${label}: the first frame's pipelines are made synchronously`, pl);
       let warmed = pl;
-      for (let i = 0; i < 100 && !(warmed && warmed.async > 0); i++) {
+      for (let i = 0; i < 600 && !(warmed && warmed.async > 0); i++) {
         await new Promise((r) => setTimeout(r, 100));
         warmed = await page.evalChild<typeof pl>("localhost", "__runtime_probe__.boot?.pipelines ?? null");
       }

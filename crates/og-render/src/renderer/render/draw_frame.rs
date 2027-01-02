@@ -142,7 +142,11 @@ impl Renderer {
             crate::pipeline_features::Features::EFFECTS,
             self.lit.plain_effects || self.rw.cache.any_effects,
         );
-        self.ask_rain(scene);
+        if let Some(ahead) = scene.atmosphere.weather_ahead
+            && !crate::deferred::waits()
+        {
+            self.ask_rain(scene, ahead.waits);
+        }
         if let Some(t) = self.world.terrain.get_mut() {
             t.features = self.frame_features;
         }

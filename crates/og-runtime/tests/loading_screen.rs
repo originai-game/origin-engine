@@ -39,6 +39,10 @@ impl RenderBackend for Display {
     fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
         None
     }
+    /// It always has a pipeline left that only play needs.
+    fn warm(&mut self, _: &RenderScene, full: bool) -> bool {
+        full
+    }
 }
 
 fn encode(v: Value) -> Vec<u8> {
@@ -228,4 +232,34 @@ fn a_harness_has_no_screen_and_keeps_its_clock() {
         }
         assert!(og_engine_destroy(engine));
     }
+}
+
+/// Once the screen only waits for the player's press, the page has time to make
+/// what play draws with; before that it would hold up the scene's own.
+#[test]
+fn what_play_needs_is_made_while_the_press_is_waited_for() {
+    set_hooks(Rc::new(Files::default()));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    let engine = og_engine_create(game, &encode(json!({}))).unwrap();
+    let display = Display {
+        every: 1,
+        asked: 0,
+        drawn: Rc::default(),
+    };
+    set_render_backend(engine, Some(Box::new(display))).unwrap();
+    set_loading_gate(engine, Some(0.5));
+    let mut before = 0;
+    for _ in 0..200 {
+        assert!(og_engine_frame(engine, 1000.0 / 60.0).ok);
+        let status = og_loading_status(engine);
+        assert!(status.covered, "{status:?}");
+        if status.waiting {
+            break;
+        }
+        before += 1;
+        assert!(!warm_renderer(engine), "{status:?}");
+    }
+    assert!(before > 0 && warm_renderer(engine));
+    assert!(og_engine_destroy(engine));
 }

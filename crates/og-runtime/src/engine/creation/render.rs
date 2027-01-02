@@ -29,13 +29,15 @@ pub fn finish_frame(id: u32, limit: std::time::Duration) -> bool {
 /// Make one pipeline of the engine's renderer that no frame has used yet
 /// (og-render's `Renderer::warm`), when the host has idle time: the web
 /// page behind its play gate or its own loading screen (while the game
-/// loads, those it already draws with). False when every one is made, or
+/// loads, those it already draws with; once the screen only waits for the
+/// player's press, all of them). False when every one is made, or
 /// without a renderer.
 pub fn warm_renderer(id: u32) -> bool {
     engine(id).is_ok_and(|e| {
         e.render.try_borrow_mut().is_ok_and(|mut rs| {
-            let full = !rs.loading;
-            rs.backend.as_mut().is_some_and(|b| b.warm(full))
+            let rs = &mut *rs;
+            let full = !rs.loading || rs.opening.whole();
+            (rs.backend.as_mut()).is_some_and(|b| b.warm(&rs.scene, full))
         })
     })
 }

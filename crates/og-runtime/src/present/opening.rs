@@ -73,6 +73,11 @@ impl Opening {
         }
     }
 
+    /// Whether the scene under the screen was drawn whole.
+    pub(crate) fn whole(&self) -> bool {
+        self.whole
+    }
+
     /// Whether a host's loading screen covers the frames.
     pub(crate) fn covered(&self) -> bool {
         self.covered

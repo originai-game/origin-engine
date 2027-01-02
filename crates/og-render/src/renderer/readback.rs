@@ -254,16 +254,20 @@ impl Renderer {
     }
 
     /// Asks for what rain and snow fall with where the scene's weather may
-    /// bring them ([`crate::WeatherAhead`]): readied behind a loading screen,
-    /// and compiled from the first frame after it.
-    pub(crate) fn ask_rain(&mut self, scene: &RenderScene) {
-        let Some(ahead) = scene.atmosphere.weather_ahead else {
-            return;
-        };
+    /// bring them ([`crate::WeatherAhead`]): readied behind a loading screen
+    /// (`waits`), and compiled from the first frame after it, or before that
+    /// in a host's idle time. True when this call asked for them.
+    pub fn ask_rain(&mut self, scene: &RenderScene, waits: bool) -> bool {
+        // (A software GPU compiles on the CPU that draws, for many seconds: what
+        // may never fall is not worth that there.)
+        if scene.atmosphere.weather_ahead.is_none() || self.info.software() {
+            return false;
+        }
         let samples = self.played_samples();
-        let asked = (samples.clone(), !ahead.waits);
-        if deferred::waits() || self.rain_asked.as_ref() == Some(&asked) {
-            return;
+        let asked = (samples.clone(), !waits);
+        // (Once they compile, a frame behind the screen has nothing to ready.)
+        if [Some(&asked), Some(&(samples.clone(), true))].contains(&self.rain_asked.as_ref()) {
+            return false;
         }
         self.rain_asked = Some(asked);
         let blends = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND);
@@ -289,10 +293,11 @@ impl Renderer {
                 }
             }
         };
-        match ahead.waits {
+        match waits {
             true => deferred::unstarted(ask),
             false => ask(),
         }
+        !waits
     }
 
     /// The OIT pipelines of what the loaded emitters and effect materials
