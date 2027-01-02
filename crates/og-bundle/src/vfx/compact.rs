@@ -275,11 +275,18 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
     let mut n = Map::new();
     let param_name = |idx: Option<usize>| idx.and_then(|i| params.get(i)).map(|p| p.name.clone());
     match kind {
-        VfxKind::Emitter { id, seed } => {
+        VfxKind::Emitter {
+            id,
+            seed,
+            brightness,
+        } => {
             n.insert("kind".into(), Value::String("emitter".into()));
             n.insert("asset".into(), Value::String(id.clone()));
             if *seed != 0 {
                 n.insert("seed".into(), Value::Number(Number::from(*seed)));
+            }
+            if *brightness != EffectValue::Constant(1.0) {
+                n.insert("brightness".into(), effect_value_to_json(brightness));
             }
         }
         VfxKind::Mesh {
@@ -981,6 +988,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                     .ok_or("emitter needs asset")?
                     .to_string(),
                 seed: node.get("seed").and_then(Value::as_u64).unwrap_or(0) as u32,
+                brightness: parse_effect_value(node.get("brightness"), 1.0)?,
             },
             Some("mesh") => {
                 stretch = find_param(node, "stretch")?;
@@ -1199,6 +1207,7 @@ mod tests {
             kind: VfxKind::Emitter {
                 id: id.into(),
                 seed: 0,
+                brightness: EffectValue::Constant(0.5),
             },
         };
         Vfx {

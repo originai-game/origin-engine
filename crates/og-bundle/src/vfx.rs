@@ -375,6 +375,8 @@ pub enum VfxKind {
     Emitter {
         id: String,
         seed: u32,
+        /// Times its particles' brightness, over the effect's cycle.
+        brightness: EffectValue,
     },
     Mesh {
         shape: VfxShape,

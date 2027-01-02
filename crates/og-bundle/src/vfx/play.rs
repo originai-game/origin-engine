@@ -162,6 +162,8 @@ pub enum VfxDrawKind {
         seed: u64,
         /// Its share of the particles born (its `amount`), 0 to 1.
         emission: f32,
+        /// Times its tint.
+        brightness: f32,
     },
     /// An effect mesh: a `mesh` element with its effect material, or a
     /// `glow` (the glow sphere, additive).
@@ -330,6 +332,16 @@ impl Vfx {
         self.elements[i]
             .stretch
             .map_or(1.0, |p| values.params[p].max(0.0))
+    }
+
+    /// Times emitter `i`'s tint, `elapsed` seconds after the effect began.
+    fn brightness(&self, i: usize, seed: u32, elapsed: f64, rate: f32) -> f32 {
+        let VfxKind::Emitter { brightness, .. } = &self.elements[i].kind else {
+            return 1.0;
+        };
+        let x = elapsed / self.cycle_seconds(rate);
+        let x = if self.looping { x.fract() } else { x.min(1.0) };
+        brightness.eval(x as f32, random(seed, i)).max(0.0)
     }
 
     /// How much there is of element `i`: its `amount` with these values, times
@@ -723,6 +735,7 @@ impl Vfx {
                                     stop_tick,
                                     seed: emitter_seed(seed, *s, i, 0),
                                     emission: amount.min(1.0),
+                                    brightness: self.brightness(i, seed, elapsed, rate),
                                 },
                             });
                             continue;
@@ -765,6 +778,7 @@ impl Vfx {
                                     stop_tick: pass_stop,
                                     seed: pass_seed,
                                     emission: amount.min(1.0),
+                                    brightness: self.brightness(i, seed, elapsed, rate),
                                 },
                             });
                         }
@@ -856,6 +870,7 @@ impl Vfx {
                         // particles to the same places.
                         seed: emitter_seed(seed, *s, i, 0),
                         emission: amount.min(1.0),
+                        brightness: self.brightness(i, seed, elapsed, rate),
                     }
                 }
                 VfxKind::Mesh {
@@ -1115,6 +1130,7 @@ impl Vfx {
                         stop_tick: elem_stop,
                         seed: emitter_seed(seed, *s, i, 0),
                         emission: amount.min(1.0),
+                        brightness: self.brightness(i, seed, elapsed, rate),
                     },
                 });
                 continue;
@@ -1146,6 +1162,7 @@ impl Vfx {
                     amount,
                     long,
                     rnd,
+                    elapsed,
                     rate,
                 ) {
                     out.push(VfxDraw {
@@ -1179,6 +1196,7 @@ impl Vfx {
                     amount,
                     long,
                     rnd,
+                    elapsed,
                     rate,
                 ) {
                     out.push(VfxDraw {
@@ -1237,6 +1255,7 @@ impl Vfx {
                                 stop_tick: pass_stop,
                                 seed: pass_seed,
                                 emission: amount.min(1.0),
+                                brightness: self.brightness(i, seed, elapsed, rate),
                             },
                         });
                     }
@@ -1323,6 +1342,7 @@ impl Vfx {
                         amount,
                         long,
                         rnd,
+                        elapsed,
                         rate,
                     ) {
                         out.push(VfxDraw {
@@ -1351,6 +1371,7 @@ impl Vfx {
         amount: f32,
         long: f32,
         rnd: f32,
+        elapsed: f64,
         rate: f32,
     ) -> Option<VfxDrawKind> {
         if over && !matches!(el.kind, VfxKind::Emitter { .. } | VfxKind::Trail { .. }) {
@@ -1381,6 +1402,7 @@ impl Vfx {
                     stop_tick,
                     seed: emitter_seed(seed, *s, i, 0),
                     emission: amount.min(1.0),
+                    brightness: self.brightness(i, seed, elapsed, rate),
                 }
             }
             VfxKind::Mesh {
@@ -1647,6 +1669,7 @@ fn trail_head(te: f32, life: f32, at: f32, stop: Option<f32>) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use og_render_data::EffectValue;
 
     fn inst() -> VfxInstance {
         VfxInstance {
@@ -1728,21 +1751,35 @@ mod tests {
 
     #[test]
     fn looping_continuous_emitter_keeps_constant_start_tick() {
+        // A light of the same keys, whose brightness the emitter keeps to.
+        let keys = og_render_data::Curve::new(&[(0.0, 1.0), (1.0, 3.0)]);
+        let mut light = base_element(VfxKind::Light {
+            color: [1.0; 3],
+            intensity: EffectValue::Curve(keys.clone()),
+            distance: 5.0,
+            exposure_weight: 0.0,
+            cast_shadow: false,
+        });
+        light.life = 1.0;
         let vfx = Vfx {
             duration: 1.0,
             looping: true,
             sustain: None,
             events: Vec::new(),
             params: Vec::new(),
-            elements: vec![base_element(VfxKind::Emitter {
-                id: "fx/sparks".into(),
-                seed: 1,
-            })],
+            elements: vec![
+                base_element(VfxKind::Emitter {
+                    id: "fx/sparks".into(),
+                    seed: 1,
+                    brightness: EffectValue::Curve(keys),
+                }),
+                light,
+            ],
         };
         let d0 = vfx.draws_at(&inst(), 0.5, 100, 60.0, None);
-        let d1 = vfx.draws_at(&inst(), 1.5, 100, 60.0, None);
-        assert_eq!(d0.len(), 1);
-        assert_eq!(d1.len(), 1);
+        let d1 = vfx.draws_at(&inst(), 1.25, 100, 60.0, None);
+        assert_eq!(d0.len(), 2);
+        assert_eq!(d1.len(), 2);
         assert_eq!(d0[0].id, d1[0].id);
         let (
             VfxDrawKind::Emitter { start_tick: s0, .. },
@@ -1756,6 +1793,15 @@ mod tests {
             s1, 100,
             "continuous looping emitter must not reset start_tick on wrap"
         );
+        for (d, now) in [(d0, 2.0), (d1, 1.5)] {
+            let (VfxDrawKind::Emitter { brightness, .. }, VfxDrawKind::Light { intensity, .. }) =
+                (d[0].kind, d[1].kind)
+            else {
+                panic!("expected an emitter and a light");
+            };
+            assert!((brightness - now).abs() < 1e-5, "{brightness} at {now}");
+            assert!((intensity - now).abs() < 1e-5, "{intensity} at {now}");
+        }
     }
 
     #[test]
@@ -1763,6 +1809,7 @@ mod tests {
         let mut el = base_element(VfxKind::Emitter {
             id: "fx/burst".into(),
             seed: 3,
+            brightness: EffectValue::Constant(1.0),
         });
         el.at = 0.2;
         el.life = 0.5;
@@ -1913,6 +1960,7 @@ mod tests {
         let cont_emitter = base_element(VfxKind::Emitter {
             id: "fx/beam".into(),
             seed: 5,
+            brightness: EffectValue::Constant(1.0),
         });
 
         let mut outro_glow = base_element(VfxKind::Glow {

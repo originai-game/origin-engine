@@ -1291,6 +1291,7 @@ mod tests {
                     kind: VfxKind::Emitter {
                         id: "sparks".into(),
                         seed: 1,
+                        brightness: og_render::EffectValue::Constant(1.0),
                     },
                 }],
             },
