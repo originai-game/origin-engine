@@ -1,6 +1,6 @@
 //! What a castle's plan ([`castle::plan`]) is built of: each curtain wall
 //! with its walk and parapet, each tower, the gatehouse and each flight of
-//! steps a mass of its own, laid in courses; and the keep and the others in
+//! steps a mass of its own, laid in courses; the [`keep`]; and the others in
 //! the ward, buildings as a street's are ([`Settlement`]). The ward lies at
 //! 0. The walk leads through every tower and over the gate, by doorways at
 //! its own height.
@@ -25,18 +25,18 @@ const ROOM: f64 = 3.3;
 const DECK: f64 = 0.3;
 /// A parapet: its thickness, the height of its crenels' sills and of its
 /// merlons, and how wide a crenel is and how far apart two are.
-const PARAPET: f64 = 0.5;
+pub(super) const PARAPET: f64 = 0.5;
 const SILL: f64 = 1.0;
-const MERLON: f64 = 1.9;
+pub(super) const MERLON: f64 = 1.9;
 const CRENEL: [f64; 2] = [0.7, 1.8];
 /// How much longer a merlon is that turns a corner: two walls' stones bond
 /// there.
-const CORNER: f64 = 0.5;
+pub(super) const CORNER: f64 = 0.5;
 /// The flags of the walk, on the wall.
 const PAVED: f64 = 0.12;
 /// A doorway and an arrow slit: width and height.
 const DOORWAY: [f64; 2] = [1.1, 2.15];
-const SLIT: [f64; 2] = [0.16, 1.2];
+pub(super) const SLIT: [f64; 2] = [0.16, 1.2];
 /// The gate's height, and that of the ceiling over the way through.
 const ARCH: f64 = 4.0;
 const OVER: f64 = 4.8;
@@ -48,7 +48,7 @@ const ROUND: f64 = 18.0;
 const TOWERS: u32 = 6;
 
 /// Weathered blocks a mason squared by eye.
-pub(super) const BLOCKS: Masonry = Masonry {
+const BLOCKS: Masonry = Masonry {
     course: 0.38,
     length: 0.72,
     vary: 0.7,
@@ -68,16 +68,16 @@ pub(super) const BLOCKS: Masonry = Masonry {
 };
 
 /// The plane x and z as masonry has it: x and -z.
-fn plain(p: DVec2) -> DVec2 {
+pub(super) fn plain(p: DVec2) -> DVec2 {
     DVec2::new(p.x, -p.y)
 }
 
-fn up(p: DVec2, y: f64) -> DVec3 {
+pub(super) fn up(p: DVec2, y: f64) -> DVec3 {
     DVec3::new(p.x, y, p.y)
 }
 
 /// An opening whose middle is at `s`, over `y`.
-fn cut(s: f64, [wide, high]: [f64; 2], y: f64, rise: f64) -> Cut {
+pub(super) fn cut(s: f64, [wide, high]: [f64; 2], y: f64, rise: f64) -> Cut {
     Cut {
         s: [s - wide / 2.0, s + wide / 2.0],
         y: [y, y + high],
@@ -88,7 +88,7 @@ fn cut(s: f64, [wide, high]: [f64; 2], y: f64, rise: f64) -> Cut {
 
 /// The crenels of a parapet `long` metres long whose walk is at `y`: a
 /// merlon stands at both its ends, `end` metres longer than half of one.
-fn crenels(long: f64, y: f64, end: f64) -> Vec<Cut> {
+pub(super) fn crenels(long: f64, y: f64, end: f64) -> Vec<Cut> {
     let run = long - 2.0 * end;
     let n = (run / CRENEL[1]).round().max(1.0);
     (0..n as usize)
@@ -108,7 +108,13 @@ fn straight(from: DVec2, to: DVec2, cuts: Vec<Cut>) -> Face {
 }
 
 /// Lays `faces`, which meet at their corners, from `y[0]` up to `y[1]`.
-fn lay(mass: &mut Mass, faces: &[Face], thick: f64, y: [f64; 2], seed: u64) -> Result<(), String> {
+pub(super) fn lay(
+    mass: &mut Mass,
+    faces: &[Face],
+    thick: f64,
+    y: [f64; 2],
+    seed: u64,
+) -> Result<(), String> {
     let levels = masonry::courses(faces, y, &BLOCKS, seed)?;
     for (n, f) in faces.iter().enumerate() {
         let own = seed ^ ((n as u64) << 40);
@@ -118,7 +124,7 @@ fn lay(mass: &mut Mass, faces: &[Face], thick: f64, y: [f64; 2], seed: u64) -> R
 }
 
 /// A box between two corners in the frame of `at`.
-fn boxed(at: &Place, [lo, hi]: [DVec3; 2]) -> Mesh {
+pub(super) fn boxed(at: &Place, [lo, hi]: [DVec3; 2]) -> Mesh {
     let mut m = block(lo, hi);
     for p in &mut m.positions {
         *p = at.point(Vec3::from(*p).as_dvec3()).as_vec3().to_array();
@@ -131,7 +137,7 @@ fn boxed(at: &Place, [lo, hi]: [DVec3; 2]) -> Mesh {
 
 /// A floor of flags over a rectangle in the frame of `at`, its top at 0 there,
 /// `deep` metres thick.
-fn deck(mass: &mut Mass, at: &Place, [lo, hi]: [DVec2; 2], deep: f64, seed: u64) {
+pub(super) fn deck(mass: &mut Mass, at: &Place, [lo, hi]: [DVec2; 2], deep: f64, seed: u64) {
     const BED: f64 = 0.012;
     mass.add("mortar", &boxed(at, [up(lo, -deep), up(hi, -BED)]), false);
     join(&mut mass.solid, &boxed(at, [up(lo, -deep), up(hi, 0.0)]));
@@ -368,15 +374,12 @@ fn flight(f: &castle::Flight, seed: u64) -> Mass {
     mass
 }
 
-/// A building of the ward: its name, what a street would have it be, its size,
-/// and whether its walls are laid of stone.
-type Kind = (&'static str, Building, [f64; 2], bool);
+/// A building of the ward: its name, what a street would have it be and its
+/// size.
+type Kind = (&'static str, Building, [f64; 2]);
 
-/// What stands in the ward, the keep first.
+/// What stands in the ward besides the keep.
 fn ward() -> Result<Vec<Kind>, String> {
-    let keep = json!({"use": "house", "make": "rustic", "storeys": 2, "rooms": [
-        {"purpose": "hall", "share": 3.2}, {"purpose": "kitchen"}, {"purpose": "store", "share": 0.8},
-    ]});
     let lodging = json!({"use": "house", "make": "rustic"});
     let kitchen = json!({"use": "house", "make": "rustic", "storeys": 1, "rooms": [
         {"purpose": "kitchen"}, {"purpose": "store"},
@@ -384,15 +387,14 @@ fn ward() -> Result<Vec<Kind>, String> {
     let store =
         json!({"use": "house", "make": "rustic", "storeys": 1, "rooms": [{"purpose": "store"}]});
     [
-        ("keep", keep, [17.0, 12.0], true),
-        ("lodging", lodging, [10.0, 8.0], false),
-        ("kitchen", kitchen, [9.0, 7.0], false),
-        ("store", store, [7.0, 6.0], false),
+        ("lodging", lodging, [10.0, 8.0]),
+        ("kitchen", kitchen, [9.0, 7.0]),
+        ("store", store, [7.0, 6.0]),
     ]
     .into_iter()
-    .map(|(name, of, size, stone)| {
+    .map(|(name, of, size)| {
         let of = serde_json::from_value(of).map_err(|e| e.to_string())?;
-        Ok((name, of, size, stone))
+        Ok((name, of, size))
     })
     .collect()
 }
@@ -461,8 +463,8 @@ pub(super) fn build(
         &Asked {
             towers: towers as usize,
             ward: said.ward.unwrap_or([62.0 + more, 56.0 + more]),
-            keep: kinds[0].2,
-            others: kinds[1..].iter().map(|k| k.2).collect(),
+            keep: keep::SIZE,
+            others: kinds.iter().map(|k| k.2).collect(),
         },
     )?;
     let own = |n: usize| og_core::hash::splitmix64(u64::from(seed) << 16 | n as u64);
@@ -527,33 +529,23 @@ pub(super) fn build(
         all.warnings
             .push("plan.ward: one flight of steps leads up to the walk, not two: no second wall is long enough".into());
     }
-    let blocks = std::iter::once(Some(plan.keep)).chain(plan.others.iter().copied());
-    for (i, ((name, kind, size, stone), b)) in kinds.iter().zip(blocks).enumerate() {
+    keep::raise(&mut all, &plan.keep, own(500))?;
+    for (i, ((name, kind, size), b)) in kinds.iter().zip(&plan.others).enumerate() {
         let Some(b) = b else {
             all.warnings
                 .push(format!("plan.ward: it has no room for its {name}"));
             continue;
         };
-        let look = if *stone {
-            Look {
-                roof: "flat",
-                overhang: 0.0,
-                stone: true,
-                ..Look::default()
-            }
-        } else {
-            Look::default()
-        };
         let at = Stands {
             name: (*name).into(),
             street: "ward",
-            seed: own(500 + i),
+            seed: own(501 + i),
             to: Move {
                 to: up(b.at, 0.0),
                 yaw: b.yaw,
             },
             yard: [1.8, 1.8],
-            look,
+            look: Look::default(),
             about: Vec::new(),
         };
         all.raise(kind, *size, at)?;

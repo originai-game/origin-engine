@@ -19,5 +19,6 @@
   {"name": "flagstones", "labels": ["flags", "flight"], "pattern": {"pattern": "sandstone", "side": 1024, "size": {"x": 1.8, "y": 1.8}, "grain": 0.16, "relief": 0.006, "weathering": 0.5, "seed": 3, "color": {"r": 0.21, "g": 0.195, "b": 0.17}}, "surface": {}},
   {"name": "trodden-flags", "labels": ["trodden"], "pattern": {"pattern": "sandstone", "side": 1024, "size": {"x": 1.8, "y": 1.8}, "grain": 0.16, "relief": 0.002, "weathering": 0.2, "seed": 3, "color": {"r": 0.21, "g": 0.195, "b": 0.17}}, "surface": {"roughness": 0.75}},
   {"name": "vault-stone", "labels": ["vaulting"], "pattern": {"pattern": "sandstone", "side": 1024, "size": {"x": 1.6, "y": 1.6}, "grain": 0.12, "relief": 0.007, "weathering": 0.4, "seed": 7, "color": {"r": 0.24, "g": 0.222, "b": 0.19}}, "surface": {}},
-  {"name": "bedrock", "labels": ["rock"], "surface": {"color": [0.1, 0.095, 0.085], "roughness": 0.95}}
+  {"name": "bedrock", "labels": ["rock"], "surface": {"color": [0.1, 0.095, 0.085], "roughness": 0.95}},
+  {"name": "woven", "labels": ["cloth"], "pattern": {"pattern": "cloth", "side": 512, "size": {"x": 0.5, "y": 0.5}, "relief": 0.001, "color": {"r": 0.85, "g": 0.85, "b": 0.85}}, "surface": {"roughness": 0.95}}
 ] }

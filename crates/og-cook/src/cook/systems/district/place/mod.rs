@@ -19,6 +19,7 @@ mod dress;
 mod dungeon;
 mod gear;
 mod hewn;
+mod keep;
 mod kit;
 mod outhouse;
 mod rampart;
@@ -328,7 +329,7 @@ fn floor(
     for drawn in dress::beams(w, kit, made, Form::LIFE).values() {
         stand(drawn, DVec3::ZERO, 0.0);
     }
-    let lying = dress::lay(w, kit, made, desc.seed);
+    let lying = dress::lay(w.density, kit, made, desc.seed);
     let lying = (lying.iter()).map(|l| (&kit.0[l.kind], l.position, l.yaw));
     for (thing, at, yaw) in things(kit, made)
         .map(|(p, thing)| (thing, p.position, p.yaw))
@@ -412,6 +413,36 @@ struct Spots {
     reach: navmesh::Reach,
 }
 
+/// What one does at the things of `made`, a spot each by its name, and that
+/// one can walk there.
+fn stations(kit: &Kit, made: &b::Built) -> (Vec<(String, Value)>, Vec<navmesh::Goal>) {
+    let (mut rows, mut goals) = (Vec::new(), Vec::new());
+    for (name, thing, p) in numbered(things(kit, made).map(|(p, t)| (t, p))) {
+        let turn = DQuat::from_rotation_y(p.yaw);
+        for (n, u) in thing.uses.iter().enumerate() {
+            let stands = p.position + turn * DVec3::new(u.at[0], 0.0, u.at[1]);
+            // A seat is walked up to, a spot before a thing stood on.
+            let slack = if u.does.r#use == "sit" { 0.7 } else { 0.25 };
+            goals.push(navmesh::Goal {
+                what: format!("where one can {} at {name}", u.does.r#use),
+                at: vec![stands.as_vec3()],
+                slack,
+            });
+            rows.push((
+                match n {
+                    0 => name.clone(),
+                    n => format!("{name}-{}", n + 1),
+                },
+                json!({
+                    "kind": u.does.kind, "role": u.does.role, "use": u.does.r#use, "position": stands.to_array(),
+                    "yaw": p.yaw + u.turn, "sheltered": true,
+                }),
+            ));
+        }
+    }
+    (rows, goals)
+}
+
 fn spots(
     w: &Wanted,
     kit: &Kit,
@@ -437,28 +468,10 @@ fn spots(
         "start".into(),
         json!({"kind": "start", "position": start.to_array(), "yaw": leaf.yaw + std::f64::consts::PI, "capacity": 1}),
     );
-    for (name, thing, p) in numbered(things(kit, made).map(|(p, t)| (t, p))) {
-        let turn = DQuat::from_rotation_y(p.yaw);
-        for (n, u) in thing.uses.iter().enumerate() {
-            let stands = p.position + turn * DVec3::new(u.at[0], 0.0, u.at[1]);
-            // A seat is walked up to, a spot before a thing stood on.
-            let slack = if u.does.r#use == "sit" { 0.7 } else { 0.25 };
-            goals.push(navmesh::Goal {
-                what: format!("where one can {} at {name}", u.does.r#use),
-                at: vec![stands.as_vec3()],
-                slack,
-            });
-            spot(
-                match n {
-                    0 => name.clone(),
-                    n => format!("{name}-{}", n + 1),
-                },
-                json!({
-                    "kind": u.does.kind, "role": u.does.role, "use": u.does.r#use, "position": stands.to_array(),
-                    "yaw": p.yaw + u.turn, "sheltered": true,
-                }),
-            );
-        }
+    let (stations, reached) = stations(kit, made);
+    goals.extend(reached);
+    for (id, values) in stations {
+        spot(id, values);
     }
     for r in &made.rooms {
         let purpose = named(w.purpose(r));
@@ -641,13 +654,28 @@ impl<'a> Stand<'a> {
                 }));
             }
         }
-        let standing = things(kit, made).map(|(p, t)| (t, (p.position, p.yaw)));
-        let lying = dress::lay(w, kit, made, desc.seed);
-        let lying = lying.iter().map(|l| (&kit.0[l.kind], (l.position, l.yaw)));
-        for (name, thing, (position, yaw)) in numbered(standing.chain(lying)) {
-            inside.push(self.thing(&format!("{within}/{name}"), thing, position, yaw));
-        }
+        inside.extend(self.standing(within, w.density, kit, made, desc.seed));
         Ok((entity, inside))
+    }
+
+    /// What stands in the rooms of `made` and, as `density` has it, lies about
+    /// there, each named `within`.
+    fn standing(
+        &mut self,
+        within: &str,
+        density: f64,
+        kit: &Kit,
+        made: &b::Built,
+        seed: u64,
+    ) -> Vec<Value> {
+        let standing = things(kit, made).map(|(p, t)| (t, (p.position, p.yaw)));
+        let lying = dress::lay(density, kit, made, seed);
+        let lying = lying.iter().map(|l| (&kit.0[l.kind], (l.position, l.yaw)));
+        (numbered(standing.chain(lying)).into_iter())
+            .map(|(name, thing, (position, yaw))| {
+                self.thing(&format!("{within}/{name}"), thing, position, yaw)
+            })
+            .collect()
     }
 
     /// A thing's entity `name`: its model and lights, its colliders where it
@@ -775,7 +803,7 @@ fn entity_of(
     }
     // What lights a room casts shadows; a flame by a wall or on a table lights
     // what is round it, and the mantel under one shuts nothing off.
-    let wide = thing.solid || matches!(thing.name, "chandelier" | "pendant" | "torch");
+    let wide = thing.solid || matches!(thing.name, "chandelier" | "corona" | "pendant" | "torch");
     for (n, l) in crate::cook::model_text::prop_lights(made)
         .iter()
         .enumerate()

@@ -526,7 +526,7 @@ pub(super) fn corbel(m: &mut Mesh, at: &Place, key: u64) {
 }
 
 /// Appends a round bar.
-fn rod(m: &mut Mesh, a: DVec3, b: DVec3, r: f64) {
+pub(super) fn rod(m: &mut Mesh, a: DVec3, b: DVec3, r: f64) {
     const SIDES: usize = 6;
     let way = (b - a).normalize();
     let u = way.any_orthonormal_vector();

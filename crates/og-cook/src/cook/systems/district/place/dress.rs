@@ -88,8 +88,8 @@ fn top(t: &Thing) -> Option<&prop::Spot> {
         .max_by(|a, b| a.position.y.total_cmp(&b.position.y))
 }
 
-/// What lies about in the rooms of `made`.
-pub(super) fn lay(w: &Wanted, kit: &Kit, made: &b::Built, seed: u64) -> Vec<Laid> {
+/// What lies about in the rooms of `made`, as `density` has it.
+pub(super) fn lay(density: f64, kit: &Kit, made: &b::Built, seed: u64) -> Vec<Laid> {
     let mut out = Vec::new();
     for (i, (p, thing)) in things(kit, made).enumerate() {
         let mut t = Table {
@@ -99,7 +99,7 @@ pub(super) fn lay(w: &Wanted, kit: &Kit, made: &b::Built, seed: u64) -> Vec<Laid
             yaw: p.yaw,
             out: Vec::new(),
         };
-        let some = w.density;
+        let some = density;
         match (thing.name, top(thing)) {
             ("table" | "trestle", Some(s)) => {
                 let (half, y) = (thing.made.size.xz() / 2.0, s.position.y);
@@ -140,13 +140,13 @@ pub(super) fn lay(w: &Wanted, kit: &Kit, made: &b::Built, seed: u64) -> Vec<Laid
                     0.0,
                 );
             }
-            ("hearth", Some(s)) if s.position.y > 0.9 => {
+            ("hearth" | "fireplace", Some(s)) if s.position.y > 0.9 => {
                 let names = ["candlestick", "jug", "bottle", "mug"];
                 t.row(&names, some * 0.7, s.size.x, s.position.y, s.position.z);
             }
             _ => {}
         }
-        if matches!(thing.name, "hearth" | "bed") {
+        if matches!(thing.name, "hearth" | "fireplace" | "bed") {
             rug(&mut t, thing, p, made);
         }
         out.append(&mut t.out);
@@ -249,7 +249,7 @@ fn rug(t: &mut Table<'_>, thing: &Thing, p: &b::Piece, made: &b::Built) {
     let before = [DVec3::new(0.0, 0.0, own.z + 0.3 + half.z)];
     let beside = [-1.0, 1.0].map(|s| DVec3::new(s * (own.x + 0.05 + half.x), 0.0, 0.2));
     let places = match thing.name {
-        "hearth" => &before[..],
+        "hearth" | "fireplace" => &before[..],
         _ => &beside[..],
     };
     let Some(room) = (made.rooms.iter())

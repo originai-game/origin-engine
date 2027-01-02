@@ -61,14 +61,15 @@ use std::sync::OnceLock;
 /// where the key belongs: always this side of the locked door.
 ///
 /// A `castle` is a ring of round towers (`plan.towers`) with a curtain wall
-/// from each to the next, a gatehouse in its front whose two leaves stand
-/// open, and in the ward (`plan.ward`) a stone keep with a great hall, a well
-/// and, as far as there is room, lodgings, a kitchen and a store: the cook
-/// warns of each it leaves out. Flights of steps lead up to the walk on the
-/// walls, which goes round through every tower and over the gate. Its
-/// buildings and spots are named as a street's, by what each is: `<id>/keep`,
-/// `keep/bed-1`; `start` is before the gate, and each tower has a `spawn` on
-/// the ground (`tower-0`) and one on the walk (`guard-0`).
+/// from each to the next, a gatehouse in its front whose two leaves stand open,
+/// and in the ward (`plan.ward`) a keep that rises past the walls, one great
+/// hall within open to its roof, a well and, as far as there is room, lodgings,
+/// a kitchen and a store: the cook warns of each it leaves out. Flights of
+/// steps lead up to the walk on the walls, which goes round through every tower
+/// and over the gate. Its buildings and spots are named as a street's, by what
+/// each is: `<id>/keep`, `keep/bench-1`; `start` is before the gate, and each
+/// tower has a `spawn` on the ground (`tower-0`) and one on the walk
+/// (`guard-0`).
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, street, high street, row of houses, level, playable scene, enterable building, village, hamlet, settlement, farmstead, village green, dungeon, crypt, catacombs, underground, castle, fortress, stronghold, keep, citadel, battlements, curtain wall"))]
 #[serde(deny_unknown_fields)]
@@ -106,10 +107,11 @@ pub struct PlaceInput {
     /// `backbar` (the shelf behind a counter), `shelf`, `cabinet`,
     /// `wardrobe`, `drawers`, `bed`, `chest`, `crate`, `barrel`, `sack`,
     /// `basket`, `hearth`, `stove`, `chandelier`, `pendant`, `sconce`, `rug`,
+    /// in a castle's hall `fireplace`, `highseat` and `corona`,
     /// `candlestick`, `plate`, `bowl`, `mug`, `jug`, `bottle`, `pot`; out of
     /// doors `streetlamp`, `seat`, `sign` (its wall at -x), `well`, `cart`,
     /// `trough` and `fence` (2.4 m of it along x). Each
-    /// stands on its origin (a chandelier and a pendant hang from it), faces
+    /// stands on its origin (a chandelier, a corona and a pendant hang from it), faces
     /// +z, and takes the room of the one it replaces, whose colliders, spots
     /// and lights stay; its doors and drawers go.
     #[serde(default)]

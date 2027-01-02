@@ -577,7 +577,7 @@ pub(crate) struct Raiser<'a> {
     rel: &'a str,
     pub models: Vec<(String, Vec<u8>)>,
     leaves: BTreeMap<u64, String>,
-    link: u32,
+    pub(super) link: u32,
 }
 
 impl<'a> Raiser<'a> {
