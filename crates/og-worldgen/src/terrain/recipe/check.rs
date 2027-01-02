@@ -267,6 +267,12 @@ impl Recipe {
                     number(&at("run"), *run, 0.0, 1e6)?;
                 }
                 Step::Dunes(d) => d.check().map_err(|e| format!("stages[{i}]: {e}"))?,
+                Step::Beach(b) => {
+                    if self.sea.is_none() {
+                        return Err(format!("stages[{i}]: a beach needs the sea level"));
+                    }
+                    b.check().map_err(|e| format!("stages[{i}]: {e}"))?;
+                }
                 Step::Shore { width } => {
                     if self.sea.is_none() {
                         return Err(format!("stages[{i}]: shore needs the sea level"));

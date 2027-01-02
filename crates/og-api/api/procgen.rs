@@ -1439,6 +1439,42 @@ pub struct DunesDesc {
     pub layer: Option<u32>,
 }
 
+/// A sandy beach round a land, and the sea's floor off it, as waves leave them: a slope they run up, the berm they heap at its top, and the water deepening fast at first and ever more slowly (Dean's profile, a depth that grows with the distance to the power of two thirds) over low banks. It needs the terrain's sea level. All the ground past the waterline becomes its floor; raise a headland, a reef or a channel with an edit after it. An og.Sea over it breaks on it, runs up it and wets it.
+#[og::desc]
+pub struct BeachDesc {
+    /// The waterline, closed, the land inside it: three or more corners, metres from the terrain's centre. Small cusps are added along it.
+    #[og::unit(m)]
+    pub outline: List<Vector2>,
+    /// How steep the sand the waves run up is (rise over run): 0.03 fine sand and a wide flat beach, 0.1 coarse, 0.2 gravel.
+    #[og::default(0.08)]
+    #[og::min(0.01)]
+    #[og::max(0.6)]
+    pub slope: f32,
+    /// How high over the sea the waves have heaped it.
+    #[og::default(1.6)]
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub berm: f32,
+    /// How far in from the waterline the sand goes over into the ground as it was, its edge wandering.
+    #[og::default(35)]
+    #[og::min(1)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub width: f32,
+    /// How deep the water is 100 m out.
+    #[og::default(4)]
+    #[og::min(0.1)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    pub depth: f32,
+    /// Other cusps and banks along the same waterline.
+    pub seed: u32,
+    /// The layer the sand is painted with, over the materials; absent, it paints nothing.
+    #[og::max(15)]
+    pub layer: Option<u32>,
+}
+
 /// Flattens the band either side of the terrain's sea level (which it needs): flat at the level, the land's own slope again at the band's edge.
 #[og::desc]
 pub struct ShoreDesc {
@@ -2137,6 +2173,8 @@ pub enum TerrainStage {
     terraces(TerracesDesc),
     /// Dunes of sand.
     dunes(DunesDesc),
+    /// A sandy beach along a waterline.
+    beach(BeachDesc),
     /// The shore around the sea level.
     shore(ShoreDesc),
     /// Lakes and rivers on the heights as they stand, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it.
@@ -2652,7 +2690,7 @@ pub struct TerrainDesc {
     pub noise: Option<TerrainNoiseDesc>,
     /// The bedrock its thermal and cliffs stages cut, at both levels of a tiled world (by default level beds and none of them hard).
     pub strata: StrataDesc,
-    /// The steps, in order, in phases: relief (gullies, erosion, thermal, terraces, dunes, shore, clamp, channels, preserve), then water, then roads and plots, then cliffs, then slopes, then materials; edit layers stand anywhere before the materials (after them, only paint).
+    /// The steps, in order, in phases: relief (gullies, erosion, thermal, terraces, dunes, beach, shore, clamp, channels, preserve), then water, then roads and plots, then cliffs, then slopes, then materials; edit layers stand anywhere before the materials (after them, only paint).
     pub stages: List<TerrainStage>,
     /// A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.
     pub detail: Option<TerrainDetailDesc>,

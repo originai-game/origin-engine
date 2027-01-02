@@ -104,6 +104,19 @@ pub fn terrain_recipe(
                 mask: u.mask.as_ref().map(crate::edit::edit_mask),
                 layer: u.layer,
             }),
+            wire::TerrainStage::Beach(b) => Step::Beach(og_worldgen::terrain::Beach {
+                outline: og_worldgen::edit::Shape::Polygon {
+                    points: (b.outline.iter())
+                        .map(|p| [f64::from(p.x), f64::from(p.y)])
+                        .collect(),
+                },
+                slope: b.slope,
+                berm: b.berm,
+                width: b.width,
+                depth: b.depth,
+                seed: d.seed ^ b.seed,
+                layer: b.layer,
+            }),
             wire::TerrainStage::Shore(s) => Step::Shore { width: s.width },
             wire::TerrainStage::Water(w) => Step::Water(terrain_water(w)),
             wire::TerrainStage::Clamp(c) => Step::Clamp([c.min_height, c.max_height]),

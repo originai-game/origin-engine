@@ -151,6 +151,19 @@ impl Recipe {
                     }
                     at
                 }
+                Step::Beach(b) => {
+                    let stage = beach::BeachStage {
+                        beach: b.clone(),
+                        sea: sea.ok_or("beach: needs the sea level")?,
+                        origin: centre,
+                    };
+                    let at = g.add(stage, &[heights])?;
+                    if let Some(l) = b.layer {
+                        let sand = g.port(at, "sand")?;
+                        overlay = paint_step(&mut g, sand, l, &overlay)?;
+                    }
+                    at
+                }
                 Step::Shore { width } => {
                     let sea = sea.ok_or("shore: needs the sea level")?;
                     g.add(ShoreStage { sea, width: *width }, &[heights])?

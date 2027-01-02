@@ -1388,6 +1388,7 @@ pub(crate) fn field(
                     (e.edits.iter()).any(|o| matches!(o, og_api::wire::TerrainEditOp::Paint(_)))
                 }
                 og_api::wire::TerrainStage::Dunes(u) => u.layer.is_some(),
+                og_api::wire::TerrainStage::Beach(b) => b.layer.is_some(),
                 _ => false,
             });
             match &images {

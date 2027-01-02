@@ -15,6 +15,7 @@ use og_core::hash::StableHasher;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 use std::sync::Arc;
 
+mod beach;
 mod check;
 mod compile;
 mod dunes;
@@ -22,6 +23,7 @@ mod edge;
 mod erosion_filter;
 mod evaluate;
 
+pub use beach::Beach;
 pub use dunes::Dunes;
 pub use edge::Edge;
 
@@ -79,6 +81,8 @@ pub enum Step {
     },
     /// Sand heaped on the ground by the wind ([`Dunes`]).
     Dunes(Dunes),
+    /// A sandy shore along a waterline ([`Beach`]).
+    Beach(Beach),
     /// Flattens the band `width` metres either side of the sea level.
     Shore {
         width: f32,
@@ -158,6 +162,7 @@ impl Step {
             Step::Thermal(_) => "thermal",
             Step::Terraces { .. } => "terraces",
             Step::Dunes(_) => "dunes",
+            Step::Beach(_) => "beach",
             Step::Shore { .. } => "shore",
             Step::Water(_) => "water",
             Step::Clamp(_) => "clamp",
