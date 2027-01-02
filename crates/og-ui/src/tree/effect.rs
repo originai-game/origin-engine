@@ -159,6 +159,7 @@ impl EffectSource {
                     kind: VfxKind::Emitter {
                         id: String::new(),
                         seed: 0,
+                        brightness: og_render_data::EffectValue::Constant(1.0),
                     },
                 }],
                 params: Vec::new(),
@@ -367,6 +368,8 @@ struct Sim {
     /// Its place at the last step, CSS px on screen: where a `space
     /// local` emitter's particles are drawn from.
     centre: [f32; 2],
+    /// Times its particles' light.
+    brightness: f32,
 }
 
 /// A glow element as it stands at a step, on screen.
@@ -642,6 +645,7 @@ impl Effect {
                     stop_tick,
                     seed,
                     emission,
+                    brightness,
                 } => {
                     let Some(EffectPart::Emitter(e)) = parts.get_mut(draw.element) else {
                         continue;
@@ -652,6 +656,7 @@ impl Effect {
                     }
                     let slot = sims[draw.element].get_or_insert_with(Sim::default);
                     slot.centre = place(&transform);
+                    slot.brightness = brightness;
                     let sys = ParticleSystem {
                         start_tick,
                         stop_tick,
@@ -960,7 +965,8 @@ impl Sim {
             _ => PaintBlend::Normal as u32,
         };
         for (slot, s) in self.sim.slots.iter().enumerate().filter(|(_, s)| s.alive()) {
-            let ([w, h], color, rotation, frame) = appearance(e, s, frames);
+            let ([w, h], mut color, rotation, frame) = appearance(e, s, frames);
+            (color[..3].iter_mut()).for_each(|c| *c *= self.brightness);
             let alpha = ink[3] * color[3].clamp(0.0, 1.0);
             let (mut h, mut turn) = (h, -rotation);
             if let ParticleAlign::Velocity { stretch } = e.align {
@@ -1371,6 +1377,7 @@ mod tests {
                     mk(VfxKind::Emitter {
                         id: "fx/em".into(),
                         seed: 0,
+                        brightness: og_render_data::EffectValue::Constant(1.0),
                     }),
                     mk(VfxKind::Light {
                         color: [1.0; 3],

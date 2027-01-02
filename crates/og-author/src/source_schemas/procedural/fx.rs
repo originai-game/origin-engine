@@ -920,9 +920,15 @@ impl VfxInput {
                 }
             };
             let kind = match &input.node {
-                N::Emitter { asset, seed } => K::Emitter {
+                N::Emitter {
+                    asset,
+                    seed,
+                    brightness,
+                } => K::Emitter {
                     id: resolve_emitter(asset, &mut inlines)?,
                     seed: seed.unwrap_or(0),
+                    brightness: (brightness.as_ref().map(value).transpose()?)
+                        .unwrap_or(render::EffectValue::Constant(1.0)),
                 },
                 N::Mesh {
                     shape,

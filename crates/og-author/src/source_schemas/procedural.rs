@@ -1812,6 +1812,10 @@ pub enum VfxNode {
         /// shape, speed, lifetime, drag and gravity their particles fly together: a `medium`
         /// smoke with an `emissive` fire inside it. Omit: a chance of its own.
         seed: Option<u32>,
+        /// Times its colour (1), a curve over the effect's `duration` and again each loop: with the
+        /// keys of a `light` that lasts as long, a fire and its light flicker as one.
+        #[schemars(range(min = 0))]
+        brightness: Option<EffectValue>,
     },
     /// A shape drawn with an effect material, unlit: a shock wave, a slash, a dome, a beam of
     /// energy, a flash of rays.

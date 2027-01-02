@@ -822,6 +822,7 @@ fn effect_plays_a_composed_effects_elements_and_what_it_cues() {
     let emitter = |seed| VfxKind::Emitter {
         id: String::new(),
         seed,
+        brightness: og_render_data::EffectValue::Constant(1.0),
     };
     let source = EffectSource {
         vfx: std::sync::Arc::new(Vfx {
