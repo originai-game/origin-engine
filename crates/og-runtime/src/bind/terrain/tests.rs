@@ -239,6 +239,48 @@ fn instance_at(at: Vec3, turn: glam::Quat, scale: Vec3, kind: u16) -> Vec<u8> {
     b
 }
 
+/// What falls from a tree lies on what is solid, though nothing else of the
+/// renderer's meets a collider: one that sheds nothing asks for none.
+#[test]
+fn what_trees_shed_meets_the_colliders() {
+    let world = make_engine();
+    let eng = engine(world).unwrap();
+    let insert = |e: u64, name: &str, value: Value| {
+        og_world_insert(world, e as f64, name.into(), Some(&wire(value))).unwrap();
+    };
+    let spawn = || og_world_spawn(world, None).unwrap();
+    let roof = spawn();
+    let size = json!({ "x": 4, "y": 0.2, "z": 4 });
+    insert(roof, "og.Collider", json!({ "shape": "box", "size": size }));
+    let crown = crate::og_render_box_geometry(
+        world,
+        Some(&wire(json!({ "width": 2, "height": 6, "depth": 2 }))),
+    )
+    .unwrap();
+    let vertices = crate::og_render_geometry_info(world, crown as f64)
+        .unwrap()
+        .vertices as usize;
+    let stood = instance_at(Vec3::ZERO, glam::Quat::IDENTITY, Vec3::ONE, 0);
+    let set = og_terrain_create_instances(world, &wire(json!(stood))).unwrap();
+    let tree = spawn();
+    insert(tree, "og.GroundCover", json!({ "instances": set }));
+    let paint = crate::og_render_standard_material(world, Some(&wire(json!({})))).unwrap();
+    let drawn = json!({ "geometry": crown, "material": paint });
+    insert(tree, "og.CoverMesh", drawn);
+    let met = |bloom: f32| {
+        let foliage = json!({
+            "pivots": vec![0.0; 4 * vertices], "anchors": vec![0.0; 4 * vertices],
+            "leaves": true, "top": 6, "season": { "season": 1, "bloom": bloom },
+        });
+        crate::og_render_set_geometry_foliage(world, crown as f64, &wire(foliage)).unwrap();
+        tick(world);
+        crate::engine::extract_frame(&eng, &eng.world_ref().unwrap(), None, false).unwrap();
+        eng.render.borrow().scene.world.colliders.len()
+    };
+    // With no calendar a cherry stands in flower, and a green tree sheds none.
+    assert_eq!([met(0.0), met(14.0)], [0, 1]);
+}
+
 #[test]
 fn instances_made_at_run_time_are_replaced_and_freed() {
     let world = make_engine();

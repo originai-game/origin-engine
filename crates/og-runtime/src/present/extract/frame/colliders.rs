@@ -208,8 +208,8 @@ fn solid_mesh(
 /// solid, nonzero-layer og.Collider that is a box, sphere, capsule,
 /// cylinder, convex hull, triangle mesh or terrain (its height field, and
 /// its cliffs and boulders as a triangle mesh), placed as physics places
-/// it, while the frame has debris, a visual body or fluid, or a
-/// particle system with collision. Compute particles
+/// it, while the frame has debris, a visual body or fluid, leaves falling
+/// from its trees, or a particle system with collision. Compute particles
 /// read these where their emitter names them (`collision ... colliders`)
 /// and in sprite mode, the depth buffer otherwise; the CPU path always
 /// reads these, so sparks bounce on the ground and on solid shapes. One with
@@ -221,6 +221,7 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
     let colliding = !rs.scene.objects.debris.is_empty()
         || rs.scene.has_visual_bodies()
         || rs.scene.world.fluids_3d.iter().any(|f| f.visual.is_some())
+        || (rs.scene.world.leaf_falls.iter()).any(|f| f.amount * f.share > 0.0)
         || rs.scene.effects.particles.iter().any(|s| {
             rs.scene.emitter(s.emitter).is_some_and(|e| {
                 e.collision.is_some()
