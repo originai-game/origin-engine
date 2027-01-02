@@ -266,6 +266,7 @@ impl Recipe {
                     number(&at("blend"), *blend, 0.0, 1.0)?;
                     number(&at("run"), *run, 0.0, 1e6)?;
                 }
+                Step::Dunes(d) => d.check().map_err(|e| format!("stages[{i}]: {e}"))?,
                 Step::Shore { width } => {
                     if self.sea.is_none() {
                         return Err(format!("stages[{i}]: shore needs the sea level"));

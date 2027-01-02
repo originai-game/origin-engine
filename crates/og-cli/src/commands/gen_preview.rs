@@ -1,6 +1,6 @@
 //! `og preview terrain <terrain> [--project <dir>] [--stage NAME|all] [--out DIR]
-//! [--json]`: a generated terrain seen without a GPU or the game
-//! (og-cook's `cook::preview`). The terrain is made as the cook makes it,
+//! [--json]`: a generated terrain, or a place's own (`<place>#terrain`), seen
+//! without a GPU or the game (og-cook's `cook::preview`). The terrain is made as the cook makes it,
 //! stage by stage, from the project's checked content; nothing is cooked
 //! and no project file is written.
 //!
@@ -16,7 +16,7 @@
 //!   surface's heights (min, max, mean), volume above 0 m in m³ and slopes
 //!   (mean, p50, p90, max, the shares under 5° `flat` and over 35°
 //!   `steep`); `stages`, the same figures after each stage that ran
-//!   (`noise` or `source`, `erosion`, `thermal`, `terraces`, `shore`,
+//!   (`noise` or `source`, `erosion`, `thermal`, `terraces`, `dunes`, `shore`,
 //!   `rivers`, `channels`, `preserve`, `materials`, `edit`, `streets`)
 //!   with its time in ms and its `change` from the stage before (net and
 //!   mean metres per sample, the largest, volume in m³); each layer's

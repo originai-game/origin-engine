@@ -139,6 +139,18 @@ impl Recipe {
                     },
                     &[heights],
                 )?,
+                Step::Dunes(d) => {
+                    let stage = dunes::DunesStage {
+                        dunes: d.clone(),
+                        origin: centre,
+                    };
+                    let at = g.add(stage, &[heights])?;
+                    if let Some(l) = d.layer {
+                        let sand = g.port(at, "sand")?;
+                        overlay = paint_step(&mut g, sand, l, &overlay)?;
+                    }
+                    at
+                }
                 Step::Shore { width } => {
                     let sea = sea.ok_or("shore: needs the sea level")?;
                     g.add(ShoreStage { sea, width: *width }, &[heights])?

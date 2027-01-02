@@ -1403,6 +1403,42 @@ pub struct TerracesDesc {
     pub run: f32,
 }
 
+/// Sand the wind has heaped on the ground: crests across the wind, each with a long convex back and a slip face as steep as loose sand lies, bowed, running ahead at their low ends, and apart as single crescents where there is little sand. The ground between them stays bare.
+#[og::desc]
+pub struct DunesDesc {
+    /// How high the usual crest stands; single ones stand up to a fifth higher.
+    #[og::default(8)]
+    #[og::min(0)]
+    #[og::max(500)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// From one crest to the next: nine to twelve times the height is common.
+    #[og::default(90)]
+    #[og::min(1)]
+    #[og::max(100000)]
+    #[og::unit(m)]
+    pub wavelength: f32,
+    /// The bearing the wind blows to, clockwise from -z (90: along x), where the slip faces look.
+    #[og::default(90)]
+    #[og::min(-360)]
+    #[og::max(360)]
+    #[og::unit(deg)]
+    pub azimuth: f32,
+    /// How much sand there is: 0 a few crescents on bare ground, 0.5 crests with ground between them, 1 a sea of sand.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub sand: f32,
+    /// Other dunes on the same ground.
+    pub seed: u32,
+    /// Where sand lies, on the ground as it is before them; absent, everywhere. Its `maxSlope` keeps them off rock.
+    pub mask: Option<EditMaskDesc>,
+    /// The layer the sand is painted with, over the materials; absent, they paint nothing.
+    #[og::max(15)]
+    pub layer: Option<u32>,
+}
+
 /// Flattens the band either side of the terrain's sea level (which it needs): flat at the level, the land's own slope again at the band's edge.
 #[og::desc]
 pub struct ShoreDesc {
@@ -2099,6 +2135,8 @@ pub enum TerrainStage {
     thermal(ThermalErosionDesc),
     /// Terraces.
     terraces(TerracesDesc),
+    /// Dunes of sand.
+    dunes(DunesDesc),
     /// The shore around the sea level.
     shore(ShoreDesc),
     /// Lakes and rivers on the heights as they stand, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it.
@@ -2614,7 +2652,7 @@ pub struct TerrainDesc {
     pub noise: Option<TerrainNoiseDesc>,
     /// The bedrock its thermal and cliffs stages cut, at both levels of a tiled world (by default level beds and none of them hard).
     pub strata: StrataDesc,
-    /// The steps, in order, in phases: relief (gullies, erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then cliffs, then slopes, then materials; edit layers stand anywhere before the materials (after them, only paint).
+    /// The steps, in order, in phases: relief (gullies, erosion, thermal, terraces, dunes, shore, clamp, channels, preserve), then water, then roads and plots, then cliffs, then slopes, then materials; edit layers stand anywhere before the materials (after them, only paint).
     pub stages: List<TerrainStage>,
     /// A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.
     pub detail: Option<TerrainDetailDesc>,

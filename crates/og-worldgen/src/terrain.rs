@@ -23,7 +23,7 @@ mod tiled;
 pub use constraints::Channel;
 pub use falls::{Fall, Fed};
 pub(crate) use recipe::spurs;
-pub use recipe::{Edge, Gullies, Outputs, Recipe, Source, Step};
+pub use recipe::{Dunes, Edge, Gullies, Outputs, Recipe, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Ground, Macro, Tile, Tiled};
 pub use water::{
     Bank, DryLedge, Lake, Reach, RiverPoint, Water, Waters, dry_ledges, fed_falls, is_fall,

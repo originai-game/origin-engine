@@ -17,10 +17,12 @@ use std::sync::Arc;
 
 mod check;
 mod compile;
+mod dunes;
 mod edge;
 mod erosion_filter;
 mod evaluate;
 
+pub use dunes::Dunes;
 pub use edge::Edge;
 
 /// A terrain: `columns` × `rows` samples over `size` metres, made by its
@@ -75,6 +77,8 @@ pub enum Step {
         blend: f32,
         run: f32,
     },
+    /// Sand heaped on the ground by the wind ([`Dunes`]).
+    Dunes(Dunes),
     /// Flattens the band `width` metres either side of the sea level.
     Shore {
         width: f32,
@@ -153,6 +157,7 @@ impl Step {
             Step::Gullies(_) => "gullies",
             Step::Thermal(_) => "thermal",
             Step::Terraces { .. } => "terraces",
+            Step::Dunes(_) => "dunes",
             Step::Shore { .. } => "shore",
             Step::Water(_) => "water",
             Step::Clamp(_) => "clamp",

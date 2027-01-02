@@ -1383,9 +1383,12 @@ pub(crate) fn field(
         let images = control()?;
         if tiled.is_none() {
             recipe.holes = holes(d.columns, d.rows)?.map(Into::into);
-            let paints = d.stages.iter().any(|s| {
-                matches!(s, og_api::wire::TerrainStage::Edit(e)
-                    if e.edits.iter().any(|o| matches!(o, og_api::wire::TerrainEditOp::Paint(_))))
+            let paints = d.stages.iter().any(|s| match s {
+                og_api::wire::TerrainStage::Edit(e) => {
+                    (e.edits.iter()).any(|o| matches!(o, og_api::wire::TerrainEditOp::Paint(_)))
+                }
+                og_api::wire::TerrainStage::Dunes(u) => u.layer.is_some(),
+                _ => false,
             });
             match &images {
                 Some(c) if [c.width, c.height] == [d.columns, d.rows] => {
@@ -1393,7 +1396,7 @@ pub(crate) fn field(
                 }
                 Some(c) if paints => {
                     return Err(format!(
-                        "an edit paints over control images of {} × {}: they need the terrain's {} × {} samples",
+                        "a stage paints over control images of {} × {}: they need the terrain's {} × {} samples",
                         c.width, c.height, d.columns, d.rows
                     ));
                 }

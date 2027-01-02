@@ -930,6 +930,77 @@ fn a_narrow_ridge_between_cliffs_stays_whole() {
     }
 }
 
+/// Dunes climb gently up the wind and fall down it no steeper than sand lies,
+/// leave ground bare between them, less of it the more sand there is, and lie
+/// and paint only where their mask has them.
+#[test]
+fn dunes_face_down_the_wind_and_keep_to_their_ground() {
+    use og_worldgen::edit::{Area, Mask, Shape};
+    use og_worldgen::graph::NoStore;
+    use og_worldgen::terrain::{Dunes, Recipe, Source, Step};
+    const N: usize = 401;
+    let made = |azimuth: f32, sand: f32, mask: Option<Mask>| {
+        Recipe {
+            columns: N as u32,
+            rows: N as u32,
+            size: [400.0; 2],
+            seed: 1,
+            sea: None,
+            source: Source::Heights(vec![3.0; N * N].into()),
+            control: None,
+            holes: None,
+            steps: vec![Step::Dunes(Dunes {
+                height: 8.0,
+                wavelength: 90.0,
+                azimuth,
+                sand,
+                seed: 5,
+                mask,
+                layer: Some(2),
+            })],
+        }
+        .run(&mut NoStore, &mut |_, _| {})
+        .unwrap()
+    };
+    // To +x, then to +z: how steep it rises and falls on the way.
+    for (azimuth, on) in [(90.0, 1), (180.0, N)] {
+        let h = made(azimuth, 0.6, None).heights;
+        let way = |i: usize| h[i + on] - h[i];
+        let along = (0..N * (N - 1)).filter(|i| i % N < N - 1).map(way);
+        let (rise, fall) = along.fold((0.0f32, 0.0f32), |m, v| (m.0.max(v), m.1.max(-v)));
+        assert!(rise < 0.32 && fall > 0.5 && fall < 0.72, "{rise} {fall}");
+    }
+    let bare = |sand: f32| {
+        let h = made(90.0, sand, None).heights;
+        h.iter().filter(|&&h| h < 3.05).count() as f32 / (N * N) as f32
+    };
+    let [little, much] = [0.1, 0.9].map(bare);
+    assert!(little > 0.5 && much < 0.35, "bare {little}, {much}");
+    let west = Mask {
+        areas: vec![Area {
+            shape: Shape::Polygon {
+                points: vec![
+                    [-210.0, -210.0],
+                    [0.0, -210.0],
+                    [0.0, 210.0],
+                    [-210.0, 210.0],
+                ],
+            },
+            falloff: 0.0,
+        }],
+        ..Mask::default()
+    };
+    let half = made(90.0, 0.9, Some(west));
+    let control = half.control.expect("its paint");
+    for (i, h) in half.heights.iter().enumerate() {
+        let sand = control[4 * i + 2];
+        match i % N > 201 {
+            true => assert!(*h == 3.0 && sand == 0, "sand past its mask"),
+            false => assert!(*h < 3.5 || sand > 250, "{sand} on {h}"),
+        }
+    }
+}
+
 /// A table mountain's wall goes all the way round it: nowhere is it let down
 /// to the ground because its line begins there, nor where a gully parts it.
 #[test]
