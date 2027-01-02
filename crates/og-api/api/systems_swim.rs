@@ -16,6 +16,7 @@ pub enum SwimState {
 pub struct SwimState;
 
 /// A person, player or enemy, that swims. Put it beside the og.CharacterController and list og.systems.swim after your own systems and og.systems.climb: `systems: [...yours, ...og.systems.climb, ...og.systems.swim, ...og.systems.reaction]`. Water is any og.Water, og.WaterSurface or og.WaterLine. Where it is deeper than the shoulders the person floats, treads water and crawls; where it can stand it walks. The game goes on setting og.CharacterController.move as on land: its level part is where it swims, og.CharacterController.waterSpeed how fast, and its up part dives and comes up; without it whoever is under comes up by itself. The system keeps og.Buoyancy.waterDensity so that the head stays out, and adds the og.Buoyancy if there is none.
+/// A river's current and a sea's waves carry the swimmer along. An og.NavAgent with `drive: false`, its way handed to `move` as on land, swims where its navmesh has a floor at the depth a swimmer's feet hang, 0.85 of its height under the surface: give og.nav.bakeTriangles that floor beside the level's triangles. Without it an agent goes by the bed, and only where that is less than 3 m down. Out over a sheer bank it needs an og.nav.setLink with `game: true` and an og.Climber.
 /// An og.Climber climbs out over an edge within its reach. An og.Reaction shows blows in the water too, but only death takes a swimmer down. The same ticks give the same strokes.
 /// Install the clips with `og apply --ops '[{"op":"installPack","kind":"anim","pack":"everyday"}]'`. A whole game: WASD walks down a slope into a pool and swims, Space comes up, C dives.
 #[doc = r#"```ts
@@ -120,10 +121,18 @@ pub struct Swimming {
     /// The water has the body: what follows is what it was before.
     #[og::readonly]
     pub taken: bool,
-    /// How far the surface stands over its origin, without the waves it raises itself.
+    /// How high the surface stood at its last tick (world y), without the waves things raise.
     #[og::unit(m)]
     #[og::readonly]
-    pub depth: f32,
+    pub surface: f32,
+    /// How high the waves things raise stand there: it follows them a little behind, for it raises them itself.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub raised: f32,
+    /// How long it has treaded water or crawled: one change ends before the next begins.
+    #[og::unit(s)]
+    #[og::readonly]
+    pub since: f32,
     /// Its og.CharacterController.footLock.
     #[og::readonly]
     pub footLock: bool,

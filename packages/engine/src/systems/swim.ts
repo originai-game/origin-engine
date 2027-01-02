@@ -19,15 +19,17 @@ const PACK = "base/anim/everyday/swim";
 // how high over the body's origin the water stands in both, where the crawling
 // hips are, metres, and how fast the crawl goes, metres a second.
 const [SURFACE, HIPS, CRAWL] = [1.5, 1.35, 1.7];
-/** It swims from this share of the depth it floats at, and stands again under that one. */
-const [LIFTS, STANDS] = [0.93, 0.85];
+/** Crawling along the surface it lies this much higher, metres, and points up by this, radians: the mouth is out as it breathes. */
+const [HIGH, UP] = [0.09, 0.18];
+/** It swims from this share of the depth it floats at, stands again under that one, and is out of the water under the last, ground or not. */
+const [LIFTS, STANDS, OUT] = [0.93, 0.85, 0.4];
 /** Faster than this it crawls, slower than that it treads water again, metres a second. */
 const [GOES, STAYS] = [0.35, 0.2];
 /** Into the water's clips, between them, and out of them, seconds. */
 const [ENTER, CHANGE, LEAVE] = [0.3, 0.45, 0.35];
 /** How steeply it points up or down under water at the most, radians, and how fast it turns there, a second. */
 const [STEEP, TILT] = [1.2, 5];
-/** How fast it takes to the depth it floats at, and follows the surface, a second. */
+/** How fast it takes to the depth it floats at, and follows the waves things raise, a second. */
 const [HOLD, FOLLOW] = [10, 3];
 
 interface Person { clips: readonly ClipInfo[]; k: number }
@@ -113,15 +115,18 @@ function step(world: World, e: Entity, dt: number): void {
     return;
   }
   const controller = world.has(e, og.CharacterController) ? must(world.get(e, og.CharacterController)) : null, vy = controller?.velocity.y ?? 0;
-  // The body raises waves and digs a hole as it goes under: how deep it is follows the surface a little behind.
-  const now = water ? water.height - position.y : 0, was = g.depth - vy * dt, depth = s.state !== "none" ? was + (now - was) * (1 - math.exp(-FOLLOW * dt)) : now;
-  if (depth !== g.depth) must(world.set(e, og.Swimming, { depth }));
+  // The sea's waves carry it at once. Those it raises itself, and the hole it digs as it goes under, it follows a little behind.
+  const floats = s.state !== "none", surface = water ? water.height - water.raised : g.surface, rise = floats ? (surface - g.surface) / dt : 0;
+  const raised = !water ? 0 : floats ? g.raised + (water.raised - g.raised) * (1 - math.exp(-FOLLOW * dt)) : water.raised, depth = water ? surface + raised - position.y : 0;
+  if (surface !== g.surface || raised !== g.raised) must(world.set(e, og.Swimming, { surface, raised }));
   // Up at the surface there is nothing to rise through.
   const under = depth > deep + 0.25 * p.k, stroke = controller && (controller.move.y < 0 || under) ? controller.move.y * controller.waterSpeed : 0;
+  const rests = s.state === "swim" && !under ? deep - HIGH * p.k : deep;
   // Who strokes up or down is as heavy as the water: else a dive would go against its own lift.
-  const density = water && (stroke !== 0 ? 1 : floatsAt(world, e, deep));
+  const density = water && (stroke !== 0 ? 1 : floatsAt(world, e, rests));
   if (density) must(world.set(e, og.Buoyancy, { waterDensity: density }));
-  if (depth < deep * (s.state === "none" ? LIFTS : STANDS)) {
+  // In the trough of a wave it is not out of the water: it stands where there is ground.
+  if (depth < deep * (!floats ? LIFTS : controller && !controller.grounded ? OUT : STANDS)) {
     if (g.taken) giveBack(world, e, g);
     if (s.state !== "none") must(world.set(e, og.Swimmer, { state: "none", under: false }));
     else if (s.time > 0 && faded(world, body, p.clips, dt)) must(world.set(e, og.Swimmer, { time: 0 }));
@@ -133,8 +138,8 @@ function step(world: World, e: Entity, dt: number): void {
   }
   if (controller) {
     must(world.set(e, og.CharacterController, { footLock: false }));
-    // Left to itself it holds its depth, or comes up to it: the waves it raises would else rock it on and on.
-    const { x, y, z } = controller.addVelocity, want = stroke || clamp((depth - deep) * 6, -1, 1);
+    // Left to itself it holds its depth, or comes up to it. The swell is felt less the deeper it is.
+    const { x, y, z } = controller.addVelocity, want = (stroke || clamp((depth - rests) * 6, -1, 1)) + rise * clamp(1 + deep - depth, 0, 1);
     if (!controller.grounded || want > 0) must(world.set(e, og.CharacterController, { addVelocity: { x, y: y + (want - vy) * (1 - math.exp(-HOLD * dt)), z } }));
   }
 
@@ -143,15 +148,15 @@ function step(world: World, e: Entity, dt: number): void {
   const level = Math.hypot(through.x, through.z);
   const pace = under ? vec3.length(through) : level;
   // One change ends before the next begins: a fade cut short would jump.
-  const state = s.state !== "none" && s.time < CHANGE ? s.state : pace > (s.state === "swim" ? STAYS : GOES) ? "swim" : "tread", clip = p.clips[state === "swim" ? 1 : 0]!;
+  const state = floats && g.since < CHANGE ? s.state : pace > (s.state === "swim" ? STAYS : GOES) ? "swim" : "tread", clip = p.clips[state === "swim" ? 1 : 0]!;
   const rate = s.speed * (state === "swim" ? clamp(pace / (CRAWL * p.k), 0.5, 1.6) : 1);
-  const entered = s.state === "none", changed = state !== s.state;
+  const changed = state !== s.state;
   const time = ((changed ? 0 : s.time) + dt * rate) % clip.duration;
-  const goal = under && state === "swim" ? clamp(atan2(through.y, level), -STEEP, STEEP) : 0, tilt = g.tilt + (goal - g.tilt) * (1 - math.exp(-TILT * dt));
+  const goal = state !== "swim" ? 0 : under ? clamp(atan2(through.y, level), -STEEP, STEEP) : UP, tilt = g.tilt + (goal - g.tilt) * (1 - math.exp(-TILT * dt));
   point(world, e, must(world.get(e, og.Swimming)), p.k, tilt);
-  must(world.set(e, og.Swimming, { tilt }));
+  must(world.set(e, og.Swimming, { tilt, since: changed ? 0 : g.since + dt }));
   const player = must(world.get(body, og.AnimationPlayer));
-  must(world.set(body, og.AnimationPlayer, { clip: clip.clip, time, speed: 0, loop: true, fade: entered && player.weight === 0 ? 0 : CHANGE, weight: Math.min(1, player.weight + dt / ENTER) }));
+  must(world.set(body, og.AnimationPlayer, { clip: clip.clip, time, speed: 0, loop: true, fade: !floats && player.weight === 0 ? 0 : CHANGE, weight: Math.min(1, player.weight + dt / ENTER) }));
   must(world.set(e, og.Swimmer, { state, time, under }));
 }
 
