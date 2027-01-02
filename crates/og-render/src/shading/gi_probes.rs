@@ -1255,6 +1255,8 @@ struct Illumination {
 
 /// The share of itself a light may change by and still hold.
 const GAIN: f32 = 0.05;
+/// The same for a local light that stays where it is: a flame's flicker.
+const FLICKER: f32 = 0.35;
 /// The angle a sun may turn by, in radians: half a degree.
 const TURN: f32 = 0.008_7;
 
@@ -1383,6 +1385,17 @@ fn stride(was: &[LightDesc], now: &[LightDesc], sun: Vec3) -> f32 {
     2.0 * changed / total.max(1e-12)
 }
 
+/// Whether `now` are the lights `was`, none of them brighter or dimmer by more
+/// than a flame flickers.
+fn flickered(was: &[LightDesc], now: &[LightDesc]) -> bool {
+    was.len() == now.len()
+        && was.iter().zip(now).all(|(a, b)| {
+            let (x, y) = (a.intensity, b.intensity);
+            (x - y).abs() <= FLICKER * x.abs().max(y.abs())
+                && LightDesc { intensity: y, ..*a } == *b
+        })
+}
+
 #[derive(Clone, Default)]
 struct Convergence {
     /// By entry.
@@ -1392,6 +1405,8 @@ struct Convergence {
     now: Option<Illumination>,
     /// The scene's local lights last frame, all of them.
     locals: Vec<LightDesc>,
+    /// Those at the last change that had the probes settle again.
+    under: Vec<LightDesc>,
     /// The camera brought other meshes among those traced this frame.
     chosen: bool,
 }
@@ -2176,10 +2191,23 @@ impl GiProbes {
             e.follow(pace, s.period);
         }
         let moved = c.now.as_ref() != Some(&light) || c.chosen;
-        if switched || !c.light.as_ref().is_some_and(|was| was.holds(&light)) {
+        let flickered = switched && flickered(&reaching(&c.under, &self.entries, eye), &near);
+        if (switched && !flickered) || !c.light.as_ref().is_some_and(|was| was.holds(&light)) {
             self.scene.anchor();
             c.start();
             c.light = Some(light.clone());
+            c.under = lights.to_vec();
+        } else if flickered {
+            // A fire never stands still: once its room's light has settled the
+            // probes keep up with it a share at a time, and for a while after
+            // it has.
+            for (e, s) in c.entries.iter_mut().zip(&self.slices) {
+                e.age = if e.known < room_frames(s.period) {
+                    0
+                } else {
+                    e.age.min(SHOWN * u64::from(s.period))
+                };
+            }
         }
         if sky_came_late {
             // They settled on the sky before it, a day's perhaps: what is
@@ -2517,6 +2545,16 @@ fn probes_follow_a_light_by_as_much_as_it_changed() {
     let many: Vec<LightDesc> = (0..40).map(|i| lamp(i as f32, 10.0)).collect();
     assert!(stride(&many, &many[1..], dark) < 0.1);
     assert!(stride(&[], &[lamp(0.0, 10.0)], Vec3::splat(100.0)) < 0.1);
+
+    // A fire between its least and its most is the same light; one lit, put
+    // out, moved or turned down by half is another.
+    let fire = |x: f32, intensity: f32| [lamp(5.0, 10.0), lamp(x, intensity)];
+    assert!(flickered(&fire(0.0, 0.59), &fire(0.0, 0.89)));
+    assert!(flickered(&fire(0.0, 0.89), &fire(0.0, 0.59)));
+    assert!(!flickered(&fire(0.0, 10.0), &fire(0.0, 5.0)));
+    assert!(!flickered(&fire(0.0, 10.0), &fire(0.05, 10.0)));
+    assert!(!flickered(&fire(0.0, 10.0), &fire(0.0, 10.0)[..1]));
+    assert!(!flickered(&fire(0.0, 0.0), &fire(0.0, 10.0)));
 
     // After a switch the weight falls back, so the light holds still again.
     let mut entry = Settling::default();
