@@ -125,6 +125,48 @@ fn tripo_names_map_the_whole_body() {
     assert!(map.inspect_rest(&s, &rest).invalid_chains.is_empty());
 }
 
+#[test]
+fn poser_names_map_arms_and_legs_hung_from_a_buttock() {
+    let mut s = SkeletonAsset::default();
+    for (name, parent) in [
+        ("hip", NONE),
+        ("abdomen", 0),
+        ("chest", 1),
+        ("rCollar", 2),
+        ("rShldr", 3),
+        ("rForeArm", 4),
+        ("rMid1", 5),
+        ("lCollar", 2),
+        ("lShldr", 7),
+        ("lForeArm", 8),
+        ("rButtock", 0),
+        ("rThigh", 10),
+        ("rShin", 11),
+        ("lButtock", 0),
+        ("lThigh", 13),
+        ("lShin", 14),
+    ] {
+        s.nodes.push(SkeletonNode {
+            name: name.into(),
+            parent,
+            rest: Trs::new(Vec3::Y, Quat::IDENTITY, Vec3::ONE),
+            mesh: NONE,
+        });
+    }
+    let map = RigAsset::default().map(&s).unwrap();
+    assert_eq!(map.scheme, "daz");
+    for (bone, node) in [
+        ("rightUpperArm", 4),
+        ("rightMiddleProximal", 6),
+        ("leftLowerArm", 9),
+        ("rightUpperLeg", 11),
+        ("leftLowerLeg", 15),
+    ] {
+        assert_eq!(map.node(bone), Some(node), "{bone}");
+    }
+    assert!(map.missing().is_empty());
+}
+
 fn at(s: &SkeletonAsset, c: &ClipAsset, t: f32) -> Vec<Trs> {
     let mut p = Pose::rest(s);
     sample(s, c, &bind(s, c), t, NONE, &mut p);
