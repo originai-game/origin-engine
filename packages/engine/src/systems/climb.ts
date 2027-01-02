@@ -400,7 +400,8 @@ function step(world: World, e: Entity, dt: number, tick: number): void {
     must(world.set(e, og.Climbing, { held: false }));
     g = { ...g, held: false };
   }
-  const struck = maybe(world.get(e, og.Health))?.dead === true || tick < (maybe(world.get(e, og.Hurt))?.staggeredUntil ?? 0);
+  const fallen = maybe(world.get(e, og.Reaction))?.state;
+  const struck = maybe(world.get(e, og.Health))?.dead === true || tick < (maybe(world.get(e, og.Hurt))?.staggeredUntil ?? 0) || fallen === "down" || fallen === "rise";
   if (c.move === "none" && (struck || !begin(world, e, c, g, p))) {
     if (c.since > 0) fadeOut(world, e, body, c, g, dt);
     return;
@@ -537,7 +538,7 @@ function fadeOut(world: World, e: Entity, body: Entity, c: Climber, g: Climbing,
 export const climbStep = defineSystem(
   "og.climb",
   {
-    reads: [T.Skeleton!, T.Ladder!, T.AnimationGraph!, T.Health!, T.Hurt!],
+    reads: [T.Skeleton!, T.Ladder!, T.AnimationGraph!, T.Health!, T.Hurt!, T.Reaction!],
     writes: [T.Climber!, T.Climbing!, T.Transform!, T.Collider!, T.CharacterController!, T.AnimationPlayer!, T.IkChain!, T.NavAgent!, T.Parent!],
   },
   (_q: unknown, time: { tick: number; scaledDt: number }, world: World) => {

@@ -87,6 +87,7 @@ pub const PARTS: &[&str] = &[
     "systems_combat.rs",
     "systems_interact.rs",
     "systems_climb.rs",
+    "systems_reaction.rs",
     "table.rs",
     "places.rs",
     "systems_inventory.rs",

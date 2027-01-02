@@ -25,6 +25,10 @@ pub const interact: List<System> = value;
 #[og::value]
 pub const climb: List<System> = value;
 
+/// The reaction system: og.reaction (each og.Reaction's flinch at a blow, its fall as a ragdoll and how it gets up). Idle without that record. List it last, after combat and whatever moves the character. Usage: `systems: [...og.systems.combat, ...yours, ...og.systems.reaction]`.
+#[og::value]
+pub const reaction: List<System> = value;
+
 /// The inventory system: og.inventory (places each container's missing slots, then moves each og.Pickup into the og.Collector inside its sensor). Idle without those records. Usage: `systems: [...og.systems.inventory, ...yours]`.
 #[og::value]
 pub const inventory: List<System> = value;

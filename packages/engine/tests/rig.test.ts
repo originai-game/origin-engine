@@ -1,6 +1,7 @@
 // Contracts of the mechanisms a game takes from the engine instead of copying:
 // - og.rig: each view's camera controller and projection, and where `rig.move` moves a hero
 // - og.systems.climb: what it climbs, where its hands are, and what it gives back, also when cut short
+// - og.systems.reaction: who flinches, falls and gets up, and what it gives back
 // - og.nav.gridFromBoxes and og.nav.slideBox
 // - og.abilities.statValue, og.abilities.view and og.abilities.statuses
 // - useRecord, useResource and useRead: the world as a component reads it for each frame drawn
@@ -301,11 +302,11 @@ test("og.systems.climb takes a player over a wall and onto a ledge and an agent 
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 120_000);
 
-test("a climb cut short by a blow, a death or the loss of its og.Climber gives the body back where it is", () => {
+test("a climb cut short by a blow, a fall, a death or the loss of its og.Climber gives the body back where it is", () => {
   const root = testTempDir("climb-cut-");
   try {
-    everyday(root, ["climb"]);
-    const engine = must(createEngine(og.game({ tick: 60, systems: [...og.systems.combat, ...og.systems.climb] }) as unknown as GameToken, { root }));
+    everyday(root, ["climb", "fall"]);
+    const engine = must(createEngine(og.game({ tick: 60, systems: [...og.systems.combat, ...og.systems.climb, ...og.systems.reaction] }) as unknown as GameToken, { root }));
     try {
       const w = engine.world;
       const ground = must(w.spawn({ position: { x: 0, y: -0.25, z: 0 } }));
@@ -315,6 +316,8 @@ test("a climb cut short by a blow, a death or the loss of its og.Climber gives t
         hit: (e: Entity) => must(og.combat.damage(w, { target: e, amount: 1 })),
         killed: (e: Entity) => must(og.combat.damage(w, { target: e, amount: 1000 })),
         removed: (e: Entity) => must(w.remove(e, og.Climber)),
+        // Its og.Reaction has it fall limp and get up.
+        knocked: (e: Entity) => must(og.combat.damage(w, { target: e, amount: 50 })),
       };
       // Each cut on the way up a wall, over the wall's edge, and on a ladder.
       const people = Object.keys(cuts).flatMap((cut, i) => [0.5, 0.95, 2].map((after, j) => {
@@ -329,8 +332,9 @@ test("a climb cut short by a blow, a death or the loss of its og.Climber gives t
         must(w.insert(motor, og.Hurt, { staggerTicks: 20 }));
         must(w.insert(motor, og.Climber, { body: actor, climb: true, along: 1 }));
         must(w.insert(actor, og.Skeleton, { asset: skeleton }));
-        // Over the edge it stays on top; else it falls to the ground.
-        return { name: `${cut} ${after} s`, cut: cut as keyof typeof cuts, after, motor, actor, y: j === 1 ? high : 0 };
+        if (cut === "knocked") must(w.insert(motor, og.Reaction, { body: actor }));
+        // Over the edge it stays on top, unless it is knocked off; else it falls to the ground.
+        return { name: `${cut} ${after} s`, cut: cut as keyof typeof cuts, after, motor, actor, y: j === 1 && cut !== "knocked" ? high : 0 };
       }));
       for (let i = 0; i < 150; i++) {
         for (const p of people) if (i === Math.round(p.after * 60)) {
@@ -340,15 +344,84 @@ test("a climb cut short by a blow, a death or the loss of its og.Climber gives t
         }
         must(engine.advance(1));
       }
-      must(engine.advance(60));
+      must(engine.advance(300));
       for (const { name, motor, actor, y } of people) {
         expect(must(w.get(motor, og.Transform)).position.y, name).toBeCloseTo(y, 1);
+        expect(Math.abs(must(w.get(motor, og.Transform)).position.z - 1.2), `${name}: near the wall`).toBeLessThan(2.5);
         expect(must(w.get(motor, og.Collider)).mask, name).not.toBe(0);
         expect(must(w.get(motor, og.CharacterController)), name).toMatchObject({ gravityScale: 1, footLock: true, grounded: true });
         expect(must(w.get(actor, og.AnimationPlayer)).speed, name).toBe(1);
       }
       for (const chain of must(og.play.entitiesWith(w, "og.IkChain"))) expect(must(w.get(chain, og.IkChain)).weight).toBe(0);
     } finally { engine.destroy(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 120_000);
+
+test("og.systems.reaction flinches, falls and gets up by how hard it is struck, the same each time, and gives the body back", () => {
+  const root = testTempDir("reaction-");
+  try {
+    everyday(root, ["walk", "run", "fall"]);
+    const play = () => {
+      // Without og.systems.climb: a game that never climbs takes the system too.
+      const engine = must(createEngine(og.game({ tick: 60, systems: [...og.systems.combat, ...og.systems.reaction] }) as unknown as GameToken, { root }));
+      try {
+        const w = engine.world;
+        const ground = must(w.spawn({ position: { x: 0, y: -0.25, z: 0 } }));
+        must(w.insert(ground, og.Collider, { shape: "box", size: { x: 100, y: 0.5, z: 100 } }));
+        const { skeleton } = must(og.load.animation(w, "base/woman"));
+        const clip = (id: string) => must(og.anim.libraryClip(w, { id: `base/anim/everyday/${id}`, target: skeleton }));
+        const graph = must(og.anim.graph(w, og.anim.stride({
+          still: clip("walk#still"), start: clip("walk#start"), walk: clip("walk#walk"), run: clip("run#run"),
+          stop: clip("walk#stop"), turnLeft: clip("walk#turnLeft"), turnRight: clip("walk#turnRight"),
+        })));
+        const people = [5, 50, 50, 500, 50].map((amount, i) => {
+          const motor = must(w.spawn({ position: { x: i * 5, y: 0, z: 0 } })), actor = must(w.spawn({ parent: motor }));
+          must(w.insert(motor, og.Collider, { shape: "capsule", radius: 0.27, height: 1.04, offset: { x: 0, y: 0.81, z: 0 } }));
+          must(w.insert(motor, og.CharacterController, {}));
+          must(w.insert(motor, og.Health, { value: 100, max: 100 }));
+          must(w.insert(motor, og.Reaction, { body: actor }));
+          must(w.insert(actor, og.Skeleton, { asset: skeleton }));
+          must(w.insert(actor, og.AnimationGraph, { asset: graph }));
+          // The head as it is drawn.
+          const head = must(w.spawn({ parent: actor }));
+          must(w.insert(head, og.BoneAttachment, { bone: "head" }));
+          return { motor, actor, head, amount, back: i === 2 ? -1 : 1, states: [] as string[], low: 9, moved: 0 };
+        });
+        const headOf = (p: { head: Entity }) => { const e = must(og.transform.matrixWorld(w, p.head)).elements; return { x: e[12]!, y: e[13]!, z: e[14]! }; };
+        must(engine.advance(30));
+        const stood = people.map(headOf), path: number[] = [];
+        for (const { motor, amount, back } of people) {
+          const { x } = must(w.get(motor, og.Transform)).position;
+          must(og.combat.damage(w, { target: motor, amount, point: { x, y: 1.3, z: 0.15 * back }, normal: { x: 0, y: 0, z: back } }));
+        }
+        for (let i = 0; i < 420; i++) {
+          must(engine.advance(1));
+          if (i === 60) must(w.remove(people[4]!.motor, og.Reaction));
+          people.forEach((p, k) => {
+            const r = w.get(p.motor, og.Reaction), at = headOf(p);
+            if (r.ok && r.value.state !== p.states.at(-1)) p.states.push(r.value.state);
+            p.low = Math.min(p.low, at.y);
+            // Away from the blow, which came from +Z or, for the third, from -Z.
+            if (i < 15) p.moved = Math.max(p.moved, (stood[k]!.z - at.z) * p.back);
+            path.push(at.x, at.y, at.z);
+          });
+        }
+        expect(people.map(p => p.states)).toEqual([["flinch", "none"], ["down", "rise", "none"], ["down", "rise", "none"], ["down"], ["down"]]);
+        for (const p of people) expect(p.moved, "the head gives way to the blow").toBeGreaterThan(0.02);
+        expect(people[0]!.low, "who flinches stands").toBeGreaterThan(stood[0]!.y - 0.15);
+        for (const p of people.slice(1)) expect(p.low, "who falls lies").toBeLessThan(0.4);
+        // Who lives, and who lost its og.Reaction half way, stands as before and is the game's again; who died lies.
+        people.forEach((p, k) => {
+          const dead = k === 3;
+          if (dead) expect(headOf(p).y).toBeLessThan(0.4);
+          else expect(headOf(p).y).toBeCloseTo(stood[k]!.y, 1);
+          expect(must(w.get(p.motor, og.Collider)).mask === 0).toBe(dead);
+          expect(must(w.get(p.motor, og.CharacterController)).gravityScale).toBe(dead ? 0 : 1);
+        });
+        return path;
+      } finally { engine.destroy(); }
+    };
+    expect(play()).toEqual(play());
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 120_000);
 
