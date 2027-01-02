@@ -24,5 +24,22 @@ database was created with funding from NSF EIA-0196217.
 Origin Engine adapted la_lauf: we kept 22 joints and renamed them, and
 centred the hips over the loop.
 
-Both adaptations are distributed under CC BY 4.0. None of the authors
+climb.glb: vaulting, climbing onto a ledge and going up a ladder
+
+hhtools Parkour Mocap, Yaojie Shen
+Apache License, Version 2.0
+https://www.apache.org/licenses/LICENSE-2.0
+
+Booca All Sports, Booca, Inc. (c) 2026 (CC BY 4.0, as above), and with it
+mocap.cs.cmu.edu (as above), which is also the ladder's own source.
+
+Origin Engine adapted box-vault-high-wide-115 (vault) and
+box-vault-high-wide-127 (climb) of the first, the same leap joined to
+pk_aufschwung of the second (climbHigh), and 13_33 of the third (ladder). We
+trimmed them, moved them onto 22 joints, turned the feet and forearms to
+that skeleton, took out the travel, stood the leaning ladder upright and
+closed its loop.
+
+The adaptations are distributed under CC BY 4.0; what comes from the parkour
+recordings stays under the Apache License 2.0 as well. None of the authors
 endorses Origin Engine or games made with it.

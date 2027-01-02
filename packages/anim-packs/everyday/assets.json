@@ -16,7 +16,7 @@
       }
     },
     "climb": {
-      "sha256": "f9197cd61a4a73e7cbfc9859651c90472017c218c3953c72ffcfd1f218376fbc",
+      "sha256": "f8821b5cb600799538dec0f35d2d07f7429c757bcab4862307532117114bfc09",
       "variants": { "in-place": "climb.glb" },
       "categories": {
         "traversal": ["climb", "climbHigh", "ladder", "vault"]

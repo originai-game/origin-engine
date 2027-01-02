@@ -34,8 +34,6 @@ interface Move {
   /** The seconds a move may start at, by how far the wall is. */
   start: number;
   holds: Partial<Record<Limb, Hold>>;
-  /** When a shoe stands on the ground, before the wall and behind it, seconds. */
-  stands: readonly (readonly [limb: "leftFoot" | "rightFoot", from: number, to: number, z: number])[];
 }
 
 // Written by the bake that cut the clips of packages/anim-packs/everyday/climb.glb.
@@ -45,21 +43,18 @@ const MOVES: readonly Move[] = [
     y: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.005, 0.102, 0.291, 0.527, 0.763, 0.952, 1.05, 1.054, 1.054, 1.054, 1.054, 1.054, 1.048, 0.915, 0.669, 0.385, 0.139, 0.006, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     z: [-2.388, -2.356, -2.31, -2.252, -2.181, -2.102, -2.016, -1.928, -1.839, -1.749, -1.657, -1.56, -1.457, -1.344, -1.224, -1.098, -0.972, -0.851, -0.736, -0.628, -0.526, -0.43, -0.338, -0.247, -0.156, -0.063, 0.033, 0.135, 0.244, 0.365, 0.495, 0.631, 0.764, 0.887, 0.994, 1.087, 1.171, 1.254, 1.344, 1.441, 1.541, 1.641, 1.732, 1.809, 1.865, 1.875],
     holds: { rightHand: [1.28, 2.15, -0.35, 0.4, 1.57], leftFoot: [1.5, 1.98, 0.27, 0.13] },
-    stands: [["leftFoot", 0.38, 0.9, -1.76], ["rightFoot", 1, 1.2, -0.74], ["rightFoot", 2.25, 2.62, 1.2], ["leftFoot", 2.72, 2.95, 1.99]],
   },
   {
     name: "climb", height: 1.054, depth: 0, seconds: 1.867, start: 0.42,
     y: [0, 0, 0, 0, 0, 0, 0, 0, 0.009, 0.078, 0.199, 0.354, 0.527, 0.7, 0.855, 0.976, 1.045, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054],
     z: [-1.238, -1.199, -1.148, -1.089, -1.022, -0.941, -0.846, -0.738, -0.623, -0.513, -0.415, -0.332, -0.262, -0.198, -0.134, -0.068, -0.002, 0.058, 0.108, 0.148, 0.181, 0.213, 0.246, 0.279, 0.309, 0.335, 0.356, 0.37, 0.38],
     holds: { rightHand: [0.53, 0.88, -0.31, 0.16, 0], leftHand: [0.53, 0.88, 0.31, 0.16, 0], rightFoot: [1.05, 9, -0.1, 0.31], leftFoot: [1.03, 9, 0.1, 0.29] },
-    stands: [["leftFoot", 0, 0.48, -0.97], ["rightFoot", 0.4, 0.54, -0.64]],
   },
   {
     name: "climbHigh", height: 1.95, depth: 0, seconds: 2.5, start: 0.42, hang: true,
     y: [0, 0, 0, 0, 0.007, 0.052, 0.117, 0.175, 0.2, 0.211, 0.243, 0.293, 0.359, 0.44, 0.533, 0.636, 0.747, 0.863, 0.984, 1.106, 1.227, 1.346, 1.46, 1.567, 1.665, 1.752, 1.826, 1.885, 1.926, 1.947, 1.95, 1.95, 1.95, 1.95, 1.95, 1.95, 1.95, 1.95, 1.95],
     z: [-1.232, -1.185, -1.123, -1.048, -0.964, -0.871, -0.776, -0.69, -0.626, -0.583, -0.55, -0.517, -0.477, -0.435, -0.396, -0.362, -0.334, -0.312, -0.292, -0.269, -0.239, -0.2, -0.155, -0.111, -0.071, -0.036, -0.007, 0.019, 0.044, 0.07, 0.098, 0.126, 0.153, 0.177, 0.197, 0.212, 0.222, 0.229, 0.232],
     holds: { rightHand: [0.62, 1.5, -0.23, 0.07, 0.5], leftHand: [0.62, 1.5, 0.23, 0.07, 0.5], rightFoot: [1.78, 9, -0.08, 0.17], leftFoot: [1.53, 9, 0.1, 0.17] },
-    stands: [["leftFoot", 0, 0.45, -0.93], ["rightFoot", 0.38, 0.48, -0.54]],
   },
 ];
 const [VAULT, CLIMB, HIGH, LADDER] = [0, 1, 2, 3];
@@ -78,6 +73,8 @@ const [EDGE, STOOD] = [0.6, 1.7];
 const TAIL = 0.15;
 /** Easing onto the clip's way, its pose and a hold, and out of its pose, seconds. */
 const [JOIN, FADE, TAKE, LEAVE] = [0.3, 0.15, 0.12, 0.25];
+/** A foot takes this long from in front of the edge, over it and down onto the top, seconds. */
+const OVER = 0.2;
 
 interface Person {
   clips: readonly ClipInfo[];
@@ -85,7 +82,6 @@ interface Person {
   k: number;
   hands: Readonly<Record<"rightHand" | "leftHand", { knuckle: Vector3; palm: Vector3; thick: number }>>;
   ankle: number;
-  feet: Readonly<Record<"rightFoot" | "leftFoot", number>>;
 }
 const persons = new WeakMap<World, Map<number, Person>>();
 const UP: Vector3 = { x: 0, y: 1, z: 0 };
@@ -133,8 +129,7 @@ function person(world: World, body: Entity): Person {
     const knuckle = wrist && middle ? vec3.sub(middle.restPosition, wrist.restPosition) : { x: 0.09 * out, y: 0, z: 0 };
     return { knuckle, palm: wrist?.palmNormal ?? { x: 0, y: -1, z: 0 }, thick: vec3.length(knuckle) * 0.28 };
   };
-  const value = { clips, k: clips[0]!.placement?.scale ?? 1, hands: { rightHand: hand("right"), leftHand: hand("left") }, ankle: bone("leftFoot")?.restPosition.y ?? 0.08,
-    feet: { rightFoot: bone("rightFoot")?.nodeIndex ?? 0, leftFoot: bone("leftFoot")?.nodeIndex ?? 0 } };
+  const value = { clips, k: clips[0]!.placement?.scale ?? 1, hands: { rightHand: hand("right"), leftHand: hand("left") }, ankle: bone("leftFoot")?.restPosition.y ?? 0.08 };
   known.set(asset as number, value);
   return value;
 }
@@ -155,9 +150,16 @@ function way(c: Climber, m: Move, k: number, time: number): { y: number; z: numb
   // A wall higher than the recorded one, on these legs, is leapt at: the body goes up by the rest before the hands land.
   const leap = ease((time - 0.2) / 0.35), low = Math.min(c.height, k * m.height);
   return {
-    y: m.hang ? leap * (c.height - k * (m.height - y)) : y / m.height * low + leap * (c.height - low),
+    y: m.hang ? Math.max(0, k * y + leap * (c.height - k * m.height)) : y / m.height * low + leap * (c.height - low),
     z: z <= 0 ? z * k : z / end * c.landing,
   };
+}
+
+/** Whether the move has the body on the ground before or behind its wall, where the controller's foot lock holds its shoes. */
+function onGround(c: Climber, p: Person): boolean {
+  if (c.move === "ladder") return false;
+  const { y } = way(c, MOVES[c.clip]!, p.k, c.time);
+  return Math.abs(y) < 0.002 || (c.move === "vault" && Math.abs(y - c.drop) < 0.002);
 }
 
 /** A hand flat on an edge or over a rung: where its wrist is and how it is turned, its fingers `out` from `heading` and `pitch` up from level. */
@@ -228,14 +230,14 @@ function wall(world: World, e: Entity, c: Climber, k: number, at: Vector3, facin
   const depths = Math.ceil((c.vaultDepth + 0.2) / 0.1);
   const tops = must(og.physics.castRays(world, Array.from({ length: depths }, (_, i) => down(away + 0.1 * (i + 1), height + 0.3, 0.45))));
   const end = tops.findIndex(hit => !hit || hit.distance === 0 || Math.abs(hit.point.y - at.y - height) > 0.12);
-  if (end >= 0 && !(tops[end]?.distance === 0) && height <= c.vaultHeight) {
+  if (end >= 0 && !(tops[end]?.distance === 0) && height <= c.vaultHeight + 0.01) {
     const beyond = ahead(at, heading, 0, height - 0.03, away + 0.1 * (end + 1));
     const back = cast(beyond, vec3.scale(on, -1), 0.3);
     const depth = Math.max(0.02, 0.1 * (end + 1) - (back?.distance ?? 0.05));
     const landing = Math.max(depth, 0.35) + clamp(ended === null ? 1.18 * k : ended - Math.max(depth, 0.35), 0.5, 1.6);
     const ground = must(og.physics.castRay(world, down(away + Math.max(depth, 0.35) + 0.5, height + 0.1, height + 1.1)));
     const drop = ground && ground.distance > 0 ? ground.point.y - at.y : Infinity;
-    if (depth <= c.vaultDepth && drop < Math.min(0.35, height - 0.3)
+    if (depth <= c.vaultDepth + 0.01 && drop < Math.min(0.35, height - 0.3)
       && free(ahead(foot, heading, 0, height + 0.5, depth / 2), heading, { x: 0.5, y: 0.8, z: depth + 0.3 })
       && free(ahead(foot, heading, 0, drop + 0.9, (Math.max(depth, 0.35) + landing) / 2 + 0.15), heading, { x: 0.4, y: 1.4, z: landing - Math.max(depth, 0.35) }))
       return { clip: VAULT, ...found, depth, drop, landing };
@@ -294,7 +296,8 @@ function begin(world: World, e: Entity, c: Climber, p: Person): boolean {
     const { clip, away } = found, m = MOVES[clip]!;
     const controller = maybe(world.get(e, og.CharacterController));
     const pace = controller ? Math.hypot(controller.velocity.x, controller.velocity.z) : 0;
-    if (-m.z[0]! * p.k + (link ? 1 : 0.25) < away) return false;
+    // On the move it waits for the spot the recording starts from: made up in a moment, the rest would drag its shoes.
+    if (-m.z[0]! * p.k + (link ? 1 : pace > 0.3 ? 0.08 : 0.25) < away) return false;
     let time = 0;
     while (time < m.start && -along(m.z, time + 1 / 60) * p.k > away) time += 1 / 60;
     const rate = clip === VAULT ? clamp(pace / (1.5 * p.k), c.speed, c.speed * 1.5) : c.speed;
@@ -310,6 +313,11 @@ function begin(world: World, e: Entity, c: Climber, p: Person): boolean {
     collides: collider?.mask ?? 0, gravity: controller?.gravityScale ?? 1, footLock: controller?.footLock ?? true,
   }));
   if (collider) must(world.set(e, og.Collider, { mask: 0 }));
+  // An agent that does not drive leaves its link at once.
+  if (link && !agent.drive) {
+    must(world.set(e, og.NavAgent, { drive: true }));
+    must(world.set(e, og.Climber, { held: true }));
+  }
   return true;
 }
 
@@ -348,6 +356,12 @@ function step(world: World, e: Entity, dt: number): void {
     if (!world.has(body, og.AnimationPlayer)) must(world.insert(body, og.AnimationPlayer, { weight: world.has(body, og.AnimationGraph) ? 0 : 1, fade: FADE }));
     // What is made now is there from the next tick on.
     return;
+  }
+  if (c.move === "none" && c.held) {
+    // og.nav has ended the crossing: the game steers again.
+    if (world.has(e, og.NavAgent)) must(world.set(e, og.NavAgent, { drive: false }));
+    must(world.set(e, og.Climber, { held: false }));
+    c = must(world.get(e, og.Climber));
   }
   if (c.move === "none" && !begin(world, e, c, p)) {
     if (c.since > 0) fadeOut(world, e, body, c, dt);
@@ -401,15 +415,14 @@ function step(world: World, e: Entity, dt: number): void {
   const left = 1 - ease((changed.since === 0 ? 0 : since) / JOIN);
   const at = vec3.add(onWay(world, now, p), vec3.scale(off, left));
   must(world.set(e, og.Climber, { ...changed, time, rungs: turns, since: changed.since === 0 ? 0 : since, off, turned }));
-  const was = must(world.get(e, og.Transform));
   must(world.set(e, og.Transform, { position: at, quaternion: og.transform.fromHeading(now.heading + turned * left) }));
   if (world.has(e, og.CharacterController))
-    must(world.set(e, og.CharacterController, { move: ZERO, addVelocity: ZERO, jump: false, gravityScale: 0, footLock: false }));
+    must(world.set(e, og.CharacterController, { move: ZERO, addVelocity: ZERO, jump: false, gravityScale: 0, footLock: c.footLock && onGround(now, p) }));
   const player = must(world.get(body, og.AnimationPlayer));
   must(world.set(body, og.AnimationPlayer, {
     clip: p.clips[clip]!.clip, time, speed: 0, loop: clip === LADDER, fade: player.weight > 0 ? FADE : 0, weight: Math.min(1, player.weight + dt / FADE),
   }));
-  reachOut(world, e, now, p, was, dt);
+  reachOut(world, e, now, p, dt);
   if (over) {
     const d = vec3.scale(vec3.sub(onWay(world, now, p), before), dt > 0 ? 1 / dt : 0);
     finish(world, e, now, c.move === "vault" ? { x: d.x, y: 0, z: d.z } : ZERO);
@@ -417,7 +430,7 @@ function step(world: World, e: Entity, dt: number): void {
 }
 
 /** Sends each hand and foot to what the move has it hold. */
-function reachOut(world: World, e: Entity, c: Climber, p: Person, was: Transform, dt: number): void {
+function reachOut(world: World, e: Entity, c: Climber, p: Person, dt: number): void {
   const { k, ankle } = p;
   const chains = must(world.get(e, og.Climber));
   if (c.move === "ladder") {
@@ -446,13 +459,12 @@ function reachOut(world: World, e: Entity, c: Climber, p: Person, was: Transform
   const m = MOVES[c.clip]!;
   for (const limb of LIMBS) {
     const h = m.holds[limb], chain = h && must(world.get(chains[limb], og.IkChain)), hand = limb.endsWith("Hand");
-    // Up to an edge over the recorded one the arms go sooner, before they meet the wall.
-    const lead = (hand ? TAKE : 0.02) * Math.abs(c.rate) + (hand && !m.depth ? clamp(m.hang ? 0.15 : (c.height - 1.1) * 0.5, 0, 0.15) : 0);
-    // A limb the body has gone too far from lets go.
-    const torn = h && chain && chain.weight > 0 && chain.error > 0.03 && c.time > (h[0] + Math.min(h[1], m.seconds)) / 2 && hand;
+    // Up to an edge over the recorded one the arms go sooner, before they meet the wall; a foot is over the edge before it comes down.
+    const lead = (hand ? TAKE : OVER) * Math.abs(c.rate) + (hand && !m.depth ? clamp(m.hang ? 0.28 : (c.height - 1) * 0.5, 0, 0.28) : 0);
+    // A hand the body has gone too far from lets go.
+    const torn = h && chain && hand && c.time > (h[0] + h[1]) / 2 && (chain.weight === 0 || chain.error > 0.015);
     if (!h || c.time < h[0] - lead || c.time > h[1] || torn) {
-      const stand = m.stands.find(s => s[0] === limb && c.rate > 0 && c.time >= s[1] && c.time <= s[2]);
-      hold(world, chains[limb], stand ? { at: stood(world, c, p, chains[limb], stand, was) } : null, dt);
+      hold(world, chains[limb], null, dt);
       continue;
     }
     const [, , x, z] = h;
@@ -462,25 +474,10 @@ function reachOut(world: World, e: Entity, c: Climber, p: Person, was: Transform
     } else {
       const end = m.z[m.z.length - 1]!;
       const in_ = m.depth ? Math.min(z / m.depth * Math.max(c.depth, 0.35), c.depth / 2) : z / end * c.landing;
-      // It comes down on the top, over the edge and not through it.
-      const over = 0.16 * (1 - (chain?.weight ?? 1));
-      hold(world, chains[limb], { at: ahead(c.foot, c.heading, x * k, c.height + ankle + over, in_) }, dt);
+      const u = ease(((c.time - h[0]) / (OVER * Math.abs(c.rate)) + 1) / 0.9 - 0.1);
+      hold(world, chains[limb], { at: ahead(c.foot, c.heading, x * k, c.height + ankle + 0.12 * (1 - u), in_ * u - 0.12 * (1 - u)) }, dt);
     }
   }
-}
-
-/** Where a shoe stands on the ground: where it came down, which after a run-up is not quite where the recording's did. */
-function stood(world: World, c: Climber, { k, ankle, feet }: Person, chain: Entity, [limb, from, , z]: Move["stands"][number], was: Transform): Vector3 {
-  const now = must(world.get(chain, og.IkChain));
-  if (now.weight > 0) return now.target;
-  const level = c.foot.y + (from > 1.5 ? c.drop : 0) + ankle;
-  const e = must(og.anim.getNodeMatrix(world, now.skeleton, feet[limb])).elements;
-  const child = now.skeleton === c.body ? maybe(world.get(now.skeleton, og.Transform)) : null;
-  let at: Vector3 = { x: e[12]!, y: e[13]!, z: e[14]! };
-  if (child) at = vec3.add(vec3.applyQuaternion(at, child.quaternion), child.position);
-  at = vec3.add(vec3.applyQuaternion(at, was.quaternion), was.position);
-  // One still in the air goes where the recorded one stood.
-  return { ...(at.y < level + 0.05 || from > 1.5 ? at : ahead(c.foot, c.heading, limb === "leftFoot" ? 0.08 * k : -0.15 * k, 0, z * k)), y: level };
 }
 
 /** After a move the clip plays out under the walk coming back. */
@@ -501,8 +498,8 @@ function fadeOut(world: World, e: Entity, body: Entity, c: Climber, dt: number):
 export const climbStep = defineSystem(
   "og.climb",
   {
-    reads: [T.Skeleton!, T.Ladder!, T.NavAgent!, T.AnimationGraph!],
-    writes: [T.Climber!, T.Transform!, T.Collider!, T.CharacterController!, T.AnimationPlayer!, T.IkChain!, T.Parent!],
+    reads: [T.Skeleton!, T.Ladder!, T.AnimationGraph!],
+    writes: [T.Climber!, T.Transform!, T.Collider!, T.CharacterController!, T.AnimationPlayer!, T.IkChain!, T.NavAgent!, T.Parent!],
   },
   (_q: unknown, time: { scaledDt: number }, world: World) => {
     if (!(time.scaledDt > 0)) return;

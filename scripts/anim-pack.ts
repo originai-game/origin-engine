@@ -12,7 +12,7 @@ interface Library {
   sha256: string;
   variants: Record<string, string>;
   categories: Record<string, string[]>;
-  /** Clips of the file the catalogue leaves out: the everyday pack stands, walks and runs. */
+  /** Clips of the file the catalogue leaves out: the everyday pack stands, walks, runs and climbs. */
   omitted?: string[];
 }
 

@@ -30,7 +30,7 @@ must(w.set(motor, og.Climber, { climb: down('jump') > 0, along: z }));
 const ladder = must(w.spawn({ position: { x: 3, y: 0, z: 5 } }));
 must(w.insert(ladder, og.Ladder, { height: 2.9 }));
 ```"#]
-/// An enemy takes the same component. Join the ground before a wall, a ledge or a ladder with its far side by an og.nav link of kind `jump` or `ladder` with `game: true`: as its og.NavAgent comes to the link it climbs by itself, and the system ends the crossing (og.nav.finishLink). Only a ladder is climbed down; make the link up a ledge one-way.
+/// An enemy takes the same component. Join the ground before a wall, a ledge or a ladder with its far side by an og.nav link of kind `jump` or `ladder` with `game: true`: as its og.NavAgent comes to the link it climbs by itself, and the system ends the crossing (og.nav.finishLink). With an og.CharacterController give the agent `drive: false` and walk towards its `waypoint` while its status is NAV_MOVING, or both move it. Only a ladder is climbed down; make the link up a ledge one-way.
 /// The same ticks give the same moves: everything it knows is in its fields.
 #[og::aliases(
     "parkour, mantle, mantling, ledge grab, ledge climb, climb up, climb wall, vault over, vaulting, hurdle, obstacle, hop fence, ladder climbing, climb ladder, traversal, freerunning, Unreal motion warping traversal, Assassin's Creed climbing"
@@ -178,6 +178,9 @@ pub struct Climber {
     /// Written: its og.CharacterController.footLock from before.
     #[og::readonly]
     pub footLock: bool,
+    /// Written: it holds an og.NavAgent with `drive` false on its link: `drive` is true until the move is over.
+    #[og::readonly]
+    pub held: bool,
 }
 
 /// A ladder for an og.Climber, upright: the entity stands at its foot with its +Z towards who climbs it. `height` is where one steps off at the top, level with the floor there. og.procgen.prop's `ladder` has its rungs where the defaults put them; for another give `rungs` and `first`.
